@@ -24,6 +24,13 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r requirements.txt
+              - name: Test TSETMC connection
+        run: |
+          curl -L --max-time 30 -sS \
+          -o /tmp/marketwatch.txt \
+          -w "HTTP %{http_code} | bytes %{size_download}\n" \
+          "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0"
+          head -c 500 /tmp/marketwatch.txt
 
       - name: Run market scanner
         run: python scanner.py
