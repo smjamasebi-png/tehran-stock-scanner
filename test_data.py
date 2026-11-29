@@ -151,7 +151,13 @@ row = matches.iloc[0]
 print("Symbol:", row["symbol"])
 print("Code:", row["ins_code"])
 
-raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)\nquality_report = check_history(raw_history)\nprint("\\n===== RAW HISTORY QUALITY REPORT =====")\nfor key, value in quality_report.items():\n    print(f"{key}: {value}")\n\nhistory = get_daily_history(row["ins_code"], pause=0)
+raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)
+quality_report = check_history(raw_history)
+print("\n===== RAW HISTORY QUALITY REPORT =====")
+for key, value in quality_report.items():
+    print(f"{key}: {value}")
+
+history = get_daily_history(row["ins_code"], pause=0)
 
 print("\nHistorical records:", len(history))
 
