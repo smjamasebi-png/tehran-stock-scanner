@@ -1,9 +1,49 @@
 from data.market_data import get_market_watch, get_daily_history
-from data.data_quality import prepare_history
+from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 
 import numpy as np
 import pandas as pd
+
+
+def test_data_quality_audit():
+    """Exercise quality checks against deliberately flawed raw rows."""
+
+    sample = pd.DataFrame({
+        "date": [20260101, 20260102, 20260102, 0, 20260105],
+        "close": [100, 101, 102, 103, 0],
+        "last": [100, 101, 102, 103, 0],
+        "high": [102, 103, 104, 105, 0],
+        "low": [98, 99, 100, 101, 0],
+        "volume": [1000, 0, 1200, 500, -1]
+    })
+
+    report = check_history(sample)
+    expected = {
+        "invalid_dates": 1,
+        "duplicate_dates": 1,
+        "zero_volume_records": 1,
+        "negative_volume_records": 1,
+        "invalid_prices": 1
+    }
+    for key, value in expected.items():
+        if report[key] != value:
+            raise AssertionError(
+                f"Data quality count mismatch for {key}: "
+                f"{report[key]} != {value}"
+            )
+    if report["valid"]:
+        raise AssertionError("Flawed synthetic history was incorrectly marked valid.")
+
+    clean = sample.iloc[[0]].copy()
+    clean_report = check_history(clean)
+    if not clean_report["valid"]:
+        raise AssertionError(
+            "Clean synthetic history was incorrectly marked invalid: "
+            + str(clean_report["warnings"])
+        )
+
+    print("Raw history data-quality audit: PASSED")
 
 
 def test_ichimoku_no_lookahead():
@@ -111,7 +151,7 @@ row = matches.iloc[0]
 print("Symbol:", row["symbol"])
 print("Code:", row["ins_code"])
 
-history = get_daily_history(row["ins_code"], pause=0)
+raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)\nquality_report = check_history(raw_history)\nprint("\\n===== RAW HISTORY QUALITY REPORT =====")\nfor key, value in quality_report.items():\n    print(f"{key}: {value}")\n\nhistory = get_daily_history(row["ins_code"], pause=0)
 
 print("\nHistorical records:", len(history))
 
