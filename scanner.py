@@ -1,4 +1,3 @@
-
 import requests
 from datetime import datetime
 
@@ -23,12 +22,12 @@ PARAMS = {
 }
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+    "User-Agent": "Mozilla/5.0",
     "Accept": "application/json"
 }
 
 def main():
-    print("TEHRAN STOCK SCANNER")
+    print("PRICE FIELD TEST")
     print("Time:", datetime.now())
 
     response = requests.get(
@@ -39,40 +38,29 @@ def main():
 
     data = response.json()
     rows = data.get("marketwatch", [])
-
     print("Rows received:", len(rows))
 
-    if not rows:
-        raise RuntimeError("Market data is empty.")
-
-    targets = ["فملی", "شستا", "خودرو"]
-    found = []
+    targets = ["شستا", "خودرو", "فملی"]
 
     for row in rows:
         symbol = str(row.get("lva", "")).strip()
+
         if symbol in targets:
-            found.append(row)
+            print("--------------------------------")
+            print("Symbol:", symbol)
+            print("Name:", row.get("lvc"))
 
-    print("TARGET STOCKS FOUND:", len(found))
+            for field in [
+                "pc", "pcl", "pClosing", "pDrCotVal",
+                "py", "pdv", "pmo", "pmd",
+                "qTotTran5J", "zTotTran", "qTotCap",
+                "qtj", "qtc", "ztd", "vc"
+            ]:
+                print(field, "=", row.get(field))
 
-    for row in found:
-        print("--------------------------------")
-        print("Symbol:", row.get("lva"))
-        print("Name:", row.get("lvc"))
-        print("Last price:", row.get("pDrCotVal"))
-        print("Closing price:", row.get("pClosing"))
-        print("Previous price:", row.get("py"))
-        print("Volume:", row.get("qTotTran5J"))
-        print("Value:", row.get("qTotCap"))
+            print("RAW RECORD:", row)
 
-    if not found:
-        print("Target symbols not found.")
-        print("Sample records:")
-        for row in rows[:10]:
-            print(row.get("lva"), "-", row.get("lvc"))
-
-    print("SUCCESS: Scan completed.")
+    print("PRICE FIELD TEST COMPLETE")
 
 if __name__ == "__main__":
     main()
-
