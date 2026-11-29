@@ -214,16 +214,23 @@ def test_supertrend_reference():
 
     reference_atr = np.full(count, np.nan)
     alpha = 1 / 14
+    # pandas ewm(adjust=False) starts its recursive state at the first
+    # non-NaN TR (index 1); min_periods=14 only controls when it is exposed.
+    atr_state = np.nan
+    valid_tr_count = 0
     for i in range(count):
-        if i == 13:
-            reference_atr[i] = true_range.iloc[:14].ewm(
-                alpha=alpha, adjust=False, min_periods=14
-            ).mean().iloc[-1]
-        elif i > 13:
-            reference_atr[i] = (
-                reference_atr[i - 1] * (1 - alpha)
-                + true_range.iloc[i] * alpha
+        current_tr = true_range.iloc[i]
+        if not np.isfinite(current_tr):
+            continue
+        if not np.isfinite(atr_state):
+            atr_state = float(current_tr)
+        else:
+            atr_state = (
+                atr_state * (1 - alpha) + float(current_tr) * alpha
             )
+        valid_tr_count += 1
+        if valid_tr_count >= 14:
+            reference_atr[i] = atr_state
 
     midpoint = (sample["high"] + sample["low"]) / 2
     basic_upper = midpoint.to_numpy() + 3 * reference_atr
