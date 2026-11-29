@@ -341,6 +341,88 @@ print("mismatch_dates_with_adjustment_event:", len(overlap_dates))
 print("mismatch_dates_without_adjustment_event:", len(mismatch_dates - set(overlap_dates)))
 for event_date in overlap_dates[:20]:
     print(f"adjustment_overlap_{event_date}:", adjustment_by_date[event_date])
+
+# Detailed audit of every adjustment event and the surrounding five
+# available trading records on each side. This is diagnostic only.
+def _safe_number(value):
+    try:
+        number = float(value)
+        return number if np.isfinite(number) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _api_price_snapshot(item):
+    return {
+        "date": str(item.get("dEven", "")),
+        "pClosing": _safe_number(item.get("pClosing")),
+        "pClosingNotAdjusted": _safe_number(item.get("pClosingNotAdjusted")),
+        "pDrCotVal": _safe_number(item.get("pDrCotVal")),
+        "priceMax": _safe_number(item.get("priceMax")),
+        "priceMin": _safe_number(item.get("priceMin")),
+        "priceYesterday": _safe_number(item.get("priceYesterday")),
+        "qTotTran5J": _safe_number(item.get("qTotTran5J")),
+    }
+
+
+print("\\n===== DETAILED PRICE ADJUSTMENT EVENT AUDIT =====")
+print("event_count:", len(adjustment_rows))
+api_dates_sorted = sorted(
+    [date for date in api_by_date if date.isdigit()],
+    key=int
+)
+for event_index, event in enumerate(
+    sorted(adjustment_rows, key=lambda item: str(item.get("dEven", ""))), start=1
+):
+    event_date = str(event.get("dEven", ""))
+    print(f"\\nADJUSTMENT_EVENT_{event_index}:")
+    print("event_fields:", event)
+    print("event_price_values:", {
+        "pClosing": _safe_number(event.get("pClosing")),
+        "pClosingNotAdjusted": _safe_number(event.get("pClosingNotAdjusted")),
+    })
+
+    if event_date not in api_dates_sorted:
+        print("event_date_found_in_daily_history:", False)
+        continue
+
+    event_position = api_dates_sorted.index(event_date)
+    start = max(0, event_position - 5)
+    end = min(len(api_dates_sorted), event_position + 6)
+    print("event_date_found_in_daily_history:", True)
+    print("window_record_count:", end - start)
+    print("window_records_before_event:", event_position - start)
+    print("window_records_after_event:", end - event_position - 1)
+    for window_date in api_dates_sorted[start:end]:
+        snapshot = _api_price_snapshot(api_by_date[window_date])
+        snapshot["relative_to_event"] = (
+            "EVENT" if window_date == event_date
+            else ("BEFORE" if int(window_date) < int(event_date) else "AFTER")
+        )
+        print("daily_record:", snapshot)
+
+    # Check whether the event's adjusted/unadjusted closing values match
+    # the daily API on the event date or the immediately adjacent records.
+    event_close = _safe_number(event.get("pClosing"))
+    event_unadjusted = _safe_number(event.get("pClosingNotAdjusted"))
+    candidates = []
+    for window_date in api_dates_sorted[start:end]:
+        daily = api_by_date[window_date]
+        daily_close = _safe_number(daily.get("pClosing"))
+        if daily_close is None:
+            continue
+        candidates.append({
+            "date": window_date,
+            "daily_pClosing": daily_close,
+            "matches_event_pClosing": (
+                event_close is not None and np.isclose(daily_close, event_close)
+            ),
+            "matches_event_pClosingNotAdjusted": (
+                event_unadjusted is not None
+                and np.isclose(daily_close, event_unadjusted)
+            ),
+        })
+    print("event_value_matches_in_window:", candidates)
 mismatch["close_minus_last"] = mismatch["close"] - mismatch["last"]
 mismatch["close_vs_last_pct"] = (
     mismatch["close_minus_last"] / mismatch["last"].where(mismatch["last"] != 0)
