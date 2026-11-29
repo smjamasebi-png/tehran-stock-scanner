@@ -157,6 +157,49 @@ print("\n===== RAW HISTORY QUALITY REPORT =====")
 for key, value in quality_report.items():
     print(f"{key}: {value}")
 
+# Diagnostic-only inspection: preserve source rows and show overlapping flags.
+diagnostic = raw_history.copy()
+for col in ["date", "close", "last", "high", "low", "volume"]:
+    diagnostic[col] = pd.to_numeric(diagnostic[col], errors="coerce")
+
+bad_price = (
+    diagnostic[["close", "last", "high", "low"]].isna().any(axis=1)
+    | (diagnostic[["close", "last", "high", "low"]] <= 0).any(axis=1)
+)
+bad_range = (
+    (diagnostic["high"] < diagnostic["low"])
+    | (diagnostic["high"] < diagnostic["last"])
+    | (diagnostic["low"] > diagnostic["last"])
+)
+close_outside = (
+    (diagnostic["close"] < diagnostic["low"])
+    | (diagnostic["close"] > diagnostic["high"])
+)
+zero_volume = diagnostic["volume"] == 0
+
+print("\n===== OVERLAPPING DIAGNOSTIC COUNTS =====")
+print("zero_volume_and_bad_price:", int((zero_volume & bad_price).sum()))
+print("zero_volume_and_bad_range:", int((zero_volume & bad_range).sum()))
+print("zero_volume_and_close_outside:", int((zero_volume & close_outside).sum()))
+print("bad_price_and_bad_range:", int((bad_price & bad_range).sum()))
+print("bad_price_and_close_outside:", int((bad_price & close_outside).sum()))
+print("bad_range_and_close_outside:", int((bad_range & close_outside).sum()))
+print("all_four_flags:", int((zero_volume & bad_price & bad_range & close_outside).sum()))
+
+sample_columns = ["date", "close", "last", "high", "low", "volume"]
+for label, mask in [
+    ("ZERO VOLUME", zero_volume),
+    ("BAD PRICE", bad_price),
+    ("BAD HIGH LOW LAST", bad_range),
+    ("CLOSE OUTSIDE HIGH LOW", close_outside)
+]:
+    print(f"\n===== SAMPLE: {label} (up to 8 rows) =====")
+    sample_rows = diagnostic.loc[mask, sample_columns].head(8)
+    if sample_rows.empty:
+        print("No rows.")
+    else:
+        print(sample_rows.to_string(index=False))
+
 history = get_daily_history(row["ins_code"], pause=0)
 
 print("\nHistorical records:", len(history))
