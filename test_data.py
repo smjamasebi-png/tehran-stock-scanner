@@ -4,6 +4,7 @@ from data.indicators import calculate_indicators
 
 import numpy as np
 import pandas as pd
+import requests
 
 
 def test_data_quality_audit():
@@ -152,6 +153,32 @@ print("Symbol:", row["symbol"])
 print("Code:", row["ins_code"])
 
 raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)
+
+# Fetch the original API payload independently to inspect exact source fields.
+api_url = (
+    "https://cdn.tsetmc.com/api/ClosingPrice/"
+    f"GetClosingPriceDailyList/{row['ins_code']}/0"
+)
+api_response = requests.get(
+    api_url,
+    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+    timeout=30
+)
+api_response.raise_for_status()
+api_rows = api_response.json().get("closingPriceDaily", [])
+api_by_date = {
+    str(item.get("dEven")): item
+    for item in api_rows
+}
+audit_dates = ["20081207", "20110529", "20090620", "20261129"]
+
+print("\n===== ORIGINAL TSETMC API FIELD AUDIT =====")
+print("api_records:", len(api_rows))
+if api_rows:
+    print("available_source_fields:", sorted(api_rows[0].keys()))
+for audit_date in audit_dates:
+    print(f"raw_api_record_{audit_date}:")
+    print(api_by_date.get(audit_date, "DATE NOT FOUND IN API RESPONSE"))
 quality_report = check_history(raw_history)
 print("\n===== RAW HISTORY QUALITY REPORT =====")
 for key, value in quality_report.items():
