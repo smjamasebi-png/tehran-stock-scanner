@@ -1,18 +1,11 @@
-
 import requests
-from datetime import datetime
 
-URL = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
+INS_CODE = "65883838195688438"
 
-PARAMS = {
-    "market": 0,
-    "industrialGroup": "",
-    **{f"paperTypes[{i}]": i + 1 for i in range(9)},
-    "showTraded": "false",
-    "withBestLimits": "false",
-    "hEven": 0,
-    "RefID": 0
-}
+URL = (
+    "https://cdn.tsetmc.com/api/ClosingPrice/"
+    f"GetClosingPriceDailyList/{INS_CODE}/0"
+)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
@@ -20,48 +13,38 @@ HEADERS = {
 }
 
 def main():
-    print("TEHRAN STOCK SCANNER")
-    print("Time:", datetime.now())
+    print("DAILY HISTORY TEST - KHUDRO")
 
     response = requests.get(
-        URL, params=PARAMS, headers=HEADERS, timeout=40
+        URL,
+        headers=HEADERS,
+        timeout=40
     )
+
     print("HTTP status:", response.status_code)
     response.raise_for_status()
 
     data = response.json()
-    rows = data.get("marketwatch", [])
+    history = data.get("closingPriceDaily", [])
 
-    print("Rows received:", len(rows))
+    print("History records:", len(history))
 
-    if not rows:
-        raise RuntimeError("Market data is empty.")
+    if not history:
+        raise RuntimeError("No daily history received.")
 
-    targets = ["شستا", "خودرو", "فملی"]
-    found = []
+    print("LATEST 10 DAYS:")
 
-    for row in rows:
-        symbol = str(row.get("lva", "")).strip()
+    for row in history[:10]:
+        print(
+            "Date:", row.get("dEven"),
+            "| Close:", row.get("pClosing"),
+            "| Last:", row.get("pDrCotVal"),
+            "| High:", row.get("priceMax"),
+            "| Low:", row.get("priceMin"),
+            "| Volume:", row.get("qTotTran5J")
+        )
 
-        if symbol in targets:
-            found.append(row)
-
-    print("TARGET STOCKS FOUND:", len(found))
-
-    for row in found:
-        print("--------------------------------")
-        print("Symbol:", row.get("lva"))
-        print("Name:", row.get("lvc"))
-        print("Last price:", row.get("pf"))
-        print("Closing price:", row.get("pcl"))
-        print("Previous price:", row.get("py"))
-        print("Daily low:", row.get("pmn"))
-        print("Daily high:", row.get("pmx"))
-        print("Volume:", row.get("qtj"))
-        print("Value:", row.get("qtc"))
-        print("Trades:", row.get("vc"))
-
-    print("SUCCESS: Scan completed.")
+    print("HISTORY TEST SUCCESS")
 
 if __name__ == "__main__":
     main()
