@@ -4,7 +4,7 @@ import pandas as pd
 
 def check_history(df):
     """
-    بررسی کیفیت سابقه روزانه قیمت یک نماد
+    Check the quality of daily stock price history.
     """
 
     report = {
@@ -60,17 +60,21 @@ def check_history(df):
         (data["last"] <= 0) |
         (data["high"] <= 0) |
         (data["low"] <= 0) |
-        data[["close", "last", "high", "low"]].isna().any(axis=1)
+        data[
+            ["close", "last", "high", "low"]
+        ].isna().any(axis=1)
     )
 
     report["invalid_prices"] = int(
         invalid_prices.sum()
     )
 
+    # Compare daily high and low with the last traded price.
+    # Closing price is checked separately.
     invalid_ohlc = (
         (data["high"] < data["low"]) |
-        (data["high"] < data["close"]) |
-        (data["low"] > data["close"])
+        (data["high"] < data["last"]) |
+        (data["low"] > data["last"])
     )
 
     report["invalid_ohlc"] = int(
@@ -115,7 +119,7 @@ def check_history(df):
 
 def prepare_history(df):
     """
-    مرتب‌سازی و آماده‌سازی داده برای تحلیل
+    Sort and prepare daily history for technical analysis.
     """
 
     if df is None or df.empty:
