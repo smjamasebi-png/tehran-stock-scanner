@@ -186,6 +186,47 @@ print("bad_price_and_close_outside:", int((bad_price & close_outside).sum()))
 print("bad_range_and_close_outside:", int((bad_range & close_outside).sum()))
 print("all_four_flags:", int((zero_volume & bad_price & bad_range & close_outside).sum()))
 
+# Investigate non-zero-volume close/range mismatches without changing source values.
+active_mismatch = (
+    (diagnostic["volume"] > 0)
+    & close_outside
+    & diagnostic[["close", "last", "high", "low"]].notna().all(axis=1)
+)
+mismatch = diagnostic.loc[active_mismatch].copy()
+mismatch["close_minus_last"] = mismatch["close"] - mismatch["last"]
+mismatch["close_vs_last_pct"] = (
+    mismatch["close_minus_last"] / mismatch["last"].where(mismatch["last"] != 0)
+) * 100
+mismatch["close_minus_high"] = mismatch["close"] - mismatch["high"]
+mismatch["close_minus_low"] = mismatch["close"] - mismatch["low"]
+mismatch["range_width"] = mismatch["high"] - mismatch["low"]
+
+print("\\n===== NONZERO-VOLUME CLOSE/RANGE INVESTIGATION =====")
+print("nonzero_volume_close_outside_count:", len(mismatch))
+if not mismatch.empty:
+    print("close_minus_last_describe:")
+    print(mismatch["close_minus_last"].describe().to_string())
+    print("close_vs_last_pct_describe:")
+    print(mismatch["close_vs_last_pct"].describe().to_string())
+    print("close_minus_high_describe:")
+    print(mismatch["close_minus_high"].describe().to_string())
+    print("close_minus_low_describe:")
+    print(mismatch["close_minus_low"].describe().to_string())
+    print("range_width_value_counts_top10:")
+    print(mismatch["range_width"].value_counts().head(10).to_string())
+    investigation_columns = [
+        "date", "close", "last", "high", "low", "volume",
+        "close_minus_last", "close_vs_last_pct",
+        "close_minus_high", "close_minus_low"
+    ]
+    print("earliest_mismatch_samples:")
+    print(mismatch.sort_values("date")[investigation_columns].head(12).to_string(index=False))
+    print("largest_absolute_close_last_gap_samples:")
+    largest_gap = mismatch.reindex(
+        mismatch["close_minus_last"].abs().sort_values(ascending=False).index
+    )
+    print(largest_gap[investigation_columns].head(12).to_string(index=False))
+
 sample_columns = ["date", "close", "last", "high", "low", "volume"]
 for label, mask in [
     ("ZERO VOLUME", zero_volume),
