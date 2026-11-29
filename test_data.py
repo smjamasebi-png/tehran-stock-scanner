@@ -3,37 +3,37 @@ from data.market_data import get_market_watch, get_daily_history
 
 print("در حال دریافت اطلاعات بازار...")
 
-try:
-    market = get_market_watch()
+market = get_market_watch()
 
-    print("\nاتصال به بازار موفق بود.")
-    print("تعداد نمادهای دریافت‌شده:", len(market))
+print("تعداد کل نمادها:", len(market))
 
-    print("\nنمونه ۵ نماد:")
-    print(market[["symbol", "close", "last", "volume"]].head())
+# جست‌وجوی دقیق نماد خودرو
+matches = market[
+    market["symbol"].astype(str).str.strip() == "خودرو"
+]
 
-    # پیدا کردن نماد خودرو
-    khodro = market[
-        market["symbol"].astype(str).str.contains("خودرو", na=False)
-    ]
+print("\nنتیجه جست‌وجوی دقیق خودرو:")
+print(matches[["symbol", "name", "ins_code", "close", "last"]].to_string(index=False))
 
-    if khodro.empty:
-        print("\nنماد خودرو در فهرست بازار پیدا نشد.")
+if len(matches) != 1:
+    print("\nتعداد نمادهای دقیقاً منطبق با خودرو:", len(matches))
+    print("برای جلوگیری از انتخاب اشتباه، سابقه دریافت نشد.")
+else:
+    ins_code = matches.iloc[0]["ins_code"]
+
+    print("\nکد نماد خودرو:", ins_code)
+    print("در حال دریافت سابقه روزانه...")
+
+    history = get_daily_history(ins_code)
+
+    print("\nتعداد روزهای سابقه معتبر:", len(history))
+
+    if not history.empty:
+        print("اولین تاریخ:", history.iloc[0]["date"])
+        print("آخرین تاریخ:", history.iloc[-1]["date"])
+        print("آخرین قیمت پایانی:", history.iloc[-1]["close"])
+
+        print("\n۱۰ روز آخر:")
+        print(history.tail(10).to_string(index=False))
     else:
-        ins_code = khodro.iloc[0]["ins_code"]
-
-        print("\nدر حال دریافت سابقه روزانه خودرو...")
-        history = get_daily_history(ins_code)
-
-        print("تعداد روزهای سابقه معتبر:", len(history))
-
-        if not history.empty:
-            print("آخرین تاریخ:", history.iloc[-1]["date"])
-            print("آخرین قیمت پایانی:", history.iloc[-1]["close"])
-            print("\n۵ روز آخر:")
-            print(history.tail(5))
-
-except Exception as error:
-    print("\nخطا در دریافت اطلاعات:")
-    print(error)
-    raise
+        print("سابقه معتبر برای این نماد دریافت نشد.")
