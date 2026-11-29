@@ -365,6 +365,86 @@ def _api_price_snapshot(item):
     }
 
 
+# Quantitative event-level cross-check. TSETMC event fields appear to
+# describe the pre-adjustment reference close and its adjusted counterpart.
+# Verify that interpretation independently against daily API records;
+# report evidence only and never rewrite historical prices.
+print("\\n===== PRICE ADJUSTMENT EVENT QUANTITATIVE SUMMARY =====")
+event_summaries = []
+for event in sorted(adjustment_rows, key=lambda item: str(item.get("dEven", ""))):
+    event_date = str(event.get("dEven", ""))
+    event_pos = next((i for i, d in enumerate(api_dates_sorted) if d == event_date), None)
+    event_close = _safe_number(event.get("pClosing"))
+    event_unadjusted = _safe_number(event.get("pClosingNotAdjusted"))
+    if event_pos is None:
+        summary = {"event_date": event_date, "daily_event_record_found": False}
+        event_summaries.append(summary)
+        print("adjustment_event_summary:", summary)
+        continue
+
+    event_daily = api_by_date[event_date]
+    prior_active = None
+    for prior_date in reversed(api_dates_sorted[:event_pos]):
+        prior_item = api_by_date[prior_date]
+        prior_volume = _safe_number(prior_item.get("qTotTran5J"))
+        prior_close = _safe_number(prior_item.get("pClosing"))
+        if prior_volume is not None and prior_volume > 0 and prior_close is not None:
+            prior_active = (prior_date, prior_item)
+            break
+
+    daily_event_yesterday = _safe_number(event_daily.get("priceYesterday"))
+    daily_event_close = _safe_number(event_daily.get("pClosing"))
+    daily_event_last = _safe_number(event_daily.get("pDrCotVal"))
+    prior_close = _safe_number(prior_active[1].get("pClosing")) if prior_active else None
+    prior_last = _safe_number(prior_active[1].get("pDrCotVal")) if prior_active else None
+    factor = (event_close / event_unadjusted
+              if event_close is not None and event_unadjusted not in (None, 0)
+              else None)
+    implied_adjusted_prior = (prior_close * factor
+                              if prior_close is not None and factor is not None
+                              else None)
+    summary = {
+        "event_date": event_date,
+        "daily_event_record_found": True,
+        "previous_active_date": prior_active[0] if prior_active else None,
+        "event_pClosing_adjusted_reference": event_close,
+        "event_pClosingNotAdjusted_reference": event_unadjusted,
+        "event_adjustment_factor": factor,
+        "previous_daily_pClosing": prior_close,
+        "previous_daily_pDrCotVal": prior_last,
+        "previous_close_matches_event_unadjusted_reference": (
+            prior_close is not None and event_unadjusted is not None
+            and np.isclose(prior_close, event_unadjusted, rtol=1e-6, atol=0.01)
+        ),
+        "event_day_priceYesterday": daily_event_yesterday,
+        "event_day_yesterday_matches_adjusted_event_reference": (
+            daily_event_yesterday is not None and event_close is not None
+            and np.isclose(daily_event_yesterday, event_close, rtol=1e-6, atol=0.01)
+        ),
+        "event_day_pClosing": daily_event_close,
+        "event_day_pDrCotVal": daily_event_last,
+        "previous_close_after_event_factor": implied_adjusted_prior,
+        "adjusted_prior_matches_event_reference": (
+            implied_adjusted_prior is not None and event_close is not None
+            and np.isclose(implied_adjusted_prior, event_close, rtol=1e-6, atol=0.01)
+        ),
+    }
+    event_summaries.append(summary)
+    print("adjustment_event_summary:", summary)
+
+print("adjustment_events_with_previous_close_match:", sum(
+    bool(item.get("previous_close_matches_event_unadjusted_reference"))
+    for item in event_summaries
+))
+print("adjustment_events_with_yesterday_reference_match:", sum(
+    bool(item.get("event_day_yesterday_matches_adjusted_event_reference"))
+    for item in event_summaries
+))
+print("adjustment_events_with_factor_match:", sum(
+    bool(item.get("adjusted_prior_matches_event_reference"))
+    for item in event_summaries
+))
+
 print("\\n===== DETAILED PRICE ADJUSTMENT EVENT AUDIT =====")
 print("event_count:", len(adjustment_rows))
 api_dates_sorted = sorted(
