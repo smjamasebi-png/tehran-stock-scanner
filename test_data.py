@@ -1,72 +1,41 @@
+1m 5s
+Run python test_data.py
+===== TECHNICAL INDICATORS TEST =====
+Symbol: خودرو
+Code: 65883838195688438
 
-from data.market_data import get_market_watch, get_daily_history
-from data.data_quality import prepare_history
-from data.indicators import calculate_indicators
+Historical records: 5330
 
-print("===== TECHNICAL INDICATORS TEST =====")
+Calculated records: 5330
 
-# Get market data
-market = get_market_watch()
+LATEST INDICATOR VALUES
+date : 20261128.0
+close : 805.0
+SMA_20 : 708.8
+SMA_50 : 698.5
+SMA_100 : 659.85
+SMA_200 : 608.605
+EMA_12 : 753.1996274672351
+EMA_26 : 722.9512338236591
+EMA_50 : 701.6091522928343
+RSI_14 : 73.79637234251996
+MACD : 30.248393643576037
+MACD_SIGNAL : 18.026747347665484
+MACD_HIST : 12.221646295910553
+BB_UPPER : 826.2798526939682
+BB_MIDDLE : 708.8
+BB_LOWER : 591.3201473060317
+ATR_14 : 26.034070189143232
+PLUS_DI_14 : 33.39155914786518
+MINUS_DI_14 : 8.267211403526451
+ADX_14 : 36.3017079784826
 
-row = market[
-    market["symbol"].astype(str).str.strip() == "خودرو"
-].iloc[0]
+===== LAST 5 RECORDS =====
+    date  close  SMA_20  SMA_50  SMA_100  SMA_200     EMA_12     EMA_26     EMA_50    RSI_14      MACD  MACD_SIGNAL  MACD_HIST   BB_UPPER  BB_MIDDLE   BB_LOWER    ATR_14  PLUS_DI_14  MINUS_DI_14    ADX_14
+20261122  779.0  679.95  695.34   650.89  603.235 716.654912 698.462711 686.170013 71.550221 18.192200     5.079891  13.112309 769.214775     679.95 590.685225 25.411430   34.374839     9.285847 27.938271
+20261123  781.0  686.75  695.64   653.03  604.495 726.554156 704.576585 689.888836 71.849341 21.977571     8.459427  13.518144 785.066085     686.75 588.433915 26.239185   35.540302     8.350560 30.367574
+20261124  791.0  693.75  696.56   655.12  605.860 736.468901 710.978319 693.853980 73.357662 25.490582    11.865658  13.624924 800.888621     693.75 586.611379 26.364957   34.469810     7.717101 32.728084
+20261125  784.0  700.85  697.14   657.30  607.150 743.781378 716.387333 697.389118 70.509684 27.394045    14.971336  12.422710 812.283294     700.85 589.416706 26.267460   32.126484     8.824045 34.454927
+20261128  805.0  708.80  698.50   659.85  608.605 753.199627 722.951234 701.609152 73.796372 30.248394    18.026747  12.221646 826.279853     708.80 591.320147 26.034070   33.391559     8.267211 36.301708
 
-print("Symbol:", row["symbol"])
-print("Code:", row["ins_code"])
-
-# Get daily history
-history = get_daily_history(
-    row["ins_code"],
-    pause=0
-)
-
-print("\nHistorical records:", len(history))
-
-# Prepare history
-history = prepare_history(history)
-
-# Calculate indicators
-result = calculate_indicators(history)
-
-print("\nCalculated records:", len(result))
-
-# Display latest indicator values
-latest = result.iloc[-1]
-
-columns = [
-    "date",
-    "close",
-    "SMA_20",
-    "SMA_50",
-    "SMA_100",
-    "SMA_200",
-    "EMA_12",
-    "EMA_26",
-    "EMA_50",
-    "RSI_14",
-    "MACD",
-    "MACD_SIGNAL",
-    "MACD_HIST",
-    "BB_UPPER",
-    "BB_MIDDLE",
-    "BB_LOWER",
-    "ATR_14",
-    "PLUS_DI_14",
-    "MINUS_DI_14",
-    "ADX_14"
-]
-
-print("\nLATEST INDICATOR VALUES")
-
-for col in columns:
-    if col in result.columns:
-        print(col, ":", latest[col])
-
-print("\n===== LAST 5 RECORDS =====")
-
-print(
-    result[columns].tail(5).to_string(index=False)
-)
-
-print("\n===== TEST FINISHED =====")
+===== TEST FINISHED =====
