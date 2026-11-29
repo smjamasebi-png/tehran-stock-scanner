@@ -176,6 +176,21 @@ close_outside = (
     | (diagnostic["close"] > diagnostic["high"])
 )
 zero_volume = diagnostic["volume"] == 0
+missing_source_values = diagnostic[
+    ["close", "last", "high", "low", "volume"]
+].isna().any(axis=1)
+
+# Investigate non-zero-volume rows where pClosing (close) falls outside
+# the reported daily high/low. Do not alter or substitute source prices.
+nonzero_close_outside = close_outside & (diagnostic["volume"] > 0)
+last_inside_range = (
+    (diagnostic["last"] >= diagnostic["low"])
+    & (diagnostic["last"] <= diagnostic["high"])
+)
+close_last_delta_pct = (
+    (diagnostic["close"] - diagnostic["last"])
+    / diagnostic["last"].where(diagnostic["last"] != 0)
+) * 100
 
 print("\n===== OVERLAPPING DIAGNOSTIC COUNTS =====")
 print("zero_volume_and_bad_price:", int((zero_volume & bad_price).sum()))
@@ -240,6 +255,40 @@ for label, mask in [
         print("No rows.")
     else:
         print(sample_rows.to_string(index=False))
+
+print("\n===== NONZERO-VOLUME CLOSE OUTSIDE RANGE ANALYSIS =====")
+print("nonzero_volume_close_outside:", int(nonzero_close_outside.sum()))
+print("close_outside_but_last_inside_range:", int((nonzero_close_outside & last_inside_range).sum()))
+print("close_outside_and_last_outside_range:", int((nonzero_close_outside & ~last_inside_range).sum()))
+print("rows_with_missing_source_values:", int(missing_source_values.sum()))
+print("close_equals_last:", int((diagnostic["close"] == diagnostic["last"]).sum()))
+print("close_differs_from_last_nonzero_volume:", int(
+    ((diagnostic["close"] != diagnostic["last"]) & (diagnostic["volume"] > 0)).sum()
+))
+
+comparison_columns = ["date", "close", "last", "high", "low", "volume"]
+comparison = diagnostic.loc[nonzero_close_outside, comparison_columns].copy()
+comparison["close_minus_last"] = comparison["close"] - comparison["last"]
+comparison["close_vs_last_pct"] = close_last_delta_pct.loc[nonzero_close_outside]
+comparison["last_inside_range"] = last_inside_range.loc[nonzero_close_outside]
+
+print("\n===== SAMPLE: NONZERO VOLUME CLOSE OUTSIDE RANGE (up to 20 rows) =====")
+if comparison.empty:
+    print("No rows.")
+else:
+    print(comparison.head(20).to_string(index=False))
+
+print("\n===== CLOSE/LAST DIFFERENCE SUMMARY (NONZERO VOLUME) =====")
+nonzero = diagnostic.loc[diagnostic["volume"] > 0].copy()
+delta = nonzero["close"] - nonzero["last"]
+pct = (delta / nonzero["last"].where(nonzero["last"] != 0)) * 100
+if not nonzero.empty:
+    print("close_minus_last_min:", delta.min())
+    print("close_minus_last_median:", delta.median())
+    print("close_minus_last_max:", delta.max())
+    print("close_vs_last_pct_median:", pct.median())
+    print("close_vs_last_pct_min:", pct.min())
+    print("close_vs_last_pct_max:", pct.max())
 
 history = get_daily_history(row["ins_code"], pause=0)
 
