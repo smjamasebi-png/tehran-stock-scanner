@@ -1,13 +1,11 @@
-
 import numpy as np
 import pandas as pd
 
 
 def calculate_indicators(df):
     """
-    Calculate core technical indicators for Tehran stock market.
-    Input must contain:
-    date, close, last, high, low, volume
+    Calculate technical indicators for Tehran stock market.
+    Required columns: close, high, low, volume.
     """
 
     if df is None or df.empty:
@@ -15,211 +13,282 @@ def calculate_indicators(df):
 
     data = df.copy()
 
-    required = [
-        "close", "high", "low", "volume"
-    ]
-
+    required = ["close", "high", "low", "volume"]
     for col in required:
         if col not in data.columns:
-            raise ValueError(
-                f"Missing required column: {col}"
-            )
-
-        data[col] = pd.to_numeric(
-            data[col], errors="coerce"
-        )
+            raise ValueError(f"Missing required column: {col}")
+        data[col] = pd.to_numeric(data[col], errors="coerce")
 
     close = data["close"]
     high = data["high"].copy()
     low = data["low"].copy()
+    volume = data["volume"].clip(lower=0)
+
+    # Clean invalid daily ranges without changing original columns.
+    if "last" in data.columns:
+        last = pd.to_numeric(data["last"], errors="coerce")
+        invalid = (high < low) | (high < last) | (low > last)
+    else:
+        invalid = high < low
+    high = high.mask(invalid)
+    low = low.mask(invalid)
 
     # Moving averages
-    data["SMA_20"] = close.rolling(20).mean()
-    data["SMA_50"] = close.rolling(50).mean()
-    data["SMA_100"] = close.rolling(100).mean()
-    data["SMA_200"] = close.rolling(200).mean()
+    for period in (20, 50, 100, 200):
+        data[f"SMA_{period}"] = close.rolling(period).mean()
+    for period in (12, 26, 50):
+        data[f"EMA_{period}"] = close.ewm(span=period, adjust=False).mean()
 
-    data["EMA_12"] = close.ewm(
-        span=12, adjust=False
-    ).mean()
-
-    data["EMA_26"] = close.ewm(
-        span=26, adjust=False
-    ).mean()
-
-    data["EMA_50"] = close.ewm(
-        span=50, adjust=False
-    ).mean()
-
-    # RSI - Wilder smoothing
+    # RSI (Wilder smoothing)
     delta = close.diff()
-
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
-
-    avg_gain = gain.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
-
-    avg_loss = loss.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
-
+    avg_gain = gain.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    avg_loss = loss.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
     rs = avg_gain / avg_loss.replace(0, np.nan)
-
-    data["RSI_14"] = 100 - (
-        100 / (1 + rs)
-    )
-
-    data.loc[
-        (avg_loss == 0) & (avg_gain > 0),
-        "RSI_14"
-    ] = 100
-
-    data.loc[
-        (avg_loss == 0) & (avg_gain == 0),
-        "RSI_14"
-    ] = 50
+    data["RSI_14"] = 100 - 100 / (1 + rs)
+    data.loc[(avg_loss == 0) & (avg_gain > 0), "RSI_14"] = 100
+    data.loc[(avg_loss == 0) & (avg_gain == 0), "RSI_14"] = 50
 
     # MACD
-    data["MACD"] = (
-        data["EMA_12"] - data["EMA_26"]
-    )
-
-    data["MACD_SIGNAL"] = data["MACD"].ewm(
-        span=9,
-        adjust=False
-    ).mean()
-
-    data["MACD_HIST"] = (
-        data["MACD"] - data["MACD_SIGNAL"]
-    )
+    data["MACD"] = data["EMA_12"] - data["EMA_26"]
+    data["MACD_SIGNAL"] = data["MACD"].ewm(span=9, adjust=False).mean()
+    data["MACD_HIST"] = data["MACD"] - data["MACD_SIGNAL"]
 
     # Bollinger Bands
-    middle = close.rolling(20).mean()
-    std = close.rolling(20).std()
+    bb_mid = close.rolling(20).mean()
+    bb_std = close.rolling(20).std()
+    data["BB_MIDDLE"] = bb_mid
+    data["BB_UPPER"] = bb_mid + 2 * bb_std
+    data["BB_LOWER"] = bb_mid - 2 * bb_std
 
-    data["BB_MIDDLE"] = middle
-    data["BB_UPPER"] = middle + (2 * std)
-    data["BB_LOWER"] = middle - (2 * std)
-
-    # Clean invalid daily high/low values.
-    # Keep original values in the input columns.
-    if "last" in data.columns:
-        last = pd.to_numeric(
-            data["last"], errors="coerce"
-        )
-
-        invalid_range = (
-            (high < low) |
-            (high < last) |
-            (low > last)
-        )
-
-        high = high.mask(invalid_range)
-        low = low.mask(invalid_range)
-
-    # True Range
-    previous_close = close.shift(1)
-
-    tr_components = pd.concat(
-        [
-            high - low,
-            (high - previous_close).abs(),
-            (low - previous_close).abs()
-        ],
+    # True Range and ATR
+    prev_close = close.shift(1)
+    tr = pd.concat(
+        [high - low, (high - prev_close).abs(), (low - prev_close).abs()],
         axis=1
-    )
+    ).max(axis=1, skipna=False)
+    data["TR"] = tr
+    atr = tr.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    data["ATR_14"] = atr
 
-    true_range = tr_components.max(
-        axis=1,
-        skipna=False
-    )
-
-    data["TR"] = true_range
-
-    # ATR - Wilder smoothing
-    data["ATR_14"] = true_range.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
-
-    # ADX - Directional Movement
+    # ADX / Directional Movement
     up_move = high.diff()
     down_move = -low.diff()
-
+    valid_range = high.notna() & low.notna()
     plus_dm = pd.Series(
-        np.where(
-            (up_move > down_move) & (up_move > 0),
-            up_move,
-            0.0
-        ),
+        np.where((up_move > down_move) & (up_move > 0), up_move, 0.0),
         index=data.index
-    )
-
+    ).where(valid_range)
     minus_dm = pd.Series(
-        np.where(
-            (down_move > up_move) & (down_move > 0),
-            down_move,
-            0.0
-        ),
+        np.where((down_move > up_move) & (down_move > 0), down_move, 0.0),
         index=data.index
+    ).where(valid_range)
+    plus_smoothed = plus_dm.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    minus_smoothed = minus_dm.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    data["PLUS_DI_14"] = 100 * plus_smoothed / atr.replace(0, np.nan)
+    data["MINUS_DI_14"] = 100 * minus_smoothed / atr.replace(0, np.nan)
+    di_sum = data["PLUS_DI_14"] + data["MINUS_DI_14"]
+    dx = 100 * (data["PLUS_DI_14"] - data["MINUS_DI_14"]).abs() / di_sum.replace(0, np.nan)
+    data["ADX_14"] = dx.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+
+    # Ichimoku (cloud spans shifted forward 26 periods)
+    tenkan = (high.rolling(9).max() + low.rolling(9).min()) / 2
+    kijun = (high.rolling(26).max() + low.rolling(26).min()) / 2
+    span_b = (high.rolling(52).max() + low.rolling(52).min()) / 2
+    data["ICHIMOKU_TENKAN"] = tenkan
+    data["ICHIMOKU_KIJUN"] = kijun
+    data["ICHIMOKU_SENKOU_A"] = ((tenkan + kijun) / 2).shift(26)
+    data["ICHIMOKU_SENKOU_B"] = span_b.shift(26)
+    data["ICHIMOKU_CHIKOU_LAG"] = close.shift(26)
+
+    # Stochastic
+    lowest14 = low.rolling(14).min()
+    highest14 = high.rolling(14).max()
+    stoch_range = (highest14 - lowest14).replace(0, np.nan)
+    data["STOCH_K"] = 100 * (close - lowest14) / stoch_range
+    data["STOCH_D"] = data["STOCH_K"].rolling(3).mean()
+
+    # CCI
+    typical = (high + low + close) / 3
+    typical_mean = typical.rolling(20).mean()
+    mean_deviation = typical.rolling(20).apply(
+        lambda x: np.mean(np.abs(x - np.mean(x))), raw=True
+    )
+    data["CCI_20"] = (
+        (typical - typical_mean) /
+        (0.015 * mean_deviation.replace(0, np.nan))
     )
 
-    plus_dm = plus_dm.where(
-        high.notna() & low.notna()
+    # OBV
+    direction = np.sign(close.diff()).fillna(0)
+    data["OBV"] = (direction * volume).cumsum()
+    data["OBV_EMA_20"] = data["OBV"].ewm(span=20, adjust=False).mean()
+
+    # Money Flow Index
+    raw_flow = typical * volume
+    typical_change = typical.diff()
+    positive_flow = raw_flow.where(typical_change > 0, 0)
+    negative_flow = raw_flow.where(typical_change < 0, 0)
+    positive_sum = positive_flow.rolling(14).sum()
+    negative_sum = negative_flow.rolling(14).sum()
+    money_ratio = positive_sum / negative_sum.replace(0, np.nan)
+    data["MFI_14"] = 100 - 100 / (1 + money_ratio)
+    data.loc[(negative_sum == 0) & (positive_sum > 0), "MFI_14"] = 100
+    data.loc[(negative_sum == 0) & (positive_sum == 0), "MFI_14"] = 50
+
+    # Chaikin Money Flow
+    price_range = (high - low).replace(0, np.nan)
+    mf_multiplier = ((close - low) - (high - close)) / price_range
+    mf_volume = mf_multiplier * volume
+    data["CMF_20"] = (
+        mf_volume.rolling(20).sum() /
+        volume.rolling(20).sum().replace(0, np.nan)
     )
 
-    minus_dm = minus_dm.where(
-        high.notna() & low.notna()
+    # Supertrend (ATR multiplier = 3)
+    midpoint = (high + low) / 2
+    basic_upper = midpoint + 3 * atr
+    basic_lower = midpoint - 3 * atr
+    final_upper = basic_upper.copy()
+    final_lower = basic_lower.copy()
+
+    for i in range(1, len(data)):
+        if pd.isna(basic_upper.iloc[i]) or pd.isna(basic_lower.iloc[i]):
+            final_upper.iloc[i] = np.nan
+            final_lower.iloc[i] = np.nan
+            continue
+        prev_upper = final_upper.iloc[i - 1]
+        prev_lower = final_lower.iloc[i - 1]
+        if pd.isna(prev_upper) or basic_upper.iloc[i] < prev_upper or close.iloc[i - 1] > prev_upper:
+            final_upper.iloc[i] = basic_upper.iloc[i]
+        else:
+            final_upper.iloc[i] = prev_upper
+        if pd.isna(prev_lower) or basic_lower.iloc[i] > prev_lower or close.iloc[i - 1] < prev_lower:
+            final_lower.iloc[i] = basic_lower.iloc[i]
+        else:
+            final_lower.iloc[i] = prev_lower
+
+    supertrend = pd.Series(np.nan, index=data.index)
+    st_direction = pd.Series(0, index=data.index, dtype=int)
+    for i in range(1, len(data)):
+        if pd.isna(final_upper.iloc[i]) or pd.isna(final_lower.iloc[i]):
+            continue
+        if pd.isna(supertrend.iloc[i - 1]):
+            if close.iloc[i] <= final_upper.iloc[i]:
+                supertrend.iloc[i] = final_upper.iloc[i]
+                st_direction.iloc[i] = -1
+            else:
+                supertrend.iloc[i] = final_lower.iloc[i]
+                st_direction.iloc[i] = 1
+        elif st_direction.iloc[i - 1] == -1:
+            if close.iloc[i] > final_upper.iloc[i]:
+                supertrend.iloc[i] = final_lower.iloc[i]
+                st_direction.iloc[i] = 1
+            else:
+                supertrend.iloc[i] = final_upper.iloc[i]
+                st_direction.iloc[i] = -1
+        else:
+            if close.iloc[i] < final_lower.iloc[i]:
+                supertrend.iloc[i] = final_upper.iloc[i]
+                st_direction.iloc[i] = -1
+            else:
+                supertrend.iloc[i] = final_lower.iloc[i]
+                st_direction.iloc[i] = 1
+    data["SUPERTREND"] = supertrend
+    data["SUPERTREND_DIRECTION"] = st_direction
+
+    # Parabolic SAR (classic acceleration factor)
+    sar = pd.Series(np.nan, index=data.index)
+    sar_direction = pd.Series(0, index=data.index, dtype=int)
+    positions = np.where(high.notna() & low.notna() & close.notna())[0]
+
+    if len(positions) >= 2:
+        start, second = positions[0], positions[1]
+        rising = close.iloc[second] >= close.iloc[start]
+        trend = 1 if rising else -1
+        sar_direction.iloc[start] = trend
+        extreme = high.iloc[start] if rising else low.iloc[start]
+        sar.iloc[start] = low.iloc[start] if rising else high.iloc[start]
+        acceleration = 0.02
+        max_acceleration = 0.20
+
+        for i in range(start + 1, len(data)):
+            if pd.isna(high.iloc[i]) or pd.isna(low.iloc[i]):
+                continue
+            previous_sar = sar.iloc[i - 1]
+            if pd.isna(previous_sar):
+                continue
+            previous_trend = sar_direction.iloc[i - 1]
+
+            if previous_trend == 1:
+                current = previous_sar + acceleration * (extreme - previous_sar)
+                for j in (i - 1, i - 2):
+                    if j >= 0 and pd.notna(low.iloc[j]):
+                        current = min(current, low.iloc[j])
+                if low.iloc[i] < current:
+                    sar_direction.iloc[i] = -1
+                    sar.iloc[i] = extreme
+                    extreme = low.iloc[i]
+                    acceleration = 0.02
+                else:
+                    sar_direction.iloc[i] = 1
+                    sar.iloc[i] = current
+                    if high.iloc[i] > extreme:
+                        extreme = high.iloc[i]
+                        acceleration = min(acceleration + 0.02, max_acceleration)
+            else:
+                current = previous_sar + acceleration * (extreme - previous_sar)
+                for j in (i - 1, i - 2):
+                    if j >= 0 and pd.notna(high.iloc[j]):
+                        current = max(current, high.iloc[j])
+                if high.iloc[i] > current:
+                    sar_direction.iloc[i] = 1
+                    sar.iloc[i] = extreme
+                    extreme = high.iloc[i]
+                    acceleration = 0.02
+                else:
+                    sar_direction.iloc[i] = -1
+                    sar.iloc[i] = current
+                    if low.iloc[i] < extreme:
+                        extreme = low.iloc[i]
+                        acceleration = min(acceleration + 0.02, max_acceleration)
+
+    data["SAR"] = sar
+    data["SAR_DIRECTION"] = sar_direction
+
+    # Williams %R
+    highest14 = high.rolling(14).max()
+    lowest14 = low.rolling(14).min()
+    data["WILLIAMS_R"] = (
+        -100 * (highest14 - close) /
+        (highest14 - lowest14).replace(0, np.nan)
     )
 
-    atr_for_adx = true_range.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
+    # Rate of Change
+    data["ROC_12"] = (close / close.shift(12) - 1) * 100
 
-    plus_smoothed = plus_dm.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
+    # Fibonacci retracement levels over rolling 120 sessions
+    fib_high = high.rolling(120).max()
+    fib_low = low.rolling(120).min()
+    fib_range = fib_high - fib_low
+    data["FIB_HIGH_120"] = fib_high
+    data["FIB_LOW_120"] = fib_low
+    for level, label in [
+        (0.236, "236"),
+        (0.382, "382"),
+        (0.500, "500"),
+        (0.618, "618"),
+        (0.786, "786"),
+    ]:
+        data[f"FIB_{label}"] = fib_high - level * fib_range
 
-    minus_smoothed = minus_dm.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
+    # Donchian Channel; excludes current session to avoid look-ahead
+    data["DONCHIAN_UPPER_20"] = high.shift(1).rolling(20).max()
+    data["DONCHIAN_LOWER_20"] = low.shift(1).rolling(20).min()
+    data["DONCHIAN_MIDDLE_20"] = (
+        data["DONCHIAN_UPPER_20"] + data["DONCHIAN_LOWER_20"]
+    ) / 2
 
-    data["PLUS_DI_14"] = (
-        100 * plus_smoothed / atr_for_adx
-    )
-
-    data["MINUS_DI_14"] = (
-        100 * minus_smoothed / atr_for_adx
-    )
-
-    di_sum = (
-        data["PLUS_DI_14"] +
-        data["MINUS_DI_14"]
-    )
-
-    dx = (
-        100 *
-        (data["PLUS_DI_14"] - data["MINUS_DI_14"]).abs()
-        / di_sum.replace(0, np.nan)
-    )
-
-    data["ADX_14"] = dx.ewm(
-        alpha=1 / 14,
-        adjust=False,
-        min_periods=14
-    ).mean()
-
+    data.replace([np.inf, -np.inf], np.nan, inplace=True)
     return data
