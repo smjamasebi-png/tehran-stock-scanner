@@ -198,61 +198,74 @@ def calculate_indicators(df):
     data["SUPERTREND"] = supertrend
     data["SUPERTREND_DIRECTION"] = st_direction
 
-    # Parabolic SAR (classic acceleration factor)
-    sar = pd.Series(np.nan, index=data.index)
+    # Parabolic SAR: continue state across invalid bars.
+    sar = pd.Series(np.nan, index=data.index, dtype=float)
     sar_direction = pd.Series(0, index=data.index, dtype=int)
-    positions = np.where(high.notna() & low.notna() & close.notna())[0]
+    valid_positions = np.flatnonzero(
+        high.notna().to_numpy()
+        & low.notna().to_numpy()
+        & close.notna().to_numpy()
+        & (high.to_numpy() > 0)
+        & (low.to_numpy() > 0)
+    )
 
-    if len(positions) >= 2:
-        start, second = positions[0], positions[1]
-        rising = close.iloc[second] >= close.iloc[start]
-        trend = 1 if rising else -1
-        sar_direction.iloc[start] = trend
-        extreme = high.iloc[start] if rising else low.iloc[start]
-        sar.iloc[start] = low.iloc[start] if rising else high.iloc[start]
-        acceleration = 0.02
-        max_acceleration = 0.20
+    step = 0.02
+    max_step = 0.20
 
-        for i in range(start + 1, len(data)):
-            if pd.isna(high.iloc[i]) or pd.isna(low.iloc[i]):
-                continue
-            previous_sar = sar.iloc[i - 1]
-            if pd.isna(previous_sar):
-                continue
-            previous_trend = sar_direction.iloc[i - 1]
+    if len(valid_positions) >= 2:
+        first_pos = int(valid_positions[0])
+        second_pos = int(valid_positions[1])
+        trend = 1 if close.iloc[second_pos] >= close.iloc[first_pos] else -1
 
-            if previous_trend == 1:
-                current = previous_sar + acceleration * (extreme - previous_sar)
-                for j in (i - 1, i - 2):
-                    if j >= 0 and pd.notna(low.iloc[j]):
-                        current = min(current, low.iloc[j])
-                if low.iloc[i] < current:
-                    sar_direction.iloc[i] = -1
-                    sar.iloc[i] = extreme
-                    extreme = low.iloc[i]
-                    acceleration = 0.02
+        if trend == 1:
+            current_sar = float(low.iloc[first_pos])
+            extreme_point = float(max(high.iloc[first_pos], high.iloc[second_pos]))
+        else:
+            current_sar = float(high.iloc[first_pos])
+            extreme_point = float(min(low.iloc[first_pos], low.iloc[second_pos]))
+
+        acceleration = step
+        sar.iloc[second_pos] = current_sar
+        sar_direction.iloc[second_pos] = trend
+        previous_valid_positions = [first_pos, second_pos]
+
+        for pos_value in valid_positions[2:]:
+            i = int(pos_value)
+            candidate = current_sar + acceleration * (extreme_point - current_sar)
+            prior_positions = previous_valid_positions[-2:]
+
+            if trend == 1:
+                candidate = min(
+                    [candidate] + [float(low.iloc[p]) for p in prior_positions]
+                )
+                if float(low.iloc[i]) < candidate:
+                    trend = -1
+                    current_sar = extreme_point
+                    extreme_point = float(low.iloc[i])
+                    acceleration = step
                 else:
-                    sar_direction.iloc[i] = 1
-                    sar.iloc[i] = current
-                    if high.iloc[i] > extreme:
-                        extreme = high.iloc[i]
-                        acceleration = min(acceleration + 0.02, max_acceleration)
+                    current_sar = candidate
+                    if float(high.iloc[i]) > extreme_point:
+                        extreme_point = float(high.iloc[i])
+                        acceleration = min(acceleration + step, max_step)
             else:
-                current = previous_sar + acceleration * (extreme - previous_sar)
-                for j in (i - 1, i - 2):
-                    if j >= 0 and pd.notna(high.iloc[j]):
-                        current = max(current, high.iloc[j])
-                if high.iloc[i] > current:
-                    sar_direction.iloc[i] = 1
-                    sar.iloc[i] = extreme
-                    extreme = high.iloc[i]
-                    acceleration = 0.02
+                candidate = max(
+                    [candidate] + [float(high.iloc[p]) for p in prior_positions]
+                )
+                if float(high.iloc[i]) > candidate:
+                    trend = 1
+                    current_sar = extreme_point
+                    extreme_point = float(high.iloc[i])
+                    acceleration = step
                 else:
-                    sar_direction.iloc[i] = -1
-                    sar.iloc[i] = current
-                    if low.iloc[i] < extreme:
-                        extreme = low.iloc[i]
-                        acceleration = min(acceleration + 0.02, max_acceleration)
+                    current_sar = candidate
+                    if float(low.iloc[i]) < extreme_point:
+                        extreme_point = float(low.iloc[i])
+                        acceleration = min(acceleration + step, max_step)
+
+            sar.iloc[i] = current_sar
+            sar_direction.iloc[i] = trend
+            previous_valid_positions.append(i)
 
     data["SAR"] = sar
     data["SAR_DIRECTION"] = sar_direction
