@@ -1,6 +1,6 @@
 
 import requests
-from datetime import datetime
+from datetime import datetime, timezone
 
 url = (
     "https://cdn.tsetmc.com/api/ClosingPrice/"
@@ -15,13 +15,13 @@ response = requests.get(
 
 response.raise_for_status()
 
-data = response.json()
-rows = data.get("closingPriceDaily", [])
+rows = response.json().get("closingPriceDaily", [])
 
 print("===== DAILY HISTORY UPDATE TEST =====")
-print("Records:", len(rows))
+print("Total records:", len(rows))
 
-for row in rows[-5:]:
+print("\nFIRST 10 RECORDS:")
+for row in rows[:10]:
     print(
         "Date:", row.get("dEven"),
         "| Close:", row.get("pClosing"),
@@ -29,7 +29,21 @@ for row in rows[-5:]:
         "| Volume:", row.get("qTotTran5J")
     )
 
-print("Checked at:", datetime.utcnow().isoformat())
+print("\nLATEST DATE:")
+dates = [
+    int(row["dEven"])
+    for row in rows
+    if row.get("dEven")
+]
+
+print(max(dates) if dates else "No valid date")
+
+print(
+    "\nChecked at:",
+    datetime.now(timezone.utc).isoformat()
+)
+
 print("===== TEST FINISHED =====")
+
 
 
