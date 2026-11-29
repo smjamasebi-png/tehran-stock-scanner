@@ -170,7 +170,66 @@ api_by_date = {
     str(item.get("dEven")): item
     for item in api_rows
 }
+
+# Cross-check the CDN JSON against TSETMC's legacy InstTradeHistory CSV.
+legacy_url = "http://old.tsetmc.com/tsev2/data/InstTradeHistory.aspx"
+legacy_response = requests.get(
+    legacy_url,
+    params={"i": row["ins_code"], "Top": 999999, "A": 0},
+    headers={"User-Agent": "Mozilla/5.0"},
+    timeout=45,
+)
+legacy_response.raise_for_status()
+legacy_by_date = {}
+for line in legacy_response.text.strip().split(";"):
+    if not line:
+        continue
+    fields = line.split("@")
+    if len(fields) != 10:
+        continue
+    try:
+        legacy_by_date[fields[0]] = {
+            "date": fields[0],
+            "high": float(fields[1]),
+            "low": float(fields[2]),
+            "close": float(fields[3]),
+            "last": float(fields[4]),
+            "open": float(fields[5]),
+            "yesterday": float(fields[6]),
+            "value": float(fields[7]),
+            "volume": float(fields[8]),
+            "trades": float(fields[9]),
+        }
+    except (TypeError, ValueError):
+        continue
 audit_dates = ["20081207", "20110529", "20090620", "20261129"]
+
+print("\n===== TSETMC CDN VS LEGACY HISTORY CROSS-CHECK =====")
+print("legacy_records:", len(legacy_by_date))
+for audit_date in audit_dates:
+    cdn = api_by_date.get(audit_date)
+    legacy = legacy_by_date.get(audit_date)
+    print(f"comparison_{audit_date}:")
+    if cdn is None or legacy is None:
+        print({"cdn_found": cdn is not None, "legacy_found": legacy is not None})
+        continue
+    print({
+        "cdn": {
+            "close": cdn.get("pClosing"),
+            "last": cdn.get("pDrCotVal"),
+            "high": cdn.get("priceMax"),
+            "low": cdn.get("priceMin"),
+            "volume": cdn.get("qTotTran5J"),
+        },
+        "legacy": legacy,
+        "match": {
+            "close": float(cdn.get("pClosing") or 0) == legacy["close"],
+            "last": float(cdn.get("pDrCotVal") or 0) == legacy["last"],
+            "high": float(cdn.get("priceMax") or 0) == legacy["high"],
+            "low": float(cdn.get("priceMin") or 0) == legacy["low"],
+            "volume": float(cdn.get("qTotTran5J") or 0) == legacy["volume"],
+        },
+    })
 
 print("\n===== ORIGINAL TSETMC API FIELD AUDIT =====")
 print("api_records:", len(api_rows))
