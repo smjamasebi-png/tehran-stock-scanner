@@ -171,6 +171,26 @@ api_by_date = {
     for item in api_rows
 }
 
+# Fetch TSETMC's instrument-specific price-adjustment events.
+# This is an independent diagnostic only; it never changes source prices.
+adjust_url = (
+    "https://cdn.tsetmc.com/api/ClosingPrice/"
+    f"GetPriceAdjustList/{row['ins_code']}"
+)
+adjustment_rows = []
+adjustment_status = "SKIPPED"
+try:
+    adjust_response = requests.get(
+        adjust_url,
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+        timeout=(8, 20)
+    )
+    adjust_response.raise_for_status()
+    adjustment_rows = adjust_response.json().get("priceAdjust", [])
+    adjustment_status = "OK"
+except (requests.RequestException, ValueError, TypeError) as exc:
+    print("Price-adjustment history unavailable; comparison skipped:", repr(exc))
+
 # Cross-check the CDN JSON against TSETMC's legacy InstTradeHistory CSV.
 legacy_url = "http://old.tsetmc.com/tsev2/data/InstTradeHistory.aspx"
 legacy_by_date = {}
@@ -300,6 +320,27 @@ active_mismatch = (
     & diagnostic[["close", "last", "high", "low"]].notna().all(axis=1)
 )
 mismatch = diagnostic.loc[active_mismatch].copy()
+
+# Compare mismatch dates with the official adjustment-event list.
+adjustment_by_date = {}
+for item in adjustment_rows:
+    event_date = str(item.get("dEven", ""))
+    if event_date:
+        adjustment_by_date.setdefault(event_date, []).append(item)
+
+mismatch_dates = set(
+    diagnostic.loc[active_mismatch, "date"].dropna().astype("int64").astype(str)
+)
+overlap_dates = sorted(mismatch_dates.intersection(adjustment_by_date))
+print("\\n===== PRICE ADJUSTMENT HISTORY CROSS-CHECK =====")
+print("adjustment_status:", adjustment_status)
+print("adjustment_records:", len(adjustment_rows))
+print("adjustment_source_fields:", sorted(adjustment_rows[0].keys()) if adjustment_rows else [])
+print("nonzero_close_outside_range_dates:", len(mismatch_dates))
+print("mismatch_dates_with_adjustment_event:", len(overlap_dates))
+print("mismatch_dates_without_adjustment_event:", len(mismatch_dates - set(overlap_dates)))
+for event_date in overlap_dates[:20]:
+    print(f"adjustment_overlap_{event_date}:", adjustment_by_date[event_date])
 mismatch["close_minus_last"] = mismatch["close"] - mismatch["last"]
 mismatch["close_vs_last_pct"] = (
     mismatch["close_minus_last"] / mismatch["last"].where(mismatch["last"] != 0)
