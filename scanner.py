@@ -32,12 +32,8 @@ def main():
     print("Time:", datetime.now())
 
     response = requests.get(
-        URL,
-        params=PARAMS,
-        headers=HEADERS,
-        timeout=40
+        URL, params=PARAMS, headers=HEADERS, timeout=40
     )
-
     print("HTTP status:", response.status_code)
     response.raise_for_status()
 
@@ -47,12 +43,36 @@ def main():
     print("Rows received:", len(rows))
 
     if not rows:
-        print("No market data received.")
-        print("Response:", str(data)[:1000])
         raise RuntimeError("Market data is empty.")
 
-    print("SUCCESS: Market data received.")
-    print("First record:", rows[0])
+    targets = ["فملی", "شستا", "خودرو"]
+    found = []
+
+    for row in rows:
+        symbol = str(row.get("lva", "")).strip()
+        if symbol in targets:
+            found.append(row)
+
+    print("TARGET STOCKS FOUND:", len(found))
+
+    for row in found:
+        print("--------------------------------")
+        print("Symbol:", row.get("lva"))
+        print("Name:", row.get("lvc"))
+        print("Last price:", row.get("pDrCotVal"))
+        print("Closing price:", row.get("pClosing"))
+        print("Previous price:", row.get("py"))
+        print("Volume:", row.get("qTotTran5J"))
+        print("Value:", row.get("qTotCap"))
+
+    if not found:
+        print("Target symbols not found.")
+        print("Sample records:")
+        for row in rows[:10]:
+            print(row.get("lva"), "-", row.get("lvc"))
+
+    print("SUCCESS: Scan completed.")
 
 if __name__ == "__main__":
     main()
+
