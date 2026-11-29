@@ -369,6 +369,11 @@ def _api_price_snapshot(item):
 # describe the pre-adjustment reference close and its adjusted counterpart.
 # Verify that interpretation independently against daily API records;
 # report evidence only and never rewrite historical prices.
+api_dates_sorted = sorted(
+    [date for date in api_by_date if date.isdigit()],
+    key=int
+)
+
 print("\\n===== PRICE ADJUSTMENT EVENT QUANTITATIVE SUMMARY =====")
 event_summaries = []
 for event in sorted(adjustment_rows, key=lambda item: str(item.get("dEven", ""))):
