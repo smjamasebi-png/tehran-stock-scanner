@@ -1,49 +1,49 @@
 
-import requests
-from datetime import datetime, timezone
 
-url = (
-    "https://cdn.tsetmc.com/api/ClosingPrice/"
-    "GetClosingPriceDailyList/65883838195688438/0"
-)
+from data.market_data import get_market_watch, get_daily_history
+from data.data_quality import check_history, prepare_history
 
-response = requests.get(
-    url,
-    headers={"User-Agent": "Mozilla/5.0"},
-    timeout=30
-)
+print("===== DATA QUALITY TEST =====")
 
-response.raise_for_status()
+market = get_market_watch()
 
-rows = response.json().get("closingPriceDaily", [])
+row = market[
+    market["symbol"].astype(str).str.strip() == "خودرو"
+].iloc[0]
 
-print("===== DAILY HISTORY UPDATE TEST =====")
-print("Total records:", len(rows))
+ins_code = row["ins_code"]
 
-print("\nFIRST 10 RECORDS:")
-for row in rows[:10]:
+print("\nSYMBOL:", row["symbol"])
+print("INS CODE:", ins_code)
+
+history = get_daily_history(ins_code, pause=0)
+
+print("\n1. ORIGINAL DATA")
+print("Records:", len(history))
+
+report = check_history(history)
+
+print("\n2. QUALITY REPORT")
+
+for key, value in report.items():
+    print(key, ":", value)
+
+clean_history = prepare_history(history)
+
+print("\n3. PREPARED DATA")
+print("Records:", len(clean_history))
+
+if not clean_history.empty:
+    print("Oldest date:", clean_history.iloc[0]["date"])
+    print("Latest date:", clean_history.iloc[-1]["date"])
+
+    print("\nLATEST 5 RECORDS")
+
     print(
-        "Date:", row.get("dEven"),
-        "| Close:", row.get("pClosing"),
-        "| Last:", row.get("pDrCotVal"),
-        "| Volume:", row.get("qTotTran5J")
+        clean_history.tail(5).to_string(index=False)
     )
 
-print("\nLATEST DATE:")
-dates = [
-    int(row["dEven"])
-    for row in rows
-    if row.get("dEven")
-]
-
-print(max(dates) if dates else "No valid date")
-
-print(
-    "\nChecked at:",
-    datetime.now(timezone.utc).isoformat()
-)
-
-print("===== TEST FINISHED =====")
+print("\n===== TEST FINISHED =====")
 
 
 
