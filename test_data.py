@@ -1,28 +1,59 @@
-.py
-در حال دریافت اطلاعات بازار...
-تعداد کل نمادها: 3859
 
-نتیجه جست‌وجوی دقیق خودرو:
-symbol         name          ins_code  close  last
- خودرو ايران‌ خودرو 65883838195688438  812.0 829.0
+import requests
+from data.market_data import get_market_watch, get_daily_history
 
-کد نماد خودرو: 65883838195688438
-در حال دریافت سابقه روزانه...
+print("===== TSETMC DATA CHECK =====")
 
-تعداد روزهای سابقه معتبر: 5330
-اولین تاریخ: 20010325.0
-آخرین تاریخ: 20261128.0
-آخرین قیمت پایانی: 805.0
+market = get_market_watch()
 
-۱۰ روز آخر:
-    date  close  last  high   low       volume
-20261114  689.0 686.0 707.0 684.0 4.502406e+09
-20261115  704.0 709.0 709.0 690.0 3.802480e+09
-20261116  724.0 725.0 725.0 708.0 8.530314e+09
-20261118  743.0 745.0 745.0 732.0 5.917345e+09
-20261121  759.0 765.0 765.0 725.0 9.865165e+09
-20261122  779.0 781.0 781.0 765.0 3.853789e+09
-20261123  781.0 776.0 798.0 761.0 1.316156e+10
-20261124  791.0 786.0 804.0 776.0 1.027228e+10
-20261125  784.0 782.0 795.0 770.0 8.268227e+09
-20261128  805.0 807.0 807.0 789.0 6.599134e+09
+row = market[
+    market["symbol"].astype(str).str.strip() == "خودرو"
+].iloc[0]
+
+ins_code = row["ins_code"]
+
+print("\n1. MARKET WATCH")
+print("Symbol:", row["symbol"])
+print("Code:", ins_code)
+print("Close:", row["close"])
+print("Last:", row["last"])
+print("Volume:", row["volume"])
+
+print("\n2. DAILY HISTORY")
+
+history = get_daily_history(ins_code, pause=0)
+
+if not history.empty:
+    latest = history.iloc[-1]
+
+    print("Latest date:", latest["date"])
+    print("Close:", latest["close"])
+    print("Last:", latest["last"])
+    print("Volume:", latest["volume"])
+else:
+    print("Daily history is empty.")
+
+print("\n3. RAW MARKET WATCH DATA")
+
+url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
+
+response = requests.get(
+    url,
+    headers={"User-Agent": "Mozilla/5.0"},
+    timeout=30
+)
+
+response.raise_for_status()
+
+rows = response.json().get("marketwatch", [])
+
+raw = next(
+    r for r in rows
+    if str(r.get("lva", "")).strip() == "خودرو"
+)
+
+for key, value in raw.items():
+    print(key, "=", value)
+
+print("\n===== TEST FINISHED =====")
+
