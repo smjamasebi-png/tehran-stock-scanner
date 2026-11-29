@@ -184,4 +184,218 @@ print("All expected indicator columns were created.")
 
 test_ichimoku_no_lookahead()
 
+
+def test_supertrend_reference():
+    """Compare Supertrend output with a separately written reference loop."""
+
+    count = 140
+    x = np.arange(count, dtype=float)
+    close = 100 + 0.18 * x + 5 * np.sin(x / 7)
+    close[85:] -= np.arange(count - 85, dtype=float) * 0.42
+    high = close + 1.8 + (x % 4) * 0.12
+    low = close - 1.7 - (x % 5) * 0.10
+    volume = 50000 + x * 250
+
+    sample = pd.DataFrame({
+        "close": close,
+        "high": high,
+        "low": low,
+        "volume": volume
+    })
+
+    result = calculate_indicators(sample)
+
+    previous_close = sample["close"].shift(1)
+    true_range = pd.concat([
+        sample["high"] - sample["low"],
+        (sample["high"] - previous_close).abs(),
+        (sample["low"] - previous_close).abs()
+    ], axis=1).max(axis=1, skipna=False)
+
+    reference_atr = np.full(count, np.nan)
+    alpha = 1 / 14
+    for i in range(count):
+        if i == 13:
+            reference_atr[i] = true_range.iloc[:14].ewm(
+                alpha=alpha, adjust=False, min_periods=14
+            ).mean().iloc[-1]
+        elif i > 13:
+            reference_atr[i] = (
+                reference_atr[i - 1] * (1 - alpha)
+                + true_range.iloc[i] * alpha
+            )
+
+    midpoint = (sample["high"] + sample["low"]) / 2
+    basic_upper = midpoint.to_numpy() + 3 * reference_atr
+    basic_lower = midpoint.to_numpy() - 3 * reference_atr
+    final_upper = np.full(count, np.nan)
+    final_lower = np.full(count, np.nan)
+    reference_line = np.full(count, np.nan)
+    reference_direction = np.zeros(count, dtype=int)
+
+    for i in range(count):
+        if not np.isfinite(basic_upper[i]) or not np.isfinite(basic_lower[i]):
+            continue
+
+        if i == 0:
+            final_upper[i] = basic_upper[i]
+            final_lower[i] = basic_lower[i]
+            continue
+
+        prior_upper = final_upper[i - 1]
+        prior_lower = final_lower[i - 1]
+        prior_close = close[i - 1]
+
+        final_upper[i] = (
+            basic_upper[i]
+            if not np.isfinite(prior_upper)
+            or basic_upper[i] < prior_upper
+            or prior_close > prior_upper
+            else prior_upper
+        )
+        final_lower[i] = (
+            basic_lower[i]
+            if not np.isfinite(prior_lower)
+            or basic_lower[i] > prior_lower
+            or prior_close < prior_lower
+            else prior_lower
+        )
+
+        if not np.isfinite(reference_line[i - 1]):
+            if close[i] <= final_upper[i]:
+                reference_line[i] = final_upper[i]
+                reference_direction[i] = -1
+            else:
+                reference_line[i] = final_lower[i]
+                reference_direction[i] = 1
+        elif reference_direction[i - 1] == -1:
+            if close[i] > final_upper[i]:
+                reference_line[i] = final_lower[i]
+                reference_direction[i] = 1
+            else:
+                reference_line[i] = final_upper[i]
+                reference_direction[i] = -1
+        else:
+            if close[i] < final_lower[i]:
+                reference_line[i] = final_upper[i]
+                reference_direction[i] = -1
+            else:
+                reference_line[i] = final_lower[i]
+                reference_direction[i] = 1
+
+    actual_line = result["SUPERTREND"].to_numpy()
+    actual_direction = result["SUPERTREND_DIRECTION"].to_numpy()
+
+    if not np.allclose(actual_line, reference_line, equal_nan=True, rtol=1e-10, atol=1e-10):
+        raise AssertionError("Supertrend line differs from reference calculation.")
+    if not np.array_equal(actual_direction, reference_direction):
+        raise AssertionError("Supertrend direction differs from reference calculation.")
+    if not set(np.unique(actual_direction)).issubset({-1, 0, 1}):
+        raise AssertionError("Supertrend contains an invalid direction value.")
+
+    print("Supertrend reference calculation: PASSED")
+    print("Supertrend direction validation: PASSED")
+
+
+def test_sar_reference_and_invariants():
+    """Compare Parabolic SAR with a separately written state-machine reference."""
+
+    count = 160
+    x = np.arange(count, dtype=float)
+    close = np.concatenate([
+        80 + 0.55 * x[:75] + 2 * np.sin(x[:75] / 5),
+        80 + 0.55 * 74 - 0.62 * np.arange(1, 86)
+        + 2 * np.sin(x[75:] / 5)
+    ])
+    high = close + 1.5 + (x % 3) * 0.1
+    low = close - 1.4 - (x % 4) * 0.1
+    volume = 80000 + x * 300
+
+    sample = pd.DataFrame({
+        "close": close,
+        "high": high,
+        "low": low,
+        "volume": volume
+    })
+
+    result = calculate_indicators(sample)
+
+    ref_sar = np.full(count, np.nan)
+    ref_direction = np.zeros(count, dtype=int)
+    valid = np.arange(count)
+
+    step = 0.02
+    max_step = 0.20
+    first, second = int(valid[0]), int(valid[1])
+    trend = 1 if close[second] >= close[first] else -1
+
+    if trend == 1:
+        current_sar = float(low[first])
+        extreme = float(max(high[first], high[second]))
+    else:
+        current_sar = float(high[first])
+        extreme = float(min(low[first], low[second]))
+
+    acceleration = step
+    ref_sar[second] = current_sar
+    ref_direction[second] = trend
+    prior_valid = [first, second]
+
+    for i in valid[2:]:
+        candidate = current_sar + acceleration * (extreme - current_sar)
+        prior_two = prior_valid[-2:]
+
+        if trend == 1:
+            candidate = min([candidate] + [float(low[p]) for p in prior_two])
+            if float(low[i]) < candidate:
+                trend = -1
+                current_sar = extreme
+                extreme = float(low[i])
+                acceleration = step
+            else:
+                current_sar = candidate
+                if float(high[i]) > extreme:
+                    extreme = float(high[i])
+                    acceleration = min(acceleration + step, max_step)
+        else:
+            candidate = max([candidate] + [float(high[p]) for p in prior_two])
+            if float(high[i]) > candidate:
+                trend = 1
+                current_sar = extreme
+                extreme = float(high[i])
+                acceleration = step
+            else:
+                current_sar = candidate
+                if float(low[i]) < extreme:
+                    extreme = float(low[i])
+                    acceleration = min(acceleration + step, max_step)
+
+        ref_sar[i] = current_sar
+        ref_direction[i] = trend
+        prior_valid.append(int(i))
+
+    actual_sar = result["SAR"].to_numpy()
+    actual_direction = result["SAR_DIRECTION"].to_numpy()
+
+    if not np.allclose(actual_sar, ref_sar, equal_nan=True, rtol=1e-10, atol=1e-10):
+        raise AssertionError("Parabolic SAR differs from reference calculation.")
+    if not np.array_equal(actual_direction, ref_direction):
+        raise AssertionError("Parabolic SAR direction differs from reference calculation.")
+
+    valid_sar = np.isfinite(actual_sar)
+    if not valid_sar.any():
+        raise AssertionError("Parabolic SAR did not produce any valid values.")
+    if not set(np.unique(actual_direction)).issubset({-1, 0, 1}):
+        raise AssertionError("Parabolic SAR contains an invalid direction value.")
+    if len(np.unique(actual_direction[valid_sar])) < 2:
+        raise AssertionError("Synthetic SAR series did not exercise a trend reversal.")
+
+    print("Parabolic SAR reference calculation: PASSED")
+    print("Parabolic SAR direction and reversal checks: PASSED")
+
+
+
+test_supertrend_reference()
+test_sar_reference_and_invariants()
+
 print("===== ALL TESTS FINISHED =====")
