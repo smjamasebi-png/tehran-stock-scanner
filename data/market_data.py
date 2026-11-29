@@ -72,7 +72,7 @@ def get_market_watch():
     return df.reset_index(drop=True)
 
 
-def get_daily_history(ins_code, pause=0.2):
+def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
     """دریافت و پاک‌سازی سابقه قیمت روزانه یک نماد"""
 
     url = (
@@ -122,15 +122,18 @@ def get_daily_history(ins_code, pause=0.2):
 
     df["date"] = pd.to_numeric(df["date"], errors="coerce")
 
-    df = df[
-        (df["date"] > 0) &
-        (df["close"] > 0) &
-        (df["high"] > 0) &
-        (df["low"] > 0) &
-        (df["volume"] > 0)
-    ].copy()
+    # Keep the unfiltered response when running data-quality audits.
+    # The default path retains the historical behavior for existing callers.
+    if not preserve_invalid:
+        df = df[
+            (df["date"] > 0) &
+            (df["close"] > 0) &
+            (df["high"] > 0) &
+            (df["low"] > 0) &
+            (df["volume"] > 0)
+        ].copy()
 
-    df = df.sort_values("date").reset_index(drop=True)
+    df = df.sort_values("date", na_position="last").reset_index(drop=True)
 
     if pause:
         time.sleep(pause)
