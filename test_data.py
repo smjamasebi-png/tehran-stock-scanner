@@ -113,7 +113,7 @@ print("Code:", row["ins_code"])
 
 history = get_daily_history(row["ins_code"], pause=0)
 
-print("\\nHistorical records:", len(history))
+print("\nHistorical records:", len(history))
 
 if history.empty:
     raise ValueError("Daily history is empty.")
@@ -146,12 +146,12 @@ columns = [
 
 latest = result.iloc[-1]
 
-print("\\n===== LATEST INDICATOR VALUES =====")
+print("\n===== LATEST INDICATOR VALUES =====")
 for col in columns:
     if col in result.columns:
         print(f"{col}: {latest[col]}")
 
-print("\\n===== LAST 5 RECORDS =====")
+print("\n===== LAST 5 RECORDS =====")
 available_columns = [col for col in columns if col in result.columns]
 print(result[available_columns].tail(5).to_string(index=False))
 
@@ -179,7 +179,7 @@ missing = [col for col in expected if col not in result.columns]
 if missing:
     raise ValueError("Missing indicator columns: " + ", ".join(missing))
 
-print("\\n===== DATA INDICATOR CHECKS PASSED =====")
+print("\n===== DATA INDICATOR CHECKS PASSED =====")
 print("All expected indicator columns were created.")
 
 test_ichimoku_no_lookahead()
