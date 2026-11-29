@@ -1,7 +1,8 @@
 
 from data.market_data import get_market_watch, get_daily_history
+from data.data_quality import check_history, prepare_history
 
-print("===== OHLC INVESTIGATION =====")
+print("===== DATA QUALITY TEST =====")
 
 market = get_market_watch()
 
@@ -9,29 +10,33 @@ row = market[
     market["symbol"].astype(str).str.strip() == "خودرو"
 ].iloc[0]
 
+print("Symbol:", row["symbol"])
+print("Code:", row["ins_code"])
+
 history = get_daily_history(
     row["ins_code"],
     pause=0
 )
 
-bad = history[
-    (history["high"] < history["low"]) |
-    (history["high"] < history["close"]) |
-    (history["low"] > history["close"])
-].copy()
+print("\n1. ORIGINAL DATA")
+print("Records:", len(history))
 
-print("Total bad records:", len(bad))
+report = check_history(history)
 
-print("\nFIRST 20 INVALID RECORDS:")
+print("\n2. QUALITY REPORT")
 
-print(
-    bad.head(20).to_string(index=False)
-)
+for key, value in report.items():
+    print(key, ":", value)
 
-print("\nLATEST 10 INVALID RECORDS:")
+clean_history = prepare_history(history)
 
-print(
-    bad.tail(10).to_string(index=False)
-)
+print("\n3. PREPARED DATA")
+print("Records:", len(clean_history))
 
-print("\n===== INVESTIGATION FINISHED =====")
+if not clean_history.empty:
+    print("Latest date:", clean_history.iloc[-1]["date"])
+    print("\nLATEST 5 RECORDS")
+    print(clean_history.tail(5).to_string(index=False))
+
+print("\n===== TEST FINISHED =====")
+
