@@ -1,27 +1,48 @@
 
-name: Test Market Data
+import requests
 
-on:
-  workflow_dispatch:
+url = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
 
-permissions:
-  contents: read
+headers = {
+    "User-Agent": "Mozilla/5.0",
+    "Accept": "application/json"
+}
 
-jobs:
-  test:
-    runs-on: ubuntu-latest
+print("در حال بررسی اطلاعات خام TSETMC...")
 
-    steps:
-      - name: Get source code
-        uses: actions/checkout@v4
+response = requests.get(url, headers=headers, timeout=30)
+response.raise_for_status()
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+data = response.json()
+rows = data.get("marketwatch", [])
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+print("تعداد رکوردها:", len(rows))
 
-      - name: Run data test
-        run: python test_data.py
+# نمایش مشخصات خام یک سهم عادی
+ordinary = next(
+    (r for r in rows if str(r.get("lva", "")).strip() == "خودرو"),
+    None
+)
+
+if ordinary:
+    print("\n===== مشخصات نماد خودرو =====")
+    print("تمام فیلدها:")
+    print(list(ordinary.keys()))
+    print("مقادیر:")
+    for key, value in ordinary.items():
+        print(key, "=", value)
+
+# نمایش مشخصات چند نماد اختیار معامله
+options = [
+    r for r in rows
+    if str(r.get("lva", "")).startswith("ضهرم")
+][:3]
+
+print("\n===== مشخصات نمادهای ضهرم =====")
+
+for row in options:
+    print("\nنماد:", row.get("lva"))
+    for key, value in row.items():
+        print(key, "=", value)
+
+print("\n===== پایان بررسی =====")
