@@ -1,3 +1,4 @@
+
 import requests
 from datetime import datetime
 
@@ -6,15 +7,7 @@ URL = "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
 PARAMS = {
     "market": 0,
     "industrialGroup": "",
-    "paperTypes[0]": 1,
-    "paperTypes[1]": 2,
-    "paperTypes[2]": 3,
-    "paperTypes[3]": 4,
-    "paperTypes[4]": 5,
-    "paperTypes[5]": 6,
-    "paperTypes[6]": 7,
-    "paperTypes[7]": 8,
-    "paperTypes[8]": 9,
+    **{f"paperTypes[{i}]": i + 1 for i in range(9)},
     "showTraded": "false",
     "withBestLimits": "false",
     "hEven": 0,
@@ -27,7 +20,7 @@ HEADERS = {
 }
 
 def main():
-    print("PRICE FIELD TEST")
+    print("TEHRAN STOCK SCANNER")
     print("Time:", datetime.now())
 
     response = requests.get(
@@ -38,29 +31,37 @@ def main():
 
     data = response.json()
     rows = data.get("marketwatch", [])
+
     print("Rows received:", len(rows))
 
+    if not rows:
+        raise RuntimeError("Market data is empty.")
+
     targets = ["شستا", "خودرو", "فملی"]
+    found = []
 
     for row in rows:
         symbol = str(row.get("lva", "")).strip()
 
         if symbol in targets:
-            print("--------------------------------")
-            print("Symbol:", symbol)
-            print("Name:", row.get("lvc"))
+            found.append(row)
 
-            for field in [
-                "pc", "pcl", "pClosing", "pDrCotVal",
-                "py", "pdv", "pmo", "pmd",
-                "qTotTran5J", "zTotTran", "qTotCap",
-                "qtj", "qtc", "ztd", "vc"
-            ]:
-                print(field, "=", row.get(field))
+    print("TARGET STOCKS FOUND:", len(found))
 
-            print("RAW RECORD:", row)
+    for row in found:
+        print("--------------------------------")
+        print("Symbol:", row.get("lva"))
+        print("Name:", row.get("lvc"))
+        print("Last price:", row.get("pf"))
+        print("Closing price:", row.get("pcl"))
+        print("Previous price:", row.get("py"))
+        print("Daily low:", row.get("pmn"))
+        print("Daily high:", row.get("pmx"))
+        print("Volume:", row.get("qtj"))
+        print("Value:", row.get("qtc"))
+        print("Trades:", row.get("vc"))
 
-    print("PRICE FIELD TEST COMPLETE")
+    print("SUCCESS: Scan completed.")
 
 if __name__ == "__main__":
     main()
