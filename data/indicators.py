@@ -92,14 +92,21 @@ def calculate_indicators(df):
     dx = 100 * (data["PLUS_DI_14"] - data["MINUS_DI_14"]).abs() / di_sum.replace(0, np.nan)
     data["ADX_14"] = dx.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
 
-    # Ichimoku (cloud spans shifted forward 26 periods)
+    # Ichimoku:
+    # Shifted Senkou columns are for chart plotting.
+    # NOW columns are aligned to the current calculation date and are
+    # the appropriate cloud values for same-row screening/backtesting.
     tenkan = (high.rolling(9).max() + low.rolling(9).min()) / 2
     kijun = (high.rolling(26).max() + low.rolling(26).min()) / 2
-    span_b = (high.rolling(52).max() + low.rolling(52).min()) / 2
+    span_a_now = (tenkan + kijun) / 2
+    span_b_now = (high.rolling(52).max() + low.rolling(52).min()) / 2
+
     data["ICHIMOKU_TENKAN"] = tenkan
     data["ICHIMOKU_KIJUN"] = kijun
-    data["ICHIMOKU_SENKOU_A"] = ((tenkan + kijun) / 2).shift(26)
-    data["ICHIMOKU_SENKOU_B"] = span_b.shift(26)
+    data["ICHIMOKU_SENKOU_A"] = span_a_now.shift(26)
+    data["ICHIMOKU_SENKOU_B"] = span_b_now.shift(26)
+    data["ICHIMOKU_CLOUD_A_NOW"] = span_a_now
+    data["ICHIMOKU_CLOUD_B_NOW"] = span_b_now
     data["ICHIMOKU_CHIKOU_LAG"] = close.shift(26)
 
     # Stochastic
