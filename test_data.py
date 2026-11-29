@@ -173,35 +173,41 @@ api_by_date = {
 
 # Cross-check the CDN JSON against TSETMC's legacy InstTradeHistory CSV.
 legacy_url = "http://old.tsetmc.com/tsev2/data/InstTradeHistory.aspx"
-legacy_response = requests.get(
-    legacy_url,
-    params={"i": row["ins_code"], "Top": 999999, "A": 0},
-    headers={"User-Agent": "Mozilla/5.0"},
-    timeout=45,
-)
-legacy_response.raise_for_status()
 legacy_by_date = {}
-for line in legacy_response.text.strip().split(";"):
-    if not line:
-        continue
-    fields = line.split("@")
-    if len(fields) != 10:
-        continue
-    try:
-        legacy_by_date[fields[0]] = {
-            "date": fields[0],
-            "high": float(fields[1]),
-            "low": float(fields[2]),
-            "close": float(fields[3]),
-            "last": float(fields[4]),
-            "open": float(fields[5]),
-            "yesterday": float(fields[6]),
-            "value": float(fields[7]),
-            "volume": float(fields[8]),
-            "trades": float(fields[9]),
-        }
-    except (TypeError, ValueError):
-        continue
+legacy_status = "SKIPPED"
+try:
+    legacy_response = requests.get(
+        legacy_url,
+        params={"i": row["ins_code"], "Top": 999999, "A": 0},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=(8, 20),
+    )
+    legacy_response.raise_for_status()
+    for line in legacy_response.text.strip().split(";"):
+        if not line:
+            continue
+        fields = line.split("@")
+        if len(fields) != 10:
+            continue
+        try:
+            legacy_by_date[fields[0]] = {
+                "date": fields[0],
+                "high": float(fields[1]),
+                "low": float(fields[2]),
+                "close": float(fields[3]),
+                "last": float(fields[4]),
+                "open": float(fields[5]),
+                "yesterday": float(fields[6]),
+                "value": float(fields[7]),
+                "volume": float(fields[8]),
+                "trades": float(fields[9]),
+            }
+        except (TypeError, ValueError):
+            continue
+    legacy_status = "OK"
+except requests.RequestException as exc:
+    print("Legacy history unavailable; comparison skipped:", repr(exc))
+
 audit_dates = ["20081207", "20110529", "20090620", "20261129"]
 
 print("\n===== TSETMC CDN VS LEGACY HISTORY CROSS-CHECK =====")
