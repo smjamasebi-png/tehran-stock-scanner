@@ -1,20 +1,20 @@
-
 import pandas as pd
 
 
 def check_history(df):
-    """
-    Check the quality of daily stock price history.
-    """
+    """Audit raw daily history without silently discarding suspicious rows."""
 
     report = {
         "valid": False,
         "records": 0,
         "latest_date": None,
+        "invalid_dates": 0,
         "duplicate_dates": 0,
         "zero_volume_records": 0,
+        "negative_volume_records": 0,
         "invalid_prices": 0,
         "invalid_ohlc": 0,
+        "close_outside_range": 0,
         "warnings": []
     }
 
@@ -22,128 +22,83 @@ def check_history(df):
         report["warnings"].append("History is empty.")
         return report
 
-    required = [
-        "date", "close", "last",
-        "high", "low", "volume"
-    ]
-
-    missing = [
-        col for col in required
-        if col not in df.columns
-    ]
-
+    required = ["date", "close", "last", "high", "low", "volume"]
+    missing = [col for col in required if col not in df.columns]
     if missing:
-        report["warnings"].append(
-            "Missing columns: " + ", ".join(missing)
-        )
+        report["warnings"].append("Missing columns: " + ", ".join(missing))
         return report
 
     data = df[required].copy()
-
     for col in required:
-        data[col] = pd.to_numeric(
-            data[col], errors="coerce"
-        )
+        data[col] = pd.to_numeric(data[col], errors="coerce")
 
     report["records"] = len(data)
-
-    report["duplicate_dates"] = int(
-        data["date"].duplicated().sum()
+    report["invalid_dates"] = int(
+        (data["date"].isna() | (data["date"] <= 0)).sum()
     )
 
-    report["zero_volume_records"] = int(
-        (data["volume"] <= 0).sum()
-    )
+    dated = data.loc[data["date"].notna() & (data["date"] > 0), "date"]
+    report["duplicate_dates"] = int(dated.duplicated().sum())
+    if not dated.empty:
+        report["latest_date"] = int(dated.max())
 
+    report["zero_volume_records"] = int((data["volume"] == 0).sum())
+    report["negative_volume_records"] = int((data["volume"] < 0).sum())
+
+    price_cols = ["close", "last", "high", "low"]
     invalid_prices = (
-        (data["close"] <= 0) |
-        (data["last"] <= 0) |
-        (data["high"] <= 0) |
-        (data["low"] <= 0) |
-        data[
-            ["close", "last", "high", "low"]
-        ].isna().any(axis=1)
+        data[price_cols].isna().any(axis=1)
+        | (data[price_cols] <= 0).any(axis=1)
     )
+    report["invalid_prices"] = int(invalid_prices.sum())
 
-    report["invalid_prices"] = int(
-        invalid_prices.sum()
-    )
-
-    # Compare daily high and low with the last traded price.
-    # Closing price is checked separately.
     invalid_ohlc = (
-        (data["high"] < data["low"]) |
-        (data["high"] < data["last"]) |
-        (data["low"] > data["last"])
+        (data["high"] < data["low"])
+        | (data["high"] < data["last"])
+        | (data["low"] > data["last"])
     )
+    report["invalid_ohlc"] = int(invalid_ohlc.sum())
 
-    report["invalid_ohlc"] = int(
-        invalid_ohlc.sum()
+    close_outside = (
+        (data["close"] < data["low"])
+        | (data["close"] > data["high"])
     )
+    report["close_outside_range"] = int(close_outside.sum())
 
-    valid_dates = data["date"].dropna()
-
-    if not valid_dates.empty:
-        report["latest_date"] = int(
-            valid_dates.max()
-        )
-
-    if report["duplicate_dates"] > 0:
-        report["warnings"].append(
-            "Duplicate dates found."
-        )
-
-    if report["zero_volume_records"] > 0:
-        report["warnings"].append(
-            "Records with zero volume found."
-        )
-
-    if report["invalid_prices"] > 0:
-        report["warnings"].append(
-            "Invalid price records found."
-        )
-
-    if report["invalid_ohlc"] > 0:
-        report["warnings"].append(
-            "Invalid OHLC records found."
-        )
+    warning_map = [
+        ("invalid_dates", "Invalid or missing dates found."),
+        ("duplicate_dates", "Duplicate dates found."),
+        ("zero_volume_records", "Records with zero volume found; may include suspended sessions."),
+        ("negative_volume_records", "Negative volume records found."),
+        ("invalid_prices", "Missing, non-numeric, or non-positive prices found."),
+        ("invalid_ohlc", "Inconsistent high/low/last values found."),
+        ("close_outside_range", "Closing price outside daily high-low range found.")
+    ]
+    for key, message in warning_map:
+        if report[key] > 0:
+            report["warnings"].append(message)
 
     report["valid"] = (
-        report["invalid_prices"] == 0
-        and report["invalid_ohlc"] == 0
+        report["invalid_dates"] == 0
         and report["duplicate_dates"] == 0
+        and report["negative_volume_records"] == 0
+        and report["invalid_prices"] == 0
+        and report["invalid_ohlc"] == 0
+        and report["close_outside_range"] == 0
     )
-
     return report
 
 
 def prepare_history(df):
-    """
-    Sort and prepare daily history for technical analysis.
-    """
+    """Sort and prepare valid-date history for technical analysis."""
 
     if df is None or df.empty:
         return pd.DataFrame()
 
     data = df.copy()
-
-    data["date"] = pd.to_numeric(
-        data["date"], errors="coerce"
-    )
-
-    data = data.dropna(
-        subset=["date"]
-    )
-
-    data = data.sort_values(
-        "date"
-    )
-
-    data = data.drop_duplicates(
-        subset=["date"],
-        keep="last"
-    )
-
-    data = data.reset_index(drop=True)
-
-    return data
+    data["date"] = pd.to_numeric(data["date"], errors="coerce")
+    data = data.dropna(subset=["date"])
+    data = data[data["date"] > 0]
+    data = data.sort_values("date")
+    data = data.drop_duplicates(subset=["date"], keep="last")
+    return data.reset_index(drop=True)
