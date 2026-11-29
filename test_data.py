@@ -450,6 +450,94 @@ print("adjustment_events_with_factor_match:", sum(
     for item in event_summaries
 ))
 
+
+# Hypothesis test: historical pClosing may be adjusted by later corporate
+# events while priceMax/priceMin/pDrCotVal remain on another price basis.
+# Build a diagnostic cumulative factor for each date using only later events.
+# Never mutate raw columns or feed these values into indicators.
+valid_event_factors = []
+for event in sorted(adjustment_rows, key=lambda item: str(item.get("dEven", ""))):
+    event_date = str(event.get("dEven", ""))
+    adjusted_ref = _safe_number(event.get("pClosing"))
+    unadjusted_ref = _safe_number(event.get("pClosingNotAdjusted"))
+    if (event_date.isdigit() and adjusted_ref is not None
+            and unadjusted_ref not in (None, 0) and adjusted_ref > 0):
+        valid_event_factors.append((event_date, adjusted_ref / unadjusted_ref))
+
+diagnostic["date_text"] = diagnostic["date"].apply(
+    lambda value: str(int(value)) if pd.notna(value) and value > 0 else ""
+)
+def _later_event_factor(date_text):
+    factor = 1.0
+    for event_date, event_factor in valid_event_factors:
+        if date_text and event_date > date_text:
+            factor *= event_factor
+    return factor
+
+diagnostic["cumulative_later_adjustment_factor"] = diagnostic["date_text"].apply(
+    _later_event_factor
+)
+diagnostic["close_normalized_unadjusted_hypothesis"] = (
+    diagnostic["close"] /
+    diagnostic["cumulative_later_adjustment_factor"].replace(0, np.nan)
+)
+diagnostic["close_adjusted_hypothesis"] = (
+    diagnostic["close"] * diagnostic["cumulative_later_adjustment_factor"]
+)
+diagnostic["high_adjusted_hypothesis"] = (
+    diagnostic["high"] * diagnostic["cumulative_later_adjustment_factor"]
+)
+diagnostic["low_adjusted_hypothesis"] = (
+    diagnostic["low"] * diagnostic["cumulative_later_adjustment_factor"]
+)
+diagnostic["last_adjusted_hypothesis"] = (
+    diagnostic["last"] * diagnostic["cumulative_later_adjustment_factor"]
+)
+
+raw_active = (
+    (diagnostic["volume"] > 0)
+    & diagnostic[["close", "last", "high", "low"]].notna().all(axis=1)
+)
+raw_close_outside = (
+    (diagnostic["close"] < diagnostic["low"])
+    | (diagnostic["close"] > diagnostic["high"])
+)
+normalized_close_outside = (
+    (diagnostic["close_normalized_unadjusted_hypothesis"] < diagnostic["low"])
+    | (diagnostic["close_normalized_unadjusted_hypothesis"] > diagnostic["high"])
+)
+adjusted_close_outside = (
+    (diagnostic["close_adjusted_hypothesis"] < diagnostic["low_adjusted_hypothesis"])
+    | (diagnostic["close_adjusted_hypothesis"] > diagnostic["high_adjusted_hypothesis"])
+)
+mismatch_diagnostic = diagnostic.loc[raw_active & raw_close_outside].copy()
+
+print("\\n===== CUMULATIVE ADJUSTMENT HYPOTHESIS TEST =====")
+print("valid_adjustment_factors:", len(valid_event_factors))
+print("rows_with_later_adjustment_factor:", int(
+    (diagnostic["cumulative_later_adjustment_factor"].sub(1).abs() > 1e-12).sum()
+))
+print("raw_nonzero_close_outside_range:", int((raw_active & raw_close_outside).sum()))
+print("mismatches_resolved_by_normalizing_close_only:", int(
+    (raw_active & raw_close_outside & ~normalized_close_outside).sum()
+))
+print("mismatches_still_outside_after_close_normalization:", int(
+    (raw_active & raw_close_outside & normalized_close_outside).sum()
+))
+print("mismatches_outside_after_uniform_adjustment_all_ohlc:", int(
+    (raw_active & adjusted_close_outside).sum()
+))
+if not mismatch_diagnostic.empty:
+    show_cols = [
+        "date", "close", "last", "high", "low", "volume",
+        "cumulative_later_adjustment_factor",
+        "close_normalized_unadjusted_hypothesis",
+        "close_adjusted_hypothesis",
+        "high_adjusted_hypothesis", "low_adjusted_hypothesis"
+    ]
+    print("adjustment_hypothesis_samples:")
+    print(mismatch_diagnostic[show_cols].head(20).to_string(index=False))
+
 print("\\n===== DETAILED PRICE ADJUSTMENT EVENT AUDIT =====")
 print("event_count:", len(adjustment_rows))
 api_dates_sorted = sorted(
