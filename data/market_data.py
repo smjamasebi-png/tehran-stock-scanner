@@ -118,7 +118,10 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
     numeric_cols = ["close", "last", "high", "low", "volume"]
 
     for col in numeric_cols:
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+        converted = pd.to_numeric(df[col], errors="coerce")
+        # Audit mode keeps missing/non-numeric values as NaN so they remain
+        # distinguishable from genuine zero values. Normal mode is unchanged.
+        df[col] = converted if preserve_invalid else converted.fillna(0)
 
     df["date"] = pd.to_numeric(df["date"], errors="coerce")
 
