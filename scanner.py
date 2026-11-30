@@ -68,18 +68,29 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     for column in numeric:
         history[column] = pd.to_numeric(history[column], errors="coerce")
 
+    # TSETMC pClosing is the official closing-price field. It can differ
+    # from the intraday traded high/low range (for example due to closing
+    # auction/price-calculation semantics), so do not discard a whole session
+    # solely because pClosing lies outside priceMin/priceMax. Keep the
+    # diagnostic count from check_history, but validate last against the range.
     valid = (
         history["date"].notna()
         & (history["date"] > 0)
         & history[numeric].notna().all(axis=1)
         & (history[numeric] > 0).all(axis=1)
         & (history["high"] >= history["low"])
-        & (history["close"] >= history["low"])
-        & (history["close"] <= history["high"])
         & (history["last"] >= history["low"])
         & (history["last"] <= history["high"])
     )
     cleaned = history.loc[valid].copy().reset_index(drop=True)
+    active_rows = int((history["volume"] > 0).sum())
+    usable_ratio = len(cleaned) / active_rows if active_rows else 0.0
+    audit["active_volume_records"] = active_rows
+    audit["history_usable_ratio"] = round(usable_ratio, 4)
+    audit["history_quality_status"] = (
+        "verified" if len(cleaned) >= 120 and usable_ratio >= 0.80
+        else "insufficient"
+    )
     audit["usable_records"] = len(cleaned)
     audit["excluded_records_after_validation"] = len(history) - len(cleaned)
     return cleaned, audit
@@ -160,6 +171,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         history, audit = prepare_valid_history(raw)
         result["history_records"] = len(history)
+        result["history_quality_status"] = audit.get("history_quality_status", "insufficient")
         result["audit"] = audit
 
         if len(history) < MIN_HISTORY:
