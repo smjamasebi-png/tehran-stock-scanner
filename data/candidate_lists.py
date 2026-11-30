@@ -221,14 +221,16 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
             "score_fields": "Each CSV includes rank, composite_score, technical_score, composite coverage, pillar subscores, technical family subscores, fundamental score/status, and reason_summary.",
             "top_20_stocks": "Highest available-pillar composite scores among scored common stocks; technical score is also shown.",
             "ready_for_entry_review_10": (
-                "Score >=75, strong rating, evidence coverage >=75/100, "
+                "Score >=75, composite score >=70 with composite coverage >=60% when available, "
+                "strong rating, technical evidence coverage >=75/100, "
                 "verified regular-trade volume, >=120 clean history sessions, "
                 "verified history quality, and >=0.5% room to prior resistance. "
                 "Review shortlist only; not an automatic buy signal."
             ),
             "watchlist_5": (
-                "Watch-rated stocks (score >=60) and strong stocks awaiting "
-                "verified volume, sufficient coverage, or valid trade levels; excludes ready-list names."
+                "Watch-rated stocks (score >=60) and strong stocks failing composite score/coverage or awaiting "
+                "verified volume, sufficient history, or valid trade levels; excludes ready-list names."
+                
             ),
             "fundamentals": "Missing or non-comparable Codal fundamentals remain unavailable/null and do not reduce technical scores.",
         },
