@@ -169,23 +169,56 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
     data = history.copy().reset_index(drop=True)
     for column in required:
         data[column] = pd.to_numeric(data[column], errors="coerce")
-    data = data.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
-    input_rows = len(data)
-    valid = (
-        data["date"].notna() & (data["date"] > 0)
-        & data[["open", "high", "low", "close", "volume"]].notna().all(axis=1)
-        & (data[["open", "high", "low", "close"]].gt(0).all(axis=1))
-        & (data["volume"] >= 0)
-        & (data["high"] >= data["low"])
-        & data["close"].between(data["low"], data["high"])
-        & data["open"].between(data["low"], data["high"])
+
+    # Preserve counts from the raw response before deduplication. A duplicate
+    # date is a data-quality issue and must not disappear silently in the audit.
+    raw_input_rows = len(data)
+    valid_dates = data["date"].notna() & (data["date"] > 0)
+    duplicate_date_rows = int(
+        data.loc[valid_dates, "date"].duplicated(keep="last").sum()
     )
+    data = data.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
+
+    prices = data[["open", "high", "low", "close"]]
+    price_missing_or_nonpositive = (
+        prices.isna().any(axis=1) | prices.le(0).any(axis=1)
+    )
+    volume_missing_or_negative = data["volume"].isna() | data["volume"].lt(0)
+    zero_volume = data["volume"].eq(0)
+    high_below_low = data["high"].lt(data["low"])
+    open_outside_range = ~data["open"].between(data["low"], data["high"])
+    close_outside_range = ~data["close"].between(data["low"], data["high"])
+
+    # A zero-volume session cannot provide an executable next-session signal
+    # bar. Keep it in the audit, but exclude it from indicator and trade logic.
+    valid = (
+        valid_dates.loc[data.index] if False else
+        data["date"].notna() & (data["date"] > 0)
+    )
+    valid &= ~price_missing_or_nonpositive
+    valid &= ~volume_missing_or_negative & ~zero_volume
+    valid &= ~high_below_low & ~open_outside_range & ~close_outside_range
+
     excluded_rows = int((~valid).sum())
+    audit_quality = {
+        "raw_input_rows": raw_input_rows,
+        "rows_after_date_deduplication": len(data),
+        "duplicate_date_rows_removed": duplicate_date_rows,
+        "invalid_date_rows": int((data["date"].isna() | data["date"].le(0)).sum()),
+        "missing_or_nonpositive_ohlc_rows": int(price_missing_or_nonpositive.sum()),
+        "missing_or_negative_volume_rows": int(volume_missing_or_negative.sum()),
+        "zero_volume_non_trading_rows": int(zero_volume.sum()),
+        "high_below_low_rows": int(high_below_low.sum()),
+        "open_outside_high_low_rows": int(open_outside_range.sum()),
+        "close_outside_high_low_rows": int(close_outside_range.sum()),
+        "excluded_rows_union": excluded_rows,
+    }
     data = data.loc[valid].reset_index(drop=True)
     if len(data) < min_history + 1:
         return {"status": "insufficient_history", "trades": [], "summary": [],
-                "audit": {"input_rows": input_rows, "usable_rows": len(data),
+                "audit": {"input_rows": raw_input_rows, "usable_rows": len(data),
                           "excluded_invalid_rows": excluded_rows,
+                          "quality": audit_quality,
                           "min_history": min_history}}
 
     trades = []
@@ -246,9 +279,10 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
         "trades": trades,
         "summary": _aggregate(trades),
         "audit": {
-            "input_rows": input_rows,
+            "input_rows": raw_input_rows,
             "usable_rows": len(data),
             "excluded_invalid_rows": excluded_rows,
+            "quality": audit_quality,
             "signals_with_insufficient_forward_horizon": not_matured,
             "invalid_forward_prices": invalid_forward_prices,
             "instrument_type": instrument_type,
