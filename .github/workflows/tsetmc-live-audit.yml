@@ -37,8 +37,6 @@ jobs:
       - name: Discover TSETMC issuer instrument segments
         env:
           PYTHONUNBUFFERED: '1'
-        env:
-          PYTHONUNBUFFERED: '1'
           AUDIT_MODE: audit
         run: python tsetmc_segment_audit.py
 
