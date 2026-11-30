@@ -240,7 +240,10 @@ def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
 def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None) -> dict:
     """Write top-candidate CSV and a compact JSON summary for Actions artifacts."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    display = scored.head(TOP_N).copy()
+    # Keep an untouched copy for JSON: the CSV view below stringifies
+    # list/dict columns, which must not erase structured report fields.
+    summary_display = scored.head(TOP_N).copy()
+    display = summary_display.copy()
 
     if not display.empty:
         display["reasons"] = display["reasons"].apply(
@@ -271,7 +274,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "Fund units (yVal=302) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
     }
-    for _, row in display.iterrows():
+    for _, row in summary_display.iterrows():
         item = {
             "symbol": str(row["symbol"]),
             "date": int(row["date"]),
