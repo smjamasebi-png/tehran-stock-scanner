@@ -984,6 +984,73 @@ for tal_date in tal_candidate_dates:
                 "selected_is_last": last_match,
             })
 
+    # Audit transaction sequence numbers (nTran) and their continuity.
+    # This is diagnostic only; it does not alter daily volume or OHLCV.
+    ntran_values = [
+        int(n) for trade in trade_rows
+        if (n := _safe_number(trade.get("nTran"))) is not None
+    ]
+    ntran_unique = sorted(set(ntran_values))
+    ntran_gaps = [
+        (left, right, right - left - 1)
+        for left, right in zip(ntran_unique, ntran_unique[1:])
+        if right - left > 1
+    ]
+    ntran_duplicate_count = len(ntran_values) - len(ntran_unique)
+    ntran_expected_span = (
+        ntran_unique[-1] - ntran_unique[0] + 1 if ntran_unique else 0
+    )
+    ntran_missing_in_span = max(0, ntran_expected_span - len(ntran_unique))
+
+    true_selected_ntran_positions = {
+        "minimum_nTran_in_timestamp_group": 0,
+        "maximum_nTran_in_timestamp_group": 0,
+        "interior_nTran_in_timestamp_group": 0,
+        "nTran_missing_or_unparseable": 0,
+    }
+    for time_key, selected_rows in true_by_time.items():
+        group = false_by_time.get(time_key, [])
+        if len(selected_rows) != 1 or not group:
+            continue
+        selected_n = _safe_number(selected_rows[0].get("nTran"))
+        group_n = [
+            _safe_number(item.get("nTran")) for item in group
+        ]
+        group_n = [int(n) for n in group_n if n is not None]
+        if selected_n is None or not group_n:
+            true_selected_ntran_positions["nTran_missing_or_unparseable"] += 1
+        elif int(selected_n) == min(group_n):
+            true_selected_ntran_positions["minimum_nTran_in_timestamp_group"] += 1
+        elif int(selected_n) == max(group_n):
+            true_selected_ntran_positions["maximum_nTran_in_timestamp_group"] += 1
+        else:
+            true_selected_ntran_positions["interior_nTran_in_timestamp_group"] += 1
+
+    print("tal_ntran_sequence_audit:", {
+        "date": tal_date,
+        "detail_rows": len(trade_rows),
+        "nTran_parsed_rows": len(ntran_values),
+        "nTran_unique_values": len(ntran_unique),
+        "nTran_duplicate_rows": ntran_duplicate_count,
+        "nTran_min_max": (
+            (ntran_unique[0], ntran_unique[-1]) if ntran_unique else None
+        ),
+        "nTran_expected_count_if_contiguous": ntran_expected_span,
+        "nTran_missing_values_inside_observed_span": ntran_missing_in_span,
+        "nTran_gap_count": len(ntran_gaps),
+        "nTran_gap_examples": ntran_gaps[:12],
+        "daily_zTotTran": daily_trade_count,
+        "daily_zTotTran_minus_detail_rows": (
+            daily_trade_count - len(trade_rows)
+            if daily_trade_count is not None else None
+        ),
+        "daily_zTotTran_minus_unique_nTran": (
+            daily_trade_count - len(ntran_unique)
+            if daily_trade_count is not None else None
+        ),
+        "true_selected_nTran_positions_within_timestamp_group": true_selected_ntran_positions,
+    })
+
     print("tal_timestamp_selection_audit:", {
         "date": tal_date,
         "false_distinct_timestamps": len(false_by_time),
