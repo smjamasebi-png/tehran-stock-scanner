@@ -35,11 +35,14 @@ def multi_timeframe_trend(history: pd.DataFrame) -> dict:
     dates = pd.to_datetime(data["date"].astype("Int64").astype(str), format="%Y%m%d", errors="coerce")
     data = data.assign(_date=dates).dropna(subset=["_date"]).set_index("_date")
     result = {}
-    for label, rule, minimum in (("weekly", "W-FRI", 20), ("monthly", pd.offsets.MonthEnd(), 12)):
+    for label, rule, minimum in (("weekly", "W-WED", 20), ("monthly", pd.offsets.MonthEnd(), 12)):
         bars = data.resample(rule).agg(
             open=("open", "first"), high=("high", "max"), low=("low", "min"),
             close=("close", "last"), volume=("volume", "sum")
         ).dropna(subset=["open", "high", "low", "close"])
+        # Do not use the still-forming current week/month as a completed bar.
+        if not bars.empty and data.index.max() < bars.index[-1]:
+            bars = bars.iloc[:-1]
         if len(bars) < minimum:
             result[label] = {"status": "insufficient_data", "bars": int(len(bars))}
             continue
