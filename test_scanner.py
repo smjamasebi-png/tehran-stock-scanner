@@ -68,18 +68,30 @@ def test_write_reports_preserves_structured_json_candidates():
         scanner.REPORT_DIR = Path(temp_dir)
         try:
             plan = {"entry_reference": 100.0, "stop_loss_reference": 95.0}
-            frame = pd.DataFrame([{
-                "symbol": "TEST", "ins_code": "123", "score": 88.0,
-                "rating": "strong", "date": 20261130, "close": 100.0,
-                "points": 88, "available_points": 100,
-                "reasons": ["روند صعودی"], "error": None,
-                "trade_plan": plan,
-            }])
-            _write_reports(frame, frame.copy(), universe_counts={"common_stocks": 1})
+            frame = pd.DataFrame([
+                {
+                    "symbol": "TEST", "ins_code": "123", "score": 88.0,
+                    "rating": "strong", "date": 20261130, "close": 100.0,
+                    "points": 88, "available_points": 100,
+                    "reasons": ["روند صعودی"], "error": None,
+                    "trade_plan": plan,
+                },
+                {
+                    "symbol": "OLD", "ins_code": "456", "score": None,
+                    "rating": "insufficient_history", "date": None, "close": None,
+                    "points": None, "available_points": None,
+                    "reasons": [], "error": "Only 20 usable daily records.",
+                    "trade_plan": None,
+                },
+            ])
+            scored = frame[frame["score"].notna()].copy()
+            _write_reports(frame, scored, universe_counts={"common_stocks": 2})
             summary = json.loads((Path(temp_dir) / "scan_summary.json").read_text(encoding="utf-8"))
             candidate = summary["candidates"][0]
             assert candidate["reasons"] == ["روند صعودی"]
             assert candidate["trade_plan"] == plan
+            assert summary["insufficient_history"] == 1
+            assert summary["errors"] == 0
         finally:
             scanner.REPORT_DIR = original_report_dir
 
