@@ -58,16 +58,16 @@ def test_tsetmc_price_adjustment_and_share_change_events_are_combined_once():
     frame = pd.DataFrame([
         {"date": 20250101, "close": 1000, "price_yesterday": np.nan},
         {"date": 20250102, "close": 900, "price_yesterday": 900},
-        {"date": 20250103, "close": 450, "price_yesterday": 450},
-        {"date": 20250104, "close": 460, "price_yesterday": 450},
+        {"date": 20250120, "close": 450, "price_yesterday": 450},
+        {"date": 20250121, "close": 460, "price_yesterday": 450},
     ])
     events = {
         "price_adjustments": [{
             "dEven": 20250102, "pClosing": 900, "pClosingNotAdjusted": 1000,
         }],
         "share_changes": [
-            {"dEven": 20250103, "numberOfShareOld": 1000000, "numberOfShareNew": 2000000},
-            {"dEven": 20250103, "numberOfShareOld": 1000000, "numberOfShareNew": 2000000},
+            {"dEven": 20250120, "numberOfShareOld": 1000000, "numberOfShareNew": 2000000},
+            {"dEven": 20250120, "numberOfShareOld": 1000000, "numberOfShareNew": 2000000},
         ],
     }
     adjusted, audit = apply_inferred_price_adjustments(frame, events)
