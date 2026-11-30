@@ -20,6 +20,8 @@ from data.market_data import get_daily_history
 REPORT_DIR = Path("reports")
 DEFAULT_MAX_PER_UNIVERSE = 5
 DEFAULT_LOOKBACK = 250
+# A configurable 1% round-trip stress assumption; not a claim about exact broker fees.
+DEFAULT_ROUND_TRIP_COST_BPS = 100
 
 
 def _select_universe(path: Path, limit: int) -> list[dict]:
@@ -60,7 +62,7 @@ def _json_safe(value):
 
 def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         lookback: int = DEFAULT_LOOKBACK,
-                        round_trip_cost_bps: float = 0.0) -> dict:
+                        round_trip_cost_bps: float = DEFAULT_ROUND_TRIP_COST_BPS) -> dict:
     if max_per_universe < 0:
         raise ValueError("max_per_universe must be zero (all shortlist rows) or positive")
     if lookback < 61:
@@ -72,7 +74,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
         "fund": _select_universe(REPORT_DIR / "fund_candidates.csv", max_per_universe),
     }
-    all_trades, all_summaries, all_composite_trades, all_composite_summaries, audits, errors = [], [], [], [], [], []
+    all_trades, all_summaries, all_composite_trades, all_composite_summaries, all_composite_buckets, audits, errors = [], [], [], [], [], [], []
     total = sum(len(items) for items in universes.values())
     processed = 0
     started = time.perf_counter()
@@ -107,6 +109,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                             summary["ins_code"] = item["ins_code"]
                         all_composite_trades.extend(composite_result.get("trades", []))
                         all_composite_summaries.extend(composite_result.get("summary", []))
+                        for bucket in composite_result.get("score_buckets", []):
+                            all_composite_buckets.append({**bucket, "symbol": item["symbol"], "ins_code": item["ins_code"]})
                         result["composite_score_walk_forward"] = composite_result.get("audit", {})
                 for trade in result.get("trades", []):
                     trade["symbol"] = item["symbol"]
@@ -141,10 +145,12 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     audit_path = REPORT_DIR / "backtest_audit.json"
     composite_trades_path = REPORT_DIR / "composite_score_walkforward_trades.csv"
     composite_summary_path = REPORT_DIR / "composite_score_walkforward_summary.csv"
+    composite_buckets_path = REPORT_DIR / "composite_score_walkforward_buckets.csv"
     pd.DataFrame(all_trades).to_csv(trades_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(all_summaries).to_csv(summary_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(all_composite_trades).to_csv(composite_trades_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(all_composite_summaries).to_csv(composite_summary_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(all_composite_buckets).to_csv(composite_buckets_path, index=False, encoding="utf-8-sig")
 
     report = {
         "status": "completed",
@@ -156,6 +162,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "fund_instruments": len(universes["fund"]),
             "lookback_sessions": lookback,
             "round_trip_cost_bps": float(round_trip_cost_bps),
+            "cost_assumption_note": "Configurable research stress assumption; verify actual broker/exchange fees and slippage separately.",
             "horizons_sessions": [5, 10, 20],
             "entry": "next session open",
             "exit": "close after N holding sessions",
@@ -167,6 +174,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "composite_score_walk_forward": {
             "trade_rows": len(all_composite_trades),
             "summary_rows": len(all_composite_summaries),
+            "score_bucket_rows": len(all_composite_buckets),
+            "score_buckets_csv": str(composite_buckets_path),
             "trades_csv": str(composite_trades_path),
             "summary_csv": str(composite_summary_path),
             "purpose": "Evaluate provisional composite score buckets with prefix-only data; not a validated strategy.",
@@ -179,7 +188,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "TSETMC historical daily bars do not independently prove that all canceled trades were removed from every historical session.",
             "Block trades are not merged into regular-session volume; historical block/cancellation reconciliation remains a separate data-quality task.",
             "Corporate-action adjustment status is not yet verified; returns around splits, capital increases and dividends may be distorted.",
-            "A zero transaction-cost run is gross research only; configure realistic round-trip costs before interpreting net returns.",
+            "The configured round-trip cost is a research stress assumption, not a verified fee schedule; run multiple cost/slippage scenarios before interpreting net returns.",
             "Elliott detections are heuristic candidates, not definitive wave counts.",
         ],
         "files": {
@@ -187,6 +196,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "summary_csv": str(summary_path),
             "composite_score_trades_csv": str(composite_trades_path),
             "composite_score_summary_csv": str(composite_summary_path),
+            "composite_score_buckets_csv": str(composite_buckets_path),
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
     }
@@ -211,7 +221,7 @@ def main():
                         help="Top N per universe; 0 means every row in the shortlist CSV.")
     parser.add_argument("--lookback", type=int, default=DEFAULT_LOOKBACK,
                         help="Maximum daily bars per instrument.")
-    parser.add_argument("--cost-bps", type=float, default=0.0,
+    parser.add_argument("--cost-bps", type=float, default=DEFAULT_ROUND_TRIP_COST_BPS,
                         help="Round-trip trading cost in basis points; 100 bps = 1%%.")
     args = parser.parse_args()
     run_market_backtest(args.max_per_universe, args.lookback, args.cost_bps)
