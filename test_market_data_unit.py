@@ -1,0 +1,460 @@
+from data.market_data import get_market_watch, get_daily_history, get_trade_history
+from data.trade_history import reconcile_trade_history, prepare_valid_trade_history
+from data.data_quality import check_history, prepare_history
+from data.indicators import calculate_indicators
+
+import numpy as np
+import pandas as pd
+import requests
+import time
+from unittest.mock import patch
+
+
+def test_trade_history_transient_retry():
+    """A transient CDN 502 should be retried and then parsed successfully."""
+    class FakeResponse:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(
+                    f"HTTP {self.status_code}", response=self
+                )
+
+        def json(self):
+            return self._payload
+
+    with patch(
+        "data.market_data.requests.get",
+        side_effect=[
+            FakeResponse(502),
+            FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
+        ],
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        rows = get_trade_history("12345", "20261129", mode="false")
+
+    if len(mocked_get.call_args_list) != 2:
+        raise AssertionError("Transient 502 response was not retried exactly once.")
+    if rows != [{"nTran": 1}]:
+        raise AssertionError(f"Unexpected trade-history retry result: {rows!r}")
+    if not mocked_sleep.called:
+        raise AssertionError("Retry backoff was not applied.")
+    print("Trade-history transient HTTP retry: PASSED")
+
+
+def test_data_quality_audit():
+    """Exercise quality checks against deliberately flawed raw rows."""
+
+    sample = pd.DataFrame({
+        "date": [20260101, 20260102, 20260102, 0, 20260105],
+        "close": [100, 101, 102, 103, 0],
+        "last": [100, 101, 102, 103, 0],
+        "high": [102, 103, 104, 105, 0],
+        "low": [98, 99, 100, 101, 0],
+        "volume": [1000, 0, 1200, 500, -1]
+    })
+
+    report = check_history(sample)
+    expected = {
+        "invalid_dates": 1,
+        "duplicate_dates": 1,
+        "zero_volume_records": 1,
+        "negative_volume_records": 1,
+        "invalid_prices": 1
+    }
+    for key, value in expected.items():
+        if report[key] != value:
+            raise AssertionError(
+                f"Data quality count mismatch for {key}: "
+                f"{report[key]} != {value}"
+            )
+    if report["valid"]:
+        raise AssertionError("Flawed synthetic history was incorrectly marked valid.")
+
+    clean = sample.iloc[[0]].copy()
+    clean_report = check_history(clean)
+    if not clean_report["valid"]:
+        raise AssertionError(
+            "Clean synthetic history was incorrectly marked invalid: "
+            + str(clean_report["warnings"])
+        )
+
+    print("Raw history data-quality audit: PASSED")
+
+
+def test_ichimoku_no_lookahead():
+    """Verify current cloud values use only data available on the same date."""
+
+    count = 100
+    index = np.arange(count, dtype=float)
+
+    close = 100 + index * 0.35 + np.sin(index / 4) * 3
+    high = close + 2 + (index % 3) * 0.2
+    low = close - 2 - (index % 4) * 0.15
+    volume = 100000 + index * 1000
+
+    synthetic = pd.DataFrame({
+        "close": close,
+        "high": high,
+        "low": low,
+        "volume": volume
+    })
+
+    test_index = 80
+    original_result = calculate_indicators(synthetic)
+
+    required_clouds = [
+        "ICHIMOKU_CLOUD_A_NOW",
+        "ICHIMOKU_CLOUD_B_NOW"
+    ]
+
+    missing_clouds = [
+        col for col in required_clouds
+        if col not in original_result.columns
+    ]
+    if missing_clouds:
+        raise AssertionError(
+            "Missing Ichimoku cloud columns: " + ", ".join(missing_clouds)
+        )
+
+    tenkan_manual = (
+        synthetic["high"].iloc[test_index - 8:test_index + 1].max()
+        + synthetic["low"].iloc[test_index - 8:test_index + 1].min()
+    ) / 2
+
+    kijun_manual = (
+        synthetic["high"].iloc[test_index - 25:test_index + 1].max()
+        + synthetic["low"].iloc[test_index - 25:test_index + 1].min()
+    ) / 2
+
+    cloud_a_manual = (tenkan_manual + kijun_manual) / 2
+
+    cloud_b_manual = (
+        synthetic["high"].iloc[test_index - 51:test_index + 1].max()
+        + synthetic["low"].iloc[test_index - 51:test_index + 1].min()
+    ) / 2
+
+    actual_a = original_result.loc[test_index, "ICHIMOKU_CLOUD_A_NOW"]
+    actual_b = original_result.loc[test_index, "ICHIMOKU_CLOUD_B_NOW"]
+
+    if not np.isclose(actual_a, cloud_a_manual, rtol=1e-10, atol=1e-10):
+        raise AssertionError(
+            f"Cloud A manual calculation mismatch: {actual_a} != {cloud_a_manual}"
+        )
+
+    if not np.isclose(actual_b, cloud_b_manual, rtol=1e-10, atol=1e-10):
+        raise AssertionError(
+            f"Cloud B manual calculation mismatch: {actual_b} != {cloud_b_manual}"
+        )
+
+    changed_future = synthetic.copy()
+    future_index = np.arange(test_index + 1, count, dtype=float)
+    changed_future.loc[test_index + 1:, "close"] += 500 + future_index
+    changed_future.loc[test_index + 1:, "high"] += 700 + future_index
+    changed_future.loc[test_index + 1:, "low"] += 300 + future_index
+    changed_future.loc[test_index + 1:, "volume"] *= 10
+
+    changed_result = calculate_indicators(changed_future)
+
+    for col in required_clouds:
+        before = original_result.loc[test_index, col]
+        after = changed_result.loc[test_index, col]
+        if not np.isclose(before, after, rtol=1e-10, atol=1e-10):
+            raise AssertionError(
+                f"Future data changed {col} at index {test_index}: "
+                f"{before} -> {after}"
+            )
+
+    print("Ichimoku manual calculation: PASSED")
+    print("Ichimoku future-data leakage check: PASSED")
+    print("Cloud A NOW:", actual_a)
+    print("Cloud B NOW:", actual_b)
+
+
+
+def test_trade_history_reconciliation():
+    """Verify exact-copy removal, canceled exclusion, and unknown quarantine."""
+    first = {
+        "nTran": 5, "hEven": 90000, "pTran": 100,
+        "qTitTran": 100, "canceled": 0
+    }
+    rows = [
+        first,
+        dict(first),
+        {
+            "nTran": 5, "hEven": 90100, "pTran": 100,
+            "qTitTran": 50, "canceled": 0
+        },
+        {
+            "nTran": 6, "hEven": 90200, "pTran": 100,
+            "qTitTran": 10, "canceled": 1
+        },
+        {
+            "nTran": 7, "hEven": 90300, "pTran": 100,
+            "qTitTran": 7
+        },
+    ]
+
+    report = reconcile_trade_history(rows, daily_volume=150)
+    expected = {
+        "raw_row_count": 5,
+        "unique_row_count": 4,
+        "exact_duplicate_rows": 1,
+        "status_row_counts": {"valid": 2, "canceled": 1, "unknown": 1},
+        "valid_volume": 150.0,
+        "canceled_volume": 10.0,
+        "unknown_volume": 7.0,
+        "status_complete": False,
+        "valid_volume_matches_daily": False,
+    }
+    for key, value in expected.items():
+        if report[key] != value:
+            raise AssertionError(
+                f"Trade-history reconciliation mismatch for {key}: "
+                f"{report[key]!r} != {value!r}"
+            )
+
+    clean_rows = prepare_valid_trade_history(rows)
+    if len(clean_rows) != 2:
+        raise AssertionError("Only explicitly valid, deduplicated rows should remain.")
+    if set(clean_rows["hEven"].tolist()) != {90000, 90100}:
+        raise AssertionError("Different timestamps sharing nTran were incorrectly merged.")
+
+    no_unknown = reconcile_trade_history(rows[:4], daily_volume=150)
+    if not no_unknown["status_complete"] or not no_unknown["valid_volume_matches_daily"]:
+        raise AssertionError("Complete valid trades should reconcile to daily volume.")
+
+    print("Trade-history exact deduplication: PASSED")
+    print("Trade-history canceled exclusion: PASSED")
+    print("Trade-history unknown-status quarantine: PASSED")
+    print("Trade-history daily-volume reconciliation: PASSED")
+
+
+def test_supertrend_reference():
+    """Compare Supertrend output with a separately written reference loop."""
+
+    count = 140
+    x = np.arange(count, dtype=float)
+    close = 100 + 0.18 * x + 5 * np.sin(x / 7)
+    close[85:] -= np.arange(count - 85, dtype=float) * 0.42
+    high = close + 1.8 + (x % 4) * 0.12
+    low = close - 1.7 - (x % 5) * 0.10
+    volume = 50000 + x * 250
+
+    sample = pd.DataFrame({
+        "close": close,
+        "high": high,
+        "low": low,
+        "volume": volume
+    })
+
+    result = calculate_indicators(sample)
+
+    previous_close = sample["close"].shift(1)
+    true_range = pd.concat([
+        sample["high"] - sample["low"],
+        (sample["high"] - previous_close).abs(),
+        (sample["low"] - previous_close).abs()
+    ], axis=1).max(axis=1, skipna=False)
+
+    reference_atr = np.full(count, np.nan)
+    alpha = 1 / 14
+    # pandas ewm(adjust=False) starts its recursive state at the first
+    # non-NaN TR (index 1); min_periods=14 only controls when it is exposed.
+    atr_state = np.nan
+    valid_tr_count = 0
+    for i in range(count):
+        current_tr = true_range.iloc[i]
+        if not np.isfinite(current_tr):
+            continue
+        if not np.isfinite(atr_state):
+            atr_state = float(current_tr)
+        else:
+            atr_state = (
+                atr_state * (1 - alpha) + float(current_tr) * alpha
+            )
+        valid_tr_count += 1
+        if valid_tr_count >= 14:
+            reference_atr[i] = atr_state
+
+    midpoint = (sample["high"] + sample["low"]) / 2
+    basic_upper = midpoint.to_numpy() + 3 * reference_atr
+    basic_lower = midpoint.to_numpy() - 3 * reference_atr
+    final_upper = np.full(count, np.nan)
+    final_lower = np.full(count, np.nan)
+    reference_line = np.full(count, np.nan)
+    reference_direction = np.zeros(count, dtype=int)
+
+    for i in range(count):
+        if not np.isfinite(basic_upper[i]) or not np.isfinite(basic_lower[i]):
+            continue
+
+        if i == 0:
+            final_upper[i] = basic_upper[i]
+            final_lower[i] = basic_lower[i]
+            continue
+
+        prior_upper = final_upper[i - 1]
+        prior_lower = final_lower[i - 1]
+        prior_close = close[i - 1]
+
+        final_upper[i] = (
+            basic_upper[i]
+            if not np.isfinite(prior_upper)
+            or basic_upper[i] < prior_upper
+            or prior_close > prior_upper
+            else prior_upper
+        )
+        final_lower[i] = (
+            basic_lower[i]
+            if not np.isfinite(prior_lower)
+            or basic_lower[i] > prior_lower
+            or prior_close < prior_lower
+            else prior_lower
+        )
+
+        if not np.isfinite(reference_line[i - 1]):
+            if close[i] <= final_upper[i]:
+                reference_line[i] = final_upper[i]
+                reference_direction[i] = -1
+            else:
+                reference_line[i] = final_lower[i]
+                reference_direction[i] = 1
+        elif reference_direction[i - 1] == -1:
+            if close[i] > final_upper[i]:
+                reference_line[i] = final_lower[i]
+                reference_direction[i] = 1
+            else:
+                reference_line[i] = final_upper[i]
+                reference_direction[i] = -1
+        else:
+            if close[i] < final_lower[i]:
+                reference_line[i] = final_upper[i]
+                reference_direction[i] = -1
+            else:
+                reference_line[i] = final_lower[i]
+                reference_direction[i] = 1
+
+    actual_line = result["SUPERTREND"].to_numpy()
+    actual_direction = result["SUPERTREND_DIRECTION"].to_numpy()
+
+    if not np.allclose(actual_line, reference_line, equal_nan=True, rtol=1e-10, atol=1e-10):
+        raise AssertionError("Supertrend line differs from reference calculation.")
+    if not np.array_equal(actual_direction, reference_direction):
+        raise AssertionError("Supertrend direction differs from reference calculation.")
+    if not set(np.unique(actual_direction)).issubset({-1, 0, 1}):
+        raise AssertionError("Supertrend contains an invalid direction value.")
+
+    print("Supertrend reference calculation: PASSED")
+    print("Supertrend direction validation: PASSED")
+
+
+def test_sar_reference_and_invariants():
+    """Compare Parabolic SAR with a separately written state-machine reference."""
+
+    count = 160
+    x = np.arange(count, dtype=float)
+    close = np.concatenate([
+        80 + 0.55 * x[:75] + 2 * np.sin(x[:75] / 5),
+        80 + 0.55 * 74 - 0.62 * np.arange(1, 86)
+        + 2 * np.sin(x[75:] / 5)
+    ])
+    high = close + 1.5 + (x % 3) * 0.1
+    low = close - 1.4 - (x % 4) * 0.1
+    volume = 80000 + x * 300
+
+    sample = pd.DataFrame({
+        "close": close,
+        "high": high,
+        "low": low,
+        "volume": volume
+    })
+
+    result = calculate_indicators(sample)
+
+    ref_sar = np.full(count, np.nan)
+    ref_direction = np.zeros(count, dtype=int)
+    valid = np.arange(count)
+
+    step = 0.02
+    max_step = 0.20
+    first, second = int(valid[0]), int(valid[1])
+    trend = 1 if close[second] >= close[first] else -1
+
+    if trend == 1:
+        current_sar = float(low[first])
+        extreme = float(max(high[first], high[second]))
+    else:
+        current_sar = float(high[first])
+        extreme = float(min(low[first], low[second]))
+
+    acceleration = step
+    ref_sar[second] = current_sar
+    ref_direction[second] = trend
+    prior_valid = [first, second]
+
+    for i in valid[2:]:
+        candidate = current_sar + acceleration * (extreme - current_sar)
+        prior_two = prior_valid[-2:]
+
+        if trend == 1:
+            candidate = min([candidate] + [float(low[p]) for p in prior_two])
+            if float(low[i]) < candidate:
+                trend = -1
+                current_sar = extreme
+                extreme = float(low[i])
+                acceleration = step
+            else:
+                current_sar = candidate
+                if float(high[i]) > extreme:
+                    extreme = float(high[i])
+                    acceleration = min(acceleration + step, max_step)
+        else:
+            candidate = max([candidate] + [float(high[p]) for p in prior_two])
+            if float(high[i]) > candidate:
+                trend = 1
+                current_sar = extreme
+                extreme = float(high[i])
+                acceleration = step
+            else:
+                current_sar = candidate
+                if float(low[i]) < extreme:
+                    extreme = float(low[i])
+                    acceleration = min(acceleration + step, max_step)
+
+        ref_sar[i] = current_sar
+        ref_direction[i] = trend
+        prior_valid.append(int(i))
+
+    actual_sar = result["SAR"].to_numpy()
+    actual_direction = result["SAR_DIRECTION"].to_numpy()
+
+    if not np.allclose(actual_sar, ref_sar, equal_nan=True, rtol=1e-10, atol=1e-10):
+        raise AssertionError("Parabolic SAR differs from reference calculation.")
+    if not np.array_equal(actual_direction, ref_direction):
+        raise AssertionError("Parabolic SAR direction differs from reference calculation.")
+
+    valid_sar = np.isfinite(actual_sar)
+    if not valid_sar.any():
+        raise AssertionError("Parabolic SAR did not produce any valid values.")
+    if not set(np.unique(actual_direction)).issubset({-1, 0, 1}):
+        raise AssertionError("Parabolic SAR contains an invalid direction value.")
+    if len(np.unique(actual_direction[valid_sar])) < 2:
+        raise AssertionError("Synthetic SAR series did not exercise a trend reversal.")
+
+    print("Parabolic SAR reference calculation: PASSED")
+    print("Parabolic SAR direction and reversal checks: PASSED")
+
+
+
+
+
+test_data_quality_audit()
+test_ichimoku_no_lookahead()
+test_supertrend_reference()
+test_sar_reference_and_invariants()
+test_trade_history_reconciliation()
+test_trade_history_transient_retry()
+print("===== ALL DETERMINISTIC MARKET-DATA TESTS PASSED =====")
