@@ -1,4 +1,4 @@
-"""Create three transparent, separate stock candidate lists from a scored scan."""
+"""Create three transparent, separately ranked stock candidate lists."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,13 @@ import pandas as pd
 TOP_STOCKS = 20
 READY_FOR_REVIEW = 10
 WATCHLIST = 5
+
+FAMILY_COLUMNS = {
+    "trend": "trend_score",
+    "momentum": "momentum_score",
+    "participation": "participation_score",
+    "trend_strength": "trend_strength_score",
+}
 
 
 def _valid_trade_plan(value) -> bool:
@@ -24,9 +31,6 @@ def _valid_trade_plan(value) -> bool:
     return (
         all(pd.notna(v) and v > 0 for v in levels.values())
         and levels["support_20"] < levels["entry_reference"]
-        # A nearby/overhead 20-session resistance is not a clean entry setup.
-        # Require at least 0.5% headroom; breakout setups need a separate
-        # confirmation/retest rule rather than being auto-labelled ready.
         and levels["resistance_20"] > levels["entry_reference"] * 1.005
         and levels["stop_loss_reference"] < levels["entry_reference"]
         and levels["target_1_2R"] > levels["entry_reference"]
@@ -38,23 +42,57 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     if frame is None or frame.empty:
         return pd.DataFrame()
     data = frame.copy()
-    for col in ("score", "available_points", "close"):
+    for col in ("score", "available_points", "close", "median_turnover_20d"):
         if col in data:
             data[col] = pd.to_numeric(data[col], errors="coerce")
-    if "available_points" not in data:
-        data["available_points"] = 0
-    if "volume_audit_status" not in data:
-        data["volume_audit_status"] = "unavailable"
-    if "trade_plan" not in data:
-        data["trade_plan"] = None
-    if "history_quality_status" not in data:
-        data["history_quality_status"] = "unavailable"
-    if "history_records" not in data:
-        data["history_records"] = 0
-    data = data[data["score"].notna() & data["available_points"].notna()].copy()
-    return data.sort_values(
-        ["score", "available_points"], ascending=[False, False], kind="stable"
+    defaults = {
+        "available_points": 0, "volume_audit_status": "unavailable",
+        "trade_plan": None, "history_quality_status": "unavailable",
+        "history_records": 0, "reasons": None, "family_scores": None,
+        "fundamental_analysis": None,
+    }
+    for col, default in defaults.items():
+        if col not in data:
+            data[col] = default
+
+    # Expose comparable 0..100 family subscores as first-class CSV columns.
+    for family, column in FAMILY_COLUMNS.items():
+        def family_score(value):
+            if isinstance(value, dict):
+                score = value.get("score")
+                return pd.to_numeric(pd.Series([score]), errors="coerce").iloc[0]
+            return None
+        data[column] = data["family_scores"].map(family_score)
+
+    data["fundamental_score"] = data["fundamental_analysis"].map(
+        lambda value: value.get("score")
+        if isinstance(value, dict) else None
     )
+    data["fundamental_status"] = data["fundamental_analysis"].map(
+        lambda value: value.get("status", "unavailable")
+        if isinstance(value, dict) else "unavailable"
+    )
+    data["coverage_pct"] = data["available_points"]
+    data["reason_summary"] = data["reasons"].map(
+        lambda values: " | ".join(str(x) for x in values)
+        if isinstance(values, list) else ""
+    )
+
+    data = data[data["score"].notna() & data["available_points"].notna()].copy()
+    sort_columns = ["score", "available_points"]
+    ascending = [False, False]
+    if "median_turnover_20d" in data.columns:
+        sort_columns.append("median_turnover_20d")
+        ascending.append(False)
+    return data.sort_values(sort_columns, ascending=ascending, kind="stable")
+
+
+def _rank(frame: pd.DataFrame) -> pd.DataFrame:
+    result = frame.copy()
+    if not result.empty:
+        result.insert(0, "rank", range(1, len(result) + 1))
+        result.insert(1, "technical_score", result["score"])
+    return result
 
 
 def _csv_view(frame: pd.DataFrame) -> pd.DataFrame:
@@ -64,26 +102,23 @@ def _csv_view(frame: pd.DataFrame) -> pd.DataFrame:
     for col in view.columns:
         if view[col].map(lambda x: isinstance(x, (dict, list))).any():
             view[col] = view[col].map(
-                lambda x: json.dumps(x, ensure_ascii=False) if isinstance(x, (dict, list)) else x
+                lambda x: json.dumps(x, ensure_ascii=False)
+                if isinstance(x, (dict, list)) else x
             )
     return view
 
 
 def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
-    """Write top 20, up to 10 entry-review candidates, and up to 5 watchlist names.
+    """Write ranked top 20, up to 10 entry-review, and up to 5 watchlist names.
 
-    "Ready" is deliberately a technical review gate, not a buy signal: strong
-    score, >=75 points of evidence coverage, verified regular-trade volume,
-    and coherent mechanical stop/target references are all required.
+    Ready is a technical review gate, never an automatic buy signal.
     """
     folder = Path(report_dir)
     folder.mkdir(parents=True, exist_ok=True)
     data = _prepare(scored)
 
     if data.empty:
-        top = data
-        ready = data
-        watch = data
+        top = ready = watch = data.copy()
     else:
         top = data.head(TOP_STOCKS).copy()
         ready_mask = data.apply(
@@ -95,13 +130,10 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 and str(row.get("history_quality_status", "")).lower() == "verified"
                 and float(row.get("history_records", 0) or 0) >= 120
                 and _valid_trade_plan(row.get("trade_plan"))
-            ),
-            axis=1,
+            ), axis=1,
         )
         ready = data[ready_mask].head(READY_FOR_REVIEW).copy()
         ready_codes = set(ready.get("ins_code", pd.Series(dtype=str)).astype(str))
-        # Watch names include ordinary watch-rated shares and strong shares
-        # awaiting volume/level confirmation; never duplicate the ready list.
         watch_mask = (
             (pd.to_numeric(data["score"], errors="coerce") >= 60)
             & ~data.get("ins_code", pd.Series("", index=data.index)).astype(str).isin(ready_codes)
@@ -117,49 +149,66 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                             or not _valid_trade_plan(row.get("trade_plan"))
                             or float(row.get("available_points", 0)) < 75
                         )
-                    ),
-                    axis=1,
+                    ), axis=1,
                 )
             )
         )
         watch = data[watch_mask].head(WATCHLIST).copy()
 
+    top, ready, watch = _rank(top), _rank(ready), _rank(watch)
     files = {
         "top_20_stocks": folder / "top_20_stocks.csv",
         "ready_for_entry_review_10": folder / "ready_for_entry_review_10.csv",
         "watchlist_5": folder / "watchlist_5.csv",
     }
-    for key, frame in (("top_20_stocks", top), ("ready_for_entry_review_10", ready),
+    for key, frame in (("top_20_stocks", top),
+                       ("ready_for_entry_review_10", ready),
                        ("watchlist_5", watch)):
         _csv_view(frame).to_csv(files[key], index=False, encoding="utf-8-sig")
 
     def names(frame):
-        return [
-            {
+        output = []
+        for _, row in frame.iterrows():
+            output.append({
+                "rank": int(row["rank"]),
                 "symbol": str(row.get("symbol", "")),
                 "ins_code": str(row.get("ins_code", "")),
                 "score": float(row["score"]),
                 "available_points": float(row["available_points"]),
                 "rating": str(row.get("rating", "")),
+                "family_scores": {
+                    family: (float(row[column]) if pd.notna(row[column]) else None)
+                    for family, column in FAMILY_COLUMNS.items()
+                },
+                "fundamental_score": (
+                    float(row["fundamental_score"])
+                    if pd.notna(row["fundamental_score"]) else None
+                ),
+                "fundamental_status": str(row.get("fundamental_status", "unavailable")),
                 "volume_audit_status": str(row.get("volume_audit_status", "")),
-                "trade_plan": row.get("trade_plan") if isinstance(row.get("trade_plan"), dict) else None,
-            }
-            for _, row in frame.iterrows()
-        ]
+                "history_quality_status": str(row.get("history_quality_status", "")),
+                "reason_summary": str(row.get("reason_summary", "")),
+                "trade_plan": row.get("trade_plan")
+                if isinstance(row.get("trade_plan"), dict) else None,
+            })
+        return output
 
     return {
         "rules": {
+            "ranking": "Each list is independently ranked by technical score, then evidence coverage, then median turnover when available.",
+            "score_fields": "Each CSV includes rank, technical_score, coverage_pct, technical family subscores, fundamental score/status, and reason_summary.",
             "top_20_stocks": "Highest technical scores among scored common stocks.",
             "ready_for_entry_review_10": (
-                "Score >=75, rating strong, evidence coverage >=75/100, "
-                "regular-trade volume audit verified, >=120 clean history sessions, " 
-                "verified history quality, and at least 0.5% room to prior resistance. "
-                "This is a review shortlist, not an automatic buy signal."
+                "Score >=75, strong rating, evidence coverage >=75/100, "
+                "verified regular-trade volume, >=120 clean history sessions, "
+                "verified history quality, and >=0.5% room to prior resistance. "
+                "Review shortlist only; not an automatic buy signal."
             ),
             "watchlist_5": (
                 "Watch-rated stocks (score >=60) and strong stocks awaiting "
                 "verified volume, sufficient coverage, or valid trade levels; excludes ready-list names."
             ),
+            "fundamentals": "Missing or non-comparable Codal fundamentals remain unavailable/null and do not reduce technical scores.",
         },
         "counts": {
             "top_20_stocks": int(len(top)),
