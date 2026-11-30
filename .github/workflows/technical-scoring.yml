@@ -36,6 +36,9 @@ jobs:
       - name: Run advanced analysis tests
         run: python test_advanced_analysis.py
 
+      - name: Run fundamental analysis tests
+        run: python test_fundamental_analysis.py
+
       - name: Run price action and classical pattern tests
         run: python test_price_action_patterns.py
 

@@ -147,6 +147,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         "fibonacci": None,
         "divergences": None,
         "advanced_analysis": None,
+        "fundamental_analysis": {"status": "awaiting_verified_codal_statements", "score": None},
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -369,7 +370,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "codal"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "codal"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -396,7 +397,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "The volume-expansion rule is retained only when raw trade rows are complete and valid volume reconciles with daily history.",
             "Canceled and unknown-status trades are disclosed separately; block instruments are never merged into regular-symbol volume.",
             "Elliott/classical patterns and price-action structures are heuristic evidence only and do not alter the base score pending walk-forward validation.",
-            "Codal filings are discovery metadata only; no fundamental score is applied until report tables are parsed and reconciled.",
+            "Fundamental scoring is withheld until comparable Codal statement periods, units, currency and consolidation basis are verified.",
+            "Market breadth is calculated on common stocks only; funds, rights and derivatives are excluded from that breadth snapshot.",
             "Codal lookup is limited to the top technical shortlist and may be unavailable due to Codal rate limits or network restrictions.",
             "Technical ranking currently runs only on yVal=300 common stocks.",
             "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
@@ -422,6 +424,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "fibonacci": row.get("fibonacci"),
             "divergences": row.get("divergences"),
             "advanced_analysis": row.get("advanced_analysis"),
+            "fundamental_analysis": row.get("fundamental_analysis"),
             "codal": row.get("codal"),
         }
         summary["candidates"].append(item)
@@ -559,7 +562,7 @@ def main():
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
-    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context=market_breadth(all_instruments))
+    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context=market_breadth(market))
     report["summary"]["codal_ingestion"] = codal_ingestion
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
