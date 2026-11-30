@@ -31,6 +31,20 @@ class CodalParsingTests(unittest.TestCase):
         self.assertEqual(row["period_end"], "1405/07/30")
         self.assertTrue(row["has_excel"])
 
+
+    def test_rate_limit_is_not_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache.json"
+            session = Mock()
+            response = Mock()
+            response.status_code = 429
+            session.get.return_value = response
+            result = search_company_filings(
+                "فولاد", session=session, cache_path=cache, now=1000, use_cache=False
+            )
+            self.assertEqual(result["status"], "rate_limited")
+            self.assertFalse(cache.exists())
+
     def test_cache_avoids_second_request(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "cache.json"

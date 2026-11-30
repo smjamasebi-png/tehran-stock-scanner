@@ -83,7 +83,6 @@ def _classify_letter(letter: dict) -> str | None:
     if (
         "صورت‌های مالی" in title or "صورت های مالی" in title
         or "صورت‌های مالی" in title
-        or code.startswith("ن-")
     ):
         return "financial_statements"
     return None
@@ -226,7 +225,7 @@ def search_company_filings(
             "error": f"{type(exc).__name__}: {exc}",
         }
 
-    if result["status"] != "rate_limited":
+    if result["status"] in {"available", "no_matching_reports"}:
         cache[symbol] = {"fetched_at": current, "result": result}
         _cache_write(cache_path, cache)
     return result
@@ -253,7 +252,7 @@ def enrich_shortlist_with_codal(results: list[dict], limit: int = 20) -> dict:
         item["codal"] = codal
         statuses[codal["status"]] = statuses.get(codal["status"], 0) + 1
         checked += 1
-        if codal["status"] == "rate_limited":
+        if codal["status"] in {"rate_limited", "unavailable", "parse_error"}:
             break
     return {
         "checked_symbols": checked,
