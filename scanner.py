@@ -12,6 +12,7 @@ from data.market_data import get_market_watch, get_daily_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 from data.scoring import add_volume_average, score_latest_signal
+from data.trade_history import reconcile_trade_history
 
 
 MIN_HISTORY = 60
@@ -67,6 +68,11 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         "available_points": None,
         "reasons": [],
         "error": None,
+        "_indicators": None,
+        "volume_audit_status": "not_checked",
+        "volume_audit": None,
+        "volume_rule_included": None,
+        "block_trade_status": "not_assessed",
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -84,6 +90,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
 
         indicators = calculate_indicators(history)
         indicators = add_volume_average(indicators)
+        result["_indicators"] = indicators
         signal = score_latest_signal(indicators)
 
         latest = indicators.iloc[-1]
@@ -103,6 +110,71 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         return result
+
+
+def validate_trade_volume(result: dict) -> dict:
+    """Audit the latest scored session against explicit, non-canceled trade rows.
+
+    Only shortlisted symbols reach this function. If trade-detail status is
+    incomplete or valid trade volume does not reconcile to daily OHLCV volume,
+    the volume-expansion rule is removed from the score rather than trusted.
+    Block-trade instrument relationships are deliberately not inferred here.
+    """
+    indicators = result.get("_indicators")
+    if indicators is None or indicators.empty:
+        result["volume_audit_status"] = "unavailable"
+        result["volume_rule_included"] = False
+        return result
+
+    latest = indicators.iloc[-1]
+    date = int(latest["date"])
+    daily_volume = float(latest["volume"])
+    try:
+        rows = get_trade_history(result["ins_code"], date, mode="false")
+        audit = reconcile_trade_history(rows, daily_volume=daily_volume)
+        trusted = (
+            audit["status_complete"]
+            and audit["valid_volume_matches_daily"]
+        )
+        result["volume_audit"] = {
+            "date": date,
+            "raw_rows": audit["raw_row_count"],
+            "unique_rows": audit["unique_row_count"],
+            "valid_rows": audit["status_row_counts"]["valid"],
+            "canceled_rows": audit["status_row_counts"]["canceled"],
+            "unknown_rows": audit["status_row_counts"]["unknown"],
+            "daily_volume": audit["daily_volume"],
+            "valid_volume": audit["valid_volume"],
+            "canceled_volume": audit["canceled_volume"],
+            "unknown_volume": audit["unknown_volume"],
+            "status_complete": audit["status_complete"],
+            "valid_volume_matches_daily": audit["valid_volume_matches_daily"],
+        }
+        result["volume_audit_status"] = "verified" if trusted else "unverified"
+    except Exception as exc:
+        trusted = False
+        result["volume_audit_status"] = "unavailable"
+        result["volume_audit"] = {
+            "date": date,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+    result["volume_rule_included"] = bool(trusted)
+    if not trusted:
+        signal = score_latest_signal(
+            indicators, excluded_rules={"volume_expansion"}
+        )
+        result.update({
+            "score": signal["score"],
+            "rating": signal["rating"],
+            "points": signal["points"],
+            "available_points": signal["available_points"],
+            "reasons": signal["reasons"],
+            "unavailable": signal["unavailable"],
+        })
+        if not signal["ready"]:
+            result["error"] = "Insufficient indicator coverage after volume audit."
+    return result
 
 
 def main():
@@ -126,17 +198,33 @@ def main():
         print("No symbols could be analyzed.")
         return
 
-    scored = frame[frame["score"].notna()].sort_values(
+    initial_scored = frame[frame["score"].notna()].sort_values(
         ["score", "available_points"], ascending=[False, False]
     )
-    print("\nTOP TECHNICAL CANDIDATES")
+    shortlist_indices = initial_scored.head(TOP_N).index.tolist()
+    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} candidates...")
+    for index in shortlist_indices:
+        validate_trade_volume(results[index])
+
+    # The final ranking contains only symbols whose volume audit was attempted.
+    # Unselected symbols are not allowed to outrank audited symbols on unverified volume.
+    for item in results:
+        item.pop("_indicators", None)
+    frame = pd.DataFrame(results)
+    scored = frame[
+        frame["score"].notna()
+        & frame["volume_audit_status"].isin(["verified", "unverified", "unavailable"])
+    ].sort_values(["score", "available_points"], ascending=[False, False])
+
+    print("\nTOP TECHNICAL CANDIDATES (SHORTLIST VOLUME-AUDITED)")
     if scored.empty:
-        print("No symbols had sufficient validated data for scoring.")
+        print("No shortlisted symbols had sufficient data for a volume-audited score.")
     else:
         display = scored.head(TOP_N)
         print(display[[
             "symbol", "date", "close", "score", "rating",
-            "points", "available_points"
+            "points", "available_points", "volume_audit_status",
+            "volume_rule_included"
         ]].to_string(index=False))
         print("\nSIGNAL REASONS")
         for _, item in display.iterrows():
@@ -147,9 +235,13 @@ def main():
     print("Market instruments:", len(frame))
     print("Scored symbols:", len(scored))
     print("Insufficient history:", int((frame["rating"] == "insufficient_history").sum()))
+    print("Volume-audited shortlist:", int(frame["volume_audit_status"].isin(["verified", "unverified", "unavailable"]).sum()))
+    print("Volume verified:", int((frame["volume_audit_status"] == "verified").sum()))
+    print("Volume unverified/unavailable:", int(frame["volume_audit_status"].isin(["unverified", "unavailable"]).sum()))
     print("Errors:", int(frame["error"].notna().sum()))
     print("\nNote: market-watch can include funds, rights, and other instruments.")
     print("Instrument-type filtering requires verified TSETMC instrument metadata.")
+    print("Block-trade related instruments are not inferred or added to volume; they require separate identity/segment validation.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
 
