@@ -28,11 +28,11 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run market data tests
-        run: python test_data.py
-
       - name: Run technical scoring tests
         run: python test_scoring.py
 
       - name: Run scanner pipeline tests
         run: python test_scanner.py
+
+      - name: Run market data tests
+        run: python test_data.py
