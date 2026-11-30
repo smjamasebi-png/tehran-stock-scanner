@@ -11,6 +11,8 @@ def row(symbol, score, rating="strong", coverage=100, volume="verified", plan=Tr
         "rating": rating,
         "available_points": coverage,
         "volume_audit_status": volume,
+        "history_quality_status": "verified",
+        "history_records": 250,
         "close": 100,
         "trade_plan": ({
             "entry_reference": 100,
