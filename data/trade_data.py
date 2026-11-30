@@ -149,7 +149,17 @@ def audit_trade_history(rows, daily_volume=None, daily_count=None):
             "canceled": status_volumes["canceled"],
             "unknown": status_volumes["unknown"],
         },
-        "volume_complete": status_counts["unknown"] == 0 and invalid_volume_rows == 0,
+        # A repeated nTran with differing payloads is retained for volume,
+        # but its meaning is ambiguous; do not claim reconciliation is complete.
+        "volume_complete": (
+            status_counts["unknown"] == 0
+            and invalid_volume_rows == 0
+            and len(collision_groups) == 0
+        ),
+        "trade_count_complete": (
+            status_counts["unknown"] == 0
+            and len(collision_groups) == 0
+        ),
         "daily_volume_reference": expected_volume,
         "daily_volume_difference": (
             valid_volume - expected_volume if expected_volume is not None else None
