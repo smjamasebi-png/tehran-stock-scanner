@@ -89,17 +89,21 @@ from the availability of each horizon.
 
 ### Corporate-action adjustment warning
 
-The data adapter now retains TSETMC's `priceYesterday` reference price. When that
-reference differs materially from the previous session's raw official close, the
-scanner infers a possible corporate-action adjustment factor and back-adjusts prior
-OHLC prices for current technical analysis. Raw OHLC values and inferred factors are
-preserved in the output audit.
+The data adapter retains TSETMC's `priceYesterday` reference price and fetches
+bulk `GetPriceAdjustByFlow` and `GetInstrumentShareChangeByFlow` event feeds for
+Bourse and Farabourse. Price-adjustment records use the provider's
+`pClosing / pClosingNotAdjusted` ratio; share-change records use
+`numberOfShareOld / numberOfShareNew`. Duplicate share-change rows are removed,
+and share events within seven days of a price-adjustment event are not applied
+again. A `priceYesterday` discontinuity is used as a fallback for events not
+covered by the bulk event feeds.
 
-This is deliberately labelled **inferred / unverified**, not an official adjusted
-price series. It may detect dividend, capital-increase or other reference-price
-breaks, but cannot reliably identify the event type or replace validation against
-Codal notices and an authoritative corporate-action dataset. Do not treat inferred
-adjustments as verified for historical return/backtest calculations.
+Raw OHLC values and applied factors are preserved in the output audit. These
+TSETMC feeds are provider-reported but their historical completeness is not
+certified, so the status remains **source-reported / unverified**. They do not
+replace Codal notice validation or an independently verified total-return adjusted
+price series. The inferred fallback must not be treated as verified for historical
+return/backtest calculations.
 
 ## Reward-to-risk reporting
 
