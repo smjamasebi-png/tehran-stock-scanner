@@ -121,7 +121,8 @@ def apply_inferred_price_adjustments(
             if abs(ratio - 1.0) <= 0.005 or ratio < 0.2 or ratio > 5.0:
                 continue
             event_date = int(data.loc[index, "date"])
-            if any(abs(event_date - source_date) <= 7 for source_date in price_dates):
+            official_event_dates = {int(event["date"]) for event in applied_events}
+            if any(abs(event_date - source_date) <= 7 for source_date in official_event_dates):
                 continue
             for prior_index in range(index):
                 factors[prior_index] *= ratio
