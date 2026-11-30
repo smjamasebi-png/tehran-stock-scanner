@@ -3,6 +3,8 @@ import numpy as np
 import pandas as pd
 
 from data.price_patterns import analyze_price_patterns, detect_classical_patterns, detect_elliott_candidates
+from data.fibonacci import analyze_fibonacci
+from data.divergence import analyze_divergences
 from data.price_action import analyze_price_action
 
 
@@ -60,7 +62,7 @@ class PositivePatternDetectionTests(unittest.TestCase):
         history = sample_history()
         history.loc[history.index[-1], "close"] = 112
         pivots = self.pivots([("L", 90), ("H", 110), ("L", 91)])
-        found = analyze_price_patterns.__globals__["detect_classical_patterns"](history, pivots)
+        found = detect_classical_patterns(history, pivots)
         pattern = next(item for item in found if item["name"] == "double_bottom")
         self.assertEqual(pattern["status"], "confirmed")
         self.assertEqual(pattern["trigger"], 110)
@@ -88,6 +90,67 @@ class PositivePatternDetectionTests(unittest.TestCase):
         pattern = next(item for item in found if item["name"] == "head_and_shoulders")
         self.assertEqual(pattern["status"], "forming")
 
+
+
+class FibonacciAnalysisTests(unittest.TestCase):
+    def setUp(self):
+        self.history=sample_history()
+        self.pivots=[{"index":10,"kind":"L","price":100.0},{"index":20,"kind":"H","price":150.0},{"index":28,"kind":"L","price":130.0}]
+    def test_bullish_retracement_extensions_and_time(self):
+        self.history.loc[self.history.index[-1],"close"]=130
+        r=analyze_fibonacci(self.history,self.pivots)
+        self.assertEqual(r["direction"],"bullish")
+        levels={x["ratio"]:x["level"] for x in r["retracements"]}
+        self.assertAlmostEqual(levels[0.382],130.9)
+        ext={x["ratio"]:x["level"] for x in r["extensions"]}
+        self.assertAlmostEqual(ext[1.618],210.9)
+        self.assertEqual(len(r["time_projections"]),3)
+    def test_bearish_retracement(self):
+        p=[{"index":10,"kind":"H","price":150.0},{"index":20,"kind":"L","price":100.0}]
+        self.history.loc[self.history.index[-1],"close"]=125
+        r=analyze_fibonacci(self.history,p)
+        self.assertEqual(r["direction"],"bearish")
+        levels={x["ratio"]:x["level"] for x in r["retracements"]}
+        self.assertAlmostEqual(levels[0.5],125.0)
+    def test_insufficient_pivots(self):
+        r=analyze_fibonacci(self.history,[])
+        self.assertEqual(r["status"],"insufficient_pivots")
+        self.assertEqual(r["retracements"],[])
+    def test_latest_confirmed_pivot_excludes_right_edge_window(self):
+        r=analyze_fibonacci(sample_history())
+        if r["anchors"]:
+            self.assertLess(r["anchors"]["end_index"],len(self.history)-3)
+
+
+class DivergenceDetectionTests(unittest.TestCase):
+    def make_inputs(self, kind, p1, p2, o1, o2):
+        history=sample_history(80)
+        pivots=[{"index":20,"kind":kind,"price":p1},{"index":40,"kind":"H" if kind=="L" else "L","price":120.0},{"index":60,"kind":kind,"price":p2}]
+        indicators=pd.DataFrame({"RSI_14":[50.0]*80,"MACD_HIST":[0.0]*80,"MFI_14":[50.0]*80})
+        indicators.loc[20,"RSI_14"]=o1
+        indicators.loc[60,"RSI_14"]=o2
+        return history,indicators,pivots
+    def names(self,kind,p1,p2,o1,o2):
+        h,i,p=self.make_inputs(kind,p1,p2,o1,o2)
+        return {x["name"] for x in analyze_divergences(h,i,pivots=p)["signals"]}
+    def test_regular_bullish(self):
+        self.assertIn("regular_bullish",self.names("L",100,95,30,40))
+    def test_regular_bearish(self):
+        self.assertIn("regular_bearish",self.names("H",120,130,75,65))
+    def test_hidden_bullish(self):
+        self.assertIn("hidden_bullish",self.names("L",95,100,40,30))
+    def test_hidden_bearish(self):
+        self.assertIn("hidden_bearish",self.names("H",130,120,60,70))
+    def test_stale_second_pivot_is_not_reported(self):
+        h,i,p=self.make_inputs("L",100,95,30,40)
+        p[-1]["index"]=10
+        result=analyze_divergences(h,i,pivots=p,max_pivot_age=20)
+        self.assertEqual(result["signals"],[])
+    def test_missing_oscillator_values_are_ignored(self):
+        h,i,p=self.make_inputs("L",100,95,30,40)
+        i.loc[60,"RSI_14"]=float("nan")
+        result=analyze_divergences(h,i,pivots=p)
+        self.assertFalse(any(x["oscillator"]=="RSI_14" for x in result["signals"]))
 
 class PriceActionTests(unittest.TestCase):
     def test_short_history_is_not_classified(self):
