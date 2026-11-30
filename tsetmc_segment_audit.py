@@ -25,7 +25,7 @@ CANCEL_WORDS = ("ابطال", "عدم تایید", "عدم تأیید", "تای�
 
 
 def get(path):
-    response = requests.get(f"{BASE}/{path}", headers=HEADERS, timeout=(8, 25))
+    response = requests.get(f"{BASE}/{path}", headers=HEADERS, timeout=(5, 12))
     response.raise_for_status()
     return response.json()
 
