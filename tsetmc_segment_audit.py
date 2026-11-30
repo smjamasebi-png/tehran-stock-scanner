@@ -35,17 +35,65 @@ def rows_from(payload, key):
     return value if isinstance(value, list) else []
 
 
-def segment_info(symbol):
+def segment_info(symbol, identity=None):
     match = re.fullmatch(r"(.+?)([234])", symbol)
-    if not match:
-        return {"canonical_symbol": symbol, "suffix": None, "segment": "ordinary"}
-    suffix = match.group(2)
-    labels = {
-        "2": "numbered_segment_2 (commonly block board; verify identity metadata)",
-        "3": "numbered_segment_3 (keep separate; do not assume ordinary/block)",
-        "4": "numbered_segment_4 (keep separate; do not assume ordinary/block)",
+    suffix = match.group(2) if match else None
+    canonical = match.group(1) if match else symbol
+    code = str((identity or {}).get("cgrValCot", "")).strip()
+    title = str((identity or {}).get("cgrValCotTitle", "")).strip()
+    # Board classification must come from exchange metadata, never ticker suffix.
+    if "بلوکی" in title or "بلوک" in title or code in {"O2", "O3"}:
+        board = "block"
+    elif "خرده فروشی" in title or "خرده‌فروشی" in title or code == "O1":
+        board = "retail"
+    elif title and title not in {"-", "-'"}:
+        board = "named_board"
+    else:
+        board = "unresolved"
+    return {
+        "canonical_symbol": canonical,
+        "suffix": suffix,
+        "segment": board,
+        "board_code": code or None,
+        "board_title": title or None,
+        "suffix_is_not_board_evidence": True,
     }
-    return {"canonical_symbol": match.group(1), "suffix": suffix, "segment": labels[suffix]}
+
+
+def supervision_summary(payload):
+    if isinstance(payload, dict):
+        for key in ("supervision", "supervisionByInsCode", "supervisionList"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return value
+        return [payload] if payload else []
+    return payload if isinstance(payload, list) else []
+
+
+def audit_supervision(ins_code):
+    result = {"by_instrument": [], "source_lists": [], "errors": []}
+    try:
+        payload = get(f"Supervision/GetSupervisionByInsCode/{ins_code}")
+        result["by_instrument"] = supervision_summary(payload)
+    except Exception as exc:
+        result["errors"].append({"endpoint": "by_instrument", "error": repr(exc)})
+    # TSETMC exposes three selected supervision-list types for source 1.
+    for list_type in (1, 2, 3):
+        try:
+            payload = get(f"Supervision/GetSupervisionListBySourceID/1/{list_type}")
+            rows = supervision_summary(payload)
+            matched = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                row_code = str(row.get("insCode", ""))
+                instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else {}
+                if row_code == str(ins_code) or str(instrument.get("insCode", "")) == str(ins_code):
+                    matched.append(row)
+            result["source_lists"].append({"type": list_type, "rows_scanned": len(rows), "matches": matched})
+        except Exception as exc:
+            result["errors"].append({"endpoint": f"source_list_{list_type}", "error": repr(exc)})
+    return result
 
 
 def volume_sum(rows):
@@ -113,8 +161,10 @@ def main():
                 ) if isinstance(identity, dict) and k in identity
             }
             item["identity_loaded"] = bool(identity)
+            item["segment"] = segment_info(symbol, identity if isinstance(identity, dict) else {})
         except Exception as exc:
             item["identity_error"] = repr(exc)
+            item["segment"] = segment_info(symbol, {})
 
         # Daily final snapshot for the selected date.
         daily_row = None
@@ -124,6 +174,7 @@ def main():
             matching = [x for x in daily_rows if str(x.get("dEven")) == AUDIT_DATE]
             daily_row = matching[-1] if matching else None
             item["daily_audit_row"] = daily_row
+            item["daily_trade_count"] = (daily_row or {}).get("zTotTran")
         except Exception as exc:
             item["daily_error"] = repr(exc)
 
@@ -155,6 +206,7 @@ def main():
                 "status_volume_sums": audit["status_volume_sums"],
                 "missing_volume_rows": audit["missing_volume_rows"],
                 "status_complete": audit["status_complete"],
+                "no_trade_day": bool(daily_row and float(daily_row.get("zTotTran") or 0) == 0),
                 "daily_volume": audit["daily_volume"],
                 "valid_volume_matches_daily": audit["valid_volume_matches_daily"],
                 "valid_volume_minus_daily": audit["valid_volume_minus_daily"],
@@ -169,6 +221,9 @@ def main():
         except Exception as exc:
             item["trade_audit_error"] = repr(exc)
 
+        # Explicit supervision state/reason endpoints complement supervisor messages.
+        item["supervision_audit"] = audit_supervision(code)
+
         # Symbol-specific notices can disclose partial/non-approval of trades.
         try:
             notice_payload = get(f"Msg/GetMsgByInsCode/{code}")
@@ -181,6 +236,8 @@ def main():
         print(json.dumps({
             "symbol": symbol,
             "segment": item["segment"],
+            "identity": item.get("identity_summary"),
+            "supervision": item.get("supervision_audit"),
             "trade_audit": item.get("trade_audit", item.get("trade_audit_error")),
             "trade_history_modes": mode_results,
             "issuer_notices": item.get("issuer_notice_audit", item.get("issuer_notice_error")),
@@ -190,7 +247,7 @@ def main():
     report["missing_symbols"] = sorted(TARGETS - found)
     report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
     report["overall_assessment"] = (
-        "evidence_collected_but_supervisory_annulment_not_proven"
+        "supervision_and_message_evidence_collected_for_review"
         if report["targets"] else "no_target_data_received"
     )
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
