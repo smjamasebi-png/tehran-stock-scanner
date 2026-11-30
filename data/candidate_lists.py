@@ -84,8 +84,8 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     # Prefer the combined score when supplied; legacy fixtures/data remain technical-ranked.
     rank_column = "composite_score" if data["composite_score"].notna().any() else "score"
     data["_ranking_score"] = data[rank_column].fillna(data["score"])
-    sort_columns = ["_ranking_score", "available_points"]
-    ascending = [False, False]
+    sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points"]
+    ascending = [False, False, False]
     if "median_turnover_20d" in data.columns:
         sort_columns.append("median_turnover_20d")
         ascending.append(False)
@@ -134,6 +134,10 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
         ready_mask = data.apply(
             lambda row: (
                 float(row.get("score", 0)) >= 75
+                and (pd.isna(row.get("composite_score")) or (
+                    float(row.get("composite_score", 0)) >= 70
+                    and float(row.get("composite_coverage_pct", 0)) >= 60
+                ))
                 and float(row.get("available_points", 0)) >= 75
                 and str(row.get("rating", "")).lower() == "strong"
                 and str(row.get("volume_audit_status", "")).lower() == "verified"
@@ -158,6 +162,10 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                             or float(row.get("history_records", 0) or 0) < 120
                             or not _valid_trade_plan(row.get("trade_plan"))
                             or float(row.get("available_points", 0)) < 75
+                            or (pd.notna(row.get("composite_score")) and (
+                                float(row.get("composite_score", 0)) < 70
+                                or float(row.get("composite_coverage_pct", 0)) < 60
+                            ))
                         )
                     ), axis=1,
                 )
