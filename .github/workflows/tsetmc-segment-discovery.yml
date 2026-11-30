@@ -1,0 +1,48 @@
+name: TSETMC Related-Segment Discovery
+
+on:
+  push:
+    branches:
+      - diagnostic/tal-segment-audit
+    paths:
+      - .github/workflows/tsetmc-segment-discovery.yml
+      - tsetmc_segment_audit.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tsetmc-segment-audit-discovery
+  cancel-in-progress: true
+
+jobs:
+  discover-related-segments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Discover related TSETMC segments
+        env:
+          PYTHONUNBUFFERED: '1'
+          AUDIT_MODE: discovery
+        run: python tsetmc_segment_audit.py
+
+      - name: Upload discovery report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsetmc-related-segment-discovery
+          path: tsetmc_related_symbol_discovery.json
+          if-no-files-found: ignore
+          retention-days: 7
