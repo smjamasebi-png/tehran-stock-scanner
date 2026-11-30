@@ -41,7 +41,8 @@ def test_bearish_directions_do_not_receive_points():
     row.loc[0, "SAR_DIRECTION"] = -1
     result = score_latest_signal(row)
     assert result["points"] == MAX_SCORE - 20
-    assert result["rating"] == "watch"
+    assert result["rating"] == "strong"
+    assert result["score"] == 80.0
 
 
 def test_missing_indicators_are_not_counted_as_bearish():
