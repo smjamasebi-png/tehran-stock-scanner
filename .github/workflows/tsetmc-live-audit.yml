@@ -6,7 +6,7 @@ on:
       - diagnostic/tsetmc-mode-comparison
     paths:
       - .github/workflows/tsetmc-live-audit.yml
-      - tsetmc_mode_comparison.py
+      - tsetmc_segment_audit.py
       - data/market_data.py
       - data/trade_history.py
   workflow_dispatch:
@@ -34,16 +34,16 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Compare TSETMC trade-history modes
+      - name: Discover TSETMC issuer instrument segments
         env:
           PYTHONUNBUFFERED: '1'
-        run: python tsetmc_mode_comparison.py
+        run: python tsetmc_segment_audit.py
 
       - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tsetmc-mode-comparison
-          path: tsetmc_mode_comparison.json
+          name: tsetmc-segment-audit
+          path: tsetmc_segment_audit.json
           if-no-files-found: ignore
           retention-days: 7
