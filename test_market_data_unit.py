@@ -465,7 +465,8 @@ def test_market_watch_filters_common_stocks_only():
     for code, symbol, kind in [
         ("1001", "فولاد", 300),
         ("1002", "حق‌تقدم", 301),
-        ("1003", "صندوق", 302),
+        ("1003", "حق‌تقدم تسهیلات", 302),
+        ("1004", "واحد سرمایه‌گذاری", 303),
     ]:
         rows.append({
             "insCode": code, "lva": symbol, "lvc": symbol,
@@ -494,15 +495,15 @@ def test_market_watch_filters_common_stocks_only():
         return_value=FakeResponse({"marketwatch": rows}),
     ):
         all_types = get_market_watch(instrument_types=None)
-    if set(all_types["yVal"].astype(int).tolist()) != {300, 301, 302}:
+    if set(all_types["yVal"].astype(int).tolist()) != {300, 301, 302, 303}:
         raise AssertionError("All-instrument mode did not preserve all three universes.")
 
     with patch(
         "data.market_data.requests.get",
         return_value=FakeResponse({"marketwatch": rows}),
     ):
-        selected = get_market_watch(instrument_types=(301, 302))
-    if set(selected["yVal"].astype(int).tolist()) != {301, 302}:
+        selected = get_market_watch(instrument_types=(301, 303))
+    if set(selected["yVal"].astype(int).tolist()) != {301, 303}:
         raise AssertionError("Explicit multi-universe selection failed.")
 
     print("Market-watch default common-stock universe: PASSED")
