@@ -51,7 +51,8 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "history_records": 0, "reasons": None, "family_scores": None,
         "fundamental_analysis": None, "composite_score": None,
         "composite_coverage_pct": 0, "composite_components": None,
-        "data_integrity": None,
+        "data_integrity": None, "history_horizons": None,
+        "adjustment_audit": None, "corporate_actions_status": "unverified",
     }
     for col, default in defaults.items():
         if col not in data:
@@ -82,6 +83,10 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
         "breakout_stop_loss", "breakout_target_1_zone_low", "breakout_target_1_zone_high",
         "breakout_target_2_zone_low", "breakout_target_2_zone_high",
+        "legacy_reward_risk_target_1", "legacy_reward_risk_target_2",
+        "pullback_risk_per_share", "pullback_reward_risk_target_1",
+        "pullback_reward_risk_target_2", "breakout_risk_per_share",
+        "breakout_reward_risk_target_1", "breakout_reward_risk_target_2",
     )
     for field in plan_fields:
         data[field] = data["trade_plan"].map(
@@ -90,6 +95,22 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     for field in ("pullback_entry_status", "breakout_status"):
         data[field] = data["trade_plan"].map(
             lambda value: value.get(field, "unavailable") if isinstance(value, dict) else "unavailable"
+        )
+    data["history_years_available"] = data["history_horizons"].map(
+        lambda value: value.get("calendar_years_available") if isinstance(value, dict) else None
+    )
+    data["corporate_actions_status"] = data["adjustment_audit"].map(
+        lambda value: value.get("status", "unverified") if isinstance(value, dict) else "unverified"
+    )
+    data["adjustment_event_count"] = data["adjustment_audit"].map(
+        lambda value: value.get("event_count", 0) if isinstance(value, dict) else 0
+    )
+    for horizon in ("3m", "6m", "1y", "3y", "5y"):
+        data[f"history_{horizon}_records"] = data["history_horizons"].map(
+            lambda value: value.get("horizons", {}).get(horizon, {}).get("records") if isinstance(value, dict) else None
+        )
+        data[f"history_{horizon}_score"] = data["history_horizons"].map(
+            lambda value: value.get("horizons", {}).get(horizon, {}).get("technical_score") if isinstance(value, dict) else None
         )
     data["coverage_pct"] = data["available_points"]
     data["reason_summary"] = data["reasons"].map(
@@ -226,6 +247,10 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "data_integrity": row.get("data_integrity") if isinstance(row.get("data_integrity"), dict) else None,
                 "volume_audit_status": str(row.get("volume_audit_status", "")),
                 "history_quality_status": str(row.get("history_quality_status", "")),
+                "history_years_available": row.get("history_years_available"),
+                "history_horizons": row.get("history_horizons") if isinstance(row.get("history_horizons"), dict) else None,
+                "corporate_actions_status": str(row.get("corporate_actions_status", "unverified")),
+                "adjustment_audit": row.get("adjustment_audit") if isinstance(row.get("adjustment_audit"), dict) else None,
                 "reason_summary": str(row.get("reason_summary", "")),
                 "trade_plan": row.get("trade_plan")
                 if isinstance(row.get("trade_plan"), dict) else None,
@@ -235,7 +260,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
     return {
         "rules": {
             "ranking": "Each list is independently ranked by composite score when available, then evidence coverage and median turnover; technical score remains separately visible.",
-            "score_fields": "Each CSV includes rank, composite_score, technical_score, composite coverage, pillar subscores, technical family subscores, fundamental score/status, and reason_summary.",
+            "score_fields": "Each CSV includes rank, composite_score, technical_score, composite coverage, pillar subscores, technical family subscores, fundamental score/status, multi-horizon scores, history years available, corporate-action adjustment status, reward/risk ratios, and reason_summary.",
             "top_20_stocks": "Highest available-pillar composite scores among scored common stocks; technical score is also shown.",
             "ready_for_entry_review_10": (
                 "Score >=75, composite score >=70 with composite coverage >=60% when available, "
