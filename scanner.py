@@ -222,7 +222,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         history, audit = prepare_valid_history(raw)
-        symbol_events = (corporate_action_events or {}).get(ins_code, {})
+        symbol_events = corporate_action_events if isinstance(corporate_action_events, dict) else {}
         history, adjustment_audit = apply_inferred_price_adjustments(history, symbol_events)
         result["history_records"] = len(history)
         result["history_quality_status"] = audit.get("history_quality_status", "insufficient")
@@ -647,6 +647,10 @@ def main():
             # can still upload the candidates already analyzed.
             if completed % 50 == 0 or completed == total:
                 _write_stock_checkpoint(results, universe_counts)
+
+    for item in results:
+        item["corporate_action_feed_status"] = corporate_action_snapshot.get("status", "unavailable")
+        item["corporate_action_feed_source_counts"] = corporate_action_snapshot.get("source_counts", {})
 
     # One bulk investor-type snapshot is shared across the whole market scan.
     # Missing/partial fields are reported as unavailable; they are never coerced to zero.
