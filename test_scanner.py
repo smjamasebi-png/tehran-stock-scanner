@@ -23,7 +23,7 @@ def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
     ])
     cleaned, audit = prepare_valid_history(raw)
     assert cleaned["date"].tolist() == [20260101, 20260102, 20260105]
-    assert cleaned.iloc[-1]["close"] == 103
+    assert cleaned.loc[cleaned["date"] == 20260102, "close"].iloc[0] == 103
     assert audit["duplicate_dates"] == 1
     assert audit["usable_records"] == 3
     assert audit["excluded_records_after_validation"] == 2
