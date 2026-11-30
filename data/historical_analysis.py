@@ -21,14 +21,17 @@ HORIZONS_DAYS = {
 PRICE_COLUMNS = ("open", "high", "low", "last", "close")
 
 
-def apply_inferred_price_adjustments(history: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Back-adjust prior OHLC prices using reference-price breaks, preserving raw fields.
+def apply_inferred_price_adjustments(
+    history: pd.DataFrame,
+    corporate_events: dict | None = None,
+) -> tuple[pd.DataFrame, dict]:
+    """Apply TSETMC event ratios plus a clearly labelled reference-price fallback.
 
-    An event is inferred when today's exchange reference price (priceYesterday)
-    differs materially from the previous session's official close. The inferred
-    factor is applied only to earlier observations. It is intentionally labelled
-    unverified because this heuristic cannot reliably distinguish dividends,
-    capital increases, symbol changes, missing sessions or source corrections.
+    PriceAdjustList supplies pClosing/pClosingNotAdjusted ratios (dividend and
+    other price-adjustment records); share-change events supply old/new share
+    count ratios. Duplicate share events within seven days of a price-adjust
+    event are skipped to avoid double counting. TSETMC event coverage is not
+    certified complete, so source-reported events remain labelled unverified.
     """
     if history is None or history.empty:
         return pd.DataFrame() if history is None else history.copy(), {
@@ -40,9 +43,71 @@ def apply_inferred_price_adjustments(history: pd.DataFrame) -> tuple[pd.DataFram
         if col in data.columns:
             data[f"raw_{col}"] = pd.to_numeric(data[col], errors="coerce")
 
+    raw_dates = pd.to_numeric(data["date"], errors="coerce")
     factors = [1.0] * len(data)
-    events = []
-    if "price_yesterday" in data.columns and "close" in data.columns:
+    applied_events = []
+    price_dates = set()
+    event_bundle = corporate_events if isinstance(corporate_events, dict) else {}
+    price_rows = event_bundle.get("price_adjustments", []) or []
+    share_rows = event_bundle.get("share_changes", []) or []
+
+    def as_positive(value):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if pd.notna(number) and number > 0 else None
+
+    for row in price_rows:
+        try:
+            event_date = int(row.get("dEven"))
+            adjusted = as_positive(row.get("pClosing"))
+            unadjusted = as_positive(row.get("pClosingNotAdjusted"))
+            ratio = adjusted / unadjusted if adjusted and unadjusted else None
+        except (TypeError, ValueError):
+            continue
+        if ratio is None or ratio < 0.2 or ratio > 5.0:
+            continue
+        price_dates.add(event_date)
+        applied_events.append({
+            "date": event_date, "ratio": ratio,
+            "source": "tsetmc_price_adjustment",
+            "status": "source_reported_unverified",
+        })
+
+    seen_share_events = set()
+    for row in share_rows:
+        try:
+            event_date = int(row.get("dEven"))
+            old_shares = as_positive(row.get("numberOfShareOld"))
+            new_shares = as_positive(row.get("numberOfShareNew"))
+            ratio = old_shares / new_shares if old_shares and new_shares else None
+        except (TypeError, ValueError):
+            continue
+        key = (event_date, old_shares, new_shares)
+        if key in seen_share_events:
+            continue
+        seen_share_events.add(key)
+        if ratio is None or ratio < 0.2 or ratio > 5.0:
+            continue
+        if any(abs(event_date - price_date) <= 7 for price_date in price_dates):
+            continue
+        applied_events.append({
+            "date": event_date, "ratio": ratio,
+            "source": "tsetmc_share_change",
+            "status": "source_reported_unverified",
+        })
+
+    # Apply each event only to observations preceding its effective date.
+    for event in applied_events:
+        for index, observed_date in enumerate(raw_dates):
+            if pd.notna(observed_date) and int(observed_date) < event["date"]:
+                factors[index] *= event["ratio"]
+
+    # Reference-price discontinuity fallback, but do not double count a date
+    # already covered by an event feed within a seven-day tolerance.
+    inferred_events = []
+    if "price_yesterday" in data.columns and "raw_close" in data.columns:
         reference = pd.to_numeric(data["price_yesterday"], errors="coerce")
         close = pd.to_numeric(data["raw_close"], errors="coerce")
         for index in range(1, len(data)):
@@ -53,23 +118,18 @@ def apply_inferred_price_adjustments(history: pd.DataFrame) -> tuple[pd.DataFram
             if previous_close <= 0 or current_reference <= 0:
                 continue
             ratio = float(current_reference / previous_close)
-            deviation = abs(ratio - 1.0)
-            if deviation <= 0.005:
+            if abs(ratio - 1.0) <= 0.005 or ratio < 0.2 or ratio > 5.0:
                 continue
-            if ratio < 0.2 or ratio > 5.0:
-                events.append({
-                    "date": int(data.loc[index, "date"]),
-                    "ratio": round(ratio, 8),
-                    "status": "rejected_implausible_factor",
-                })
+            event_date = int(data.loc[index, "date"])
+            if any(abs(event_date - source_date) <= 7 for source_date in price_dates):
                 continue
             for prior_index in range(index):
                 factors[prior_index] *= ratio
-            events.append({
-                "date": int(data.loc[index, "date"]),
-                "ratio": round(ratio, 8),
+            inferred_events.append({
+                "date": event_date, "ratio": round(ratio, 8),
                 "previous_close": round(float(previous_close), 4),
                 "reference_price": round(float(current_reference), 4),
+                "source": "priceYesterday_inference",
                 "status": "inferred_unverified",
             })
 
@@ -78,20 +138,29 @@ def apply_inferred_price_adjustments(history: pd.DataFrame) -> tuple[pd.DataFram
         if col in data.columns:
             data[col] = pd.to_numeric(data[col], errors="coerce") * data["adjustment_factor_inferred"]
 
+    all_events = applied_events + inferred_events
     status = (
+        "tsetmc_events_plus_reference_fallback_unverified"
+        if applied_events and inferred_events else
+        "tsetmc_events_applied_source_unverified"
+        if applied_events else
         "inferred_adjustments_applied_unverified"
-        if any(event["status"] == "inferred_unverified" for event in events)
-        else "no_reference_break_detected_unverified"
+        if inferred_events else
+        "no_reference_break_detected_unverified"
     )
     return data, {
         "status": status,
-        "method": "priceYesterday_vs_previous_raw_pClosing_breaks",
-        "threshold_pct": 0.5,
-        "events": events,
-        "event_count": sum(event["status"] == "inferred_unverified" for event in events),
-        "warning": "Heuristic only; confirm against official corporate-action notices and a verified adjusted-price source.",
+        "price_adjustment_events": len(price_dates),
+        "share_change_events": sum(event["source"] == "tsetmc_share_change" for event in applied_events),
+        "inferred_reference_breaks": len(inferred_events),
+        "event_count": len(all_events),
+        "events": [
+            {**event, "ratio": round(float(event["ratio"]), 8)}
+            for event in all_events
+        ],
+        "method": "TSETMC_price_adjust_list_plus_share_change_with_priceYesterday_fallback",
+        "warning": "TSETMC event feeds may be incomplete; source-reported and inferred events require validation against Codal and official notices.",
     }
-
 
 def analyze_history_horizons(history: pd.DataFrame, minimum_records: int = 40) -> dict:
     """Report actual coverage and independently calculate technical scores by horizon."""
