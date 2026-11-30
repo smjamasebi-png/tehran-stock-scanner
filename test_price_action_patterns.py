@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from data.price_patterns import (\n    analyze_price_patterns, detect_classical_patterns, detect_elliott_candidates,\n)
+from data.price_patterns import analyze_price_patterns, detect_classical_patterns, detect_elliott_candidates
 from data.price_action import analyze_price_action
 
 
