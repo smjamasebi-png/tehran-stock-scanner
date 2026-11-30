@@ -1,4 +1,5 @@
-from data.market_data import get_market_watch, get_daily_history
+from data.market_data import get_market_watch, get_daily_history, get_trade_history
+from data.trade_history import reconcile_trade_history, prepare_valid_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 
@@ -136,6 +137,64 @@ def test_ichimoku_no_lookahead():
     print("Cloud A NOW:", actual_a)
     print("Cloud B NOW:", actual_b)
 
+
+
+def test_trade_history_reconciliation():
+    """Verify exact-copy removal, canceled exclusion, and unknown quarantine."""
+    first = {
+        "nTran": 5, "hEven": 90000, "pTran": 100,
+        "qTitTran": 100, "canceled": 0
+    }
+    rows = [
+        first,
+        dict(first),
+        {
+            "nTran": 5, "hEven": 90100, "pTran": 100,
+            "qTitTran": 50, "canceled": 0
+        },
+        {
+            "nTran": 6, "hEven": 90200, "pTran": 100,
+            "qTitTran": 10, "canceled": 1
+        },
+        {
+            "nTran": 7, "hEven": 90300, "pTran": 100,
+            "qTitTran": 7
+        },
+    ]
+
+    report = reconcile_trade_history(rows, daily_volume=150)
+    expected = {
+        "raw_row_count": 5,
+        "unique_row_count": 4,
+        "exact_duplicate_rows": 1,
+        "status_row_counts": {"valid": 2, "canceled": 1, "unknown": 1},
+        "valid_volume": 150.0,
+        "canceled_volume": 10.0,
+        "unknown_volume": 7.0,
+        "status_complete": False,
+        "valid_volume_matches_daily": False,
+    }
+    for key, value in expected.items():
+        if report[key] != value:
+            raise AssertionError(
+                f"Trade-history reconciliation mismatch for {key}: "
+                f"{report[key]!r} != {value!r}"
+            )
+
+    clean_rows = prepare_valid_trade_history(rows)
+    if len(clean_rows) != 2:
+        raise AssertionError("Only explicitly valid, deduplicated rows should remain.")
+    if set(clean_rows["hEven"].tolist()) != {90000, 90100}:
+        raise AssertionError("Different timestamps sharing nTran were incorrectly merged.")
+
+    no_unknown = reconcile_trade_history(rows[:4], daily_volume=150)
+    if not no_unknown["status_complete"] or not no_unknown["valid_volume_matches_daily"]:
+        raise AssertionError("Complete valid trades should reconcile to daily volume.")
+
+    print("Trade-history exact deduplication: PASSED")
+    print("Trade-history canceled exclusion: PASSED")
+    print("Trade-history unknown-status quarantine: PASSED")
+    print("Trade-history daily-volume reconciliation: PASSED")
 
 print("===== ADVANCED TECHNICAL INDICATORS TEST =====")
 
@@ -1472,23 +1531,11 @@ for instrument in audit_instruments:
         audit_date = str(daily_item.get("dEven"))
         daily_volume = _safe_number(daily_item.get("qTotTran5J"))
         daily_count = _safe_number(daily_item.get("zTotTran"))
-        trade_url = (
-            "https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
-            f"{instrument_code}/{audit_date}/false"
-        )
-
         cancel_audit_summary["symbol_date_checks"] += 1
         try:
-            trade_response = requests.get(
-                trade_url,
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                timeout=(8, 20),
+            detail_rows = get_trade_history(
+                instrument_code, audit_date, mode="false"
             )
-            trade_response.raise_for_status()
-            trade_payload = trade_response.json()
-            detail_rows = trade_payload.get("tradeHistory", [])
-            if not isinstance(detail_rows, list):
-                raise ValueError("tradeHistory is not a list")
         except (requests.RequestException, ValueError, TypeError) as exc:
             print(
                 "cancel_audit_trade_history_unavailable:",
@@ -1498,16 +1545,16 @@ for instrument in audit_instruments:
             continue
 
         cancel_audit_summary["history_successes"] += 1
+        reconciliation = reconcile_trade_history(detail_rows, daily_volume)
         status_counts = {"valid": 0, "canceled": 0, "unknown": 0}
         status_volumes = {"valid": 0.0, "canceled": 0.0, "unknown": 0.0}
         raw_volume = 0.0
         ntran_values = []
-        exact_signatures = set()
-        exact_duplicate_rows = 0
-        exact_duplicate_volume = 0.0
         missing_cancel_field_rows = 0
         raw_cancel_values = {}
 
+        # Keep raw-source metrics for audit, while using the shared production
+        # reconciler for deduplication and trusted valid-volume calculations.
         for trade in detail_rows:
             cancel_value = trade.get("canceled")
             status = _classify_canceled(cancel_value)
@@ -1527,16 +1574,8 @@ for instrument in audit_instruments:
             if ntran_value is not None:
                 ntran_values.append(int(ntran_value))
 
-            signature = tuple(
-                (key, str(trade.get(key, "")))
-                for key in sorted(trade.keys())
-            )
-            if signature in exact_signatures:
-                exact_duplicate_rows += 1
-                if volume_value is not None:
-                    exact_duplicate_volume += volume_value
-            else:
-                exact_signatures.add(signature)
+        exact_duplicate_rows = reconciliation["exact_duplicate_rows"]
+        exact_duplicate_volume = reconciliation["exact_duplicate_volume"]
 
         # For dates carrying canceled flags, compare the two documented
         # TradeHistory endpoint modes. This remains diagnostic: neither mode
@@ -1690,6 +1729,13 @@ for instrument in audit_instruments:
             "exact_duplicate_full_rows": exact_duplicate_rows,
             "exact_duplicate_full_rows_volume": exact_duplicate_volume,
             "detail_volume_after_exact_duplicate_removal": raw_volume - exact_duplicate_volume,
+            "deduplicated_valid_trade_volume": reconciliation["valid_volume"],
+            "canceled_volume_excluded": reconciliation["canceled_volume"],
+            "unknown_status_volume_quarantined": reconciliation["unknown_volume"],
+            "unknown_status_rows": reconciliation["status_row_counts"]["unknown"],
+            "reconciliation_status_complete": reconciliation["status_complete"],
+            "valid_volume_minus_daily_volume": reconciliation["valid_volume_minus_daily"],
+            "valid_volume_matches_daily": reconciliation["valid_volume_matches_daily"],
             "deduplicated_detail_minus_daily_volume": (
                 raw_volume - exact_duplicate_volume - daily_volume
                 if daily_volume is not None else None
@@ -2011,5 +2057,6 @@ def test_sar_reference_and_invariants():
 
 test_supertrend_reference()
 test_sar_reference_and_invariants()
+test_trade_history_reconciliation()
 
 print("===== ALL TESTS FINISHED =====")
