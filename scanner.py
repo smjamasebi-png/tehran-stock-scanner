@@ -17,7 +17,7 @@ from data.market_data import get_market_watch, get_daily_history, get_trade_hist
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
-from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth
+from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth, relative_strength
 from data.price_patterns import analyze_price_patterns
 from data.price_action import analyze_price_action
 from data.fibonacci import analyze_fibonacci
@@ -28,6 +28,10 @@ from data.codal_data import enrich_shortlist_with_codal
 
 
 MIN_HISTORY = 60
+BENCHMARK_INSTRUMENTS = {
+    "tedpix": "32097828820363860",
+    "equal_weighted": "67130298613737946",
+}
 SCAN_WORKERS = 8  # Bounded parallelism; daily endpoint calls have a 15s read timeout.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
@@ -122,7 +126,7 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     }
 
 
-def analyze_symbol(symbol_row: pd.Series) -> dict:
+def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = None) -> dict:
     """Fetch and score one symbol. Errors are returned as structured results."""
     symbol = str(symbol_row.get("symbol", "")).strip()
     ins_code = str(symbol_row.get("ins_code", "")).strip()
@@ -175,7 +179,13 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
             "multi_timeframe": multi_timeframe_trend(history),
             "volume_profile": volume_profile(history),
             "risk": risk_diagnostics(history),
-            "relative_strength": {"status": "benchmark_unavailable", "note": "No verified benchmark history mapping is configured yet."},
+            "relative_strength": {
+                "status": "ok" if benchmark_histories else "benchmark_unavailable",
+                "benchmarks": {
+                    name: relative_strength(history, benchmark_histories.get(name))
+                    for name in BENCHMARK_INSTRUMENTS
+                } if benchmark_histories else {},
+            },
         }
         signal = score_latest_signal(indicators)
         latest = indicators.iloc[-1]
@@ -468,6 +478,29 @@ def main():
     print("Instrument universes:", universe_counts)
     print(f"Common stocks queued for technical scoring: {len(market)}")
 
+    # Fetch benchmark histories once per run, not once per stock. Index volume may
+    # be zero, so relative-strength validation intentionally uses date and close only.
+    benchmark_histories = {}
+    benchmark_status = {}
+    for benchmark_name, benchmark_code in BENCHMARK_INSTRUMENTS.items():
+        try:
+            benchmark_raw = get_daily_history(benchmark_code, pause=0, preserve_invalid=True)
+            if not benchmark_raw.empty and {"date", "close"}.issubset(benchmark_raw.columns):
+                benchmark_frame = benchmark_raw[["date", "close"]].copy()
+                benchmark_frame["date"] = pd.to_numeric(benchmark_frame["date"], errors="coerce")
+                benchmark_frame["close"] = pd.to_numeric(benchmark_frame["close"], errors="coerce")
+                benchmark_frame = benchmark_frame.dropna().query("date > 0 and close > 0").drop_duplicates("date").sort_values("date")
+                if len(benchmark_frame) >= 61:
+                    benchmark_histories[benchmark_name] = benchmark_frame.reset_index(drop=True)
+                    benchmark_status[benchmark_name] = {"status": "available", "records": int(len(benchmark_frame))}
+                else:
+                    benchmark_status[benchmark_name] = {"status": "insufficient_history", "records": int(len(benchmark_frame))}
+            else:
+                benchmark_status[benchmark_name] = {"status": "unavailable", "records": 0}
+        except Exception as exc:
+            benchmark_status[benchmark_name] = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
+    print("Benchmark history status:", json.dumps(benchmark_status, ensure_ascii=False), flush=True)
+
     results = []
     total = len(market)
     started = time.perf_counter()
@@ -478,7 +511,7 @@ def main():
     # without creating an uncontrolled burst against the TSETMC CDN.
     with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
         futures = {
-            executor.submit(analyze_symbol, row.copy()): index
+            executor.submit(analyze_symbol, row.copy(), benchmark_histories): index
             for index, (_, row) in enumerate(market.iterrows(), start=1)
         }
         completed = 0
@@ -562,7 +595,7 @@ def main():
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
-    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context=market_breadth(market))
+    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": market_breadth(market), "benchmarks": benchmark_status})
     report["summary"]["codal_ingestion"] = codal_ingestion
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
