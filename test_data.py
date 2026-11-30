@@ -678,6 +678,127 @@ if not nonzero.empty:
     print("close_vs_last_pct_min:", pct.min())
     print("close_vs_last_pct_max:", pct.max())
 
+
+# TAL (Trading At Last) volume audit.
+# TAL was introduced for eligible Tehran Stock Exchange shares from
+# 2025-11-11 (1404-08-20), 12:45-13:00 Tehran time.
+# The audit is observational only: it does not alter daily OHLCV or indicators.
+print("\\n===== TAL INTRADAY VOLUME AUDIT =====")
+TAL_START_DATE = "20251111"
+TAL_START_TIME = 124500
+TAL_END_TIME = 130000
+tal_audit_summary = {
+    "tal_start_date": TAL_START_DATE,
+    "tal_window": "12:45:00-13:00:00",
+    "tested_dates": 0,
+    "trade_history_available_dates": 0,
+    "dates_with_tal_trades": 0,
+    "daily_volume_matches_all_intraday_trades": 0,
+    "daily_volume_matches_regular_session_only": 0,
+    "daily_volume_comparison_unresolved": 0,
+}
+# Use the latest available daily records on/after TAL introduction.
+tal_candidate_dates = [
+    str(item.get("dEven", ""))
+    for item in sorted(api_rows, key=lambda x: str(x.get("dEven", "")), reverse=True)
+    if str(item.get("dEven", "")).isdigit()
+    and str(item.get("dEven", "")) >= TAL_START_DATE
+][:5]
+
+for tal_date in tal_candidate_dates:
+    daily_item = api_by_date.get(tal_date, {})
+    daily_volume = _safe_number(daily_item.get("qTotTran5J"))
+    trade_url = (
+        f"https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
+        f"{row['ins_code']}/{tal_date}/false"
+    )
+    try:
+        trade_response = requests.get(
+            trade_url,
+            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            timeout=(8, 20),
+        )
+        trade_response.raise_for_status()
+        trade_payload = trade_response.json()
+        trade_rows = trade_payload.get("tradeHistory", [])
+        if not isinstance(trade_rows, list):
+            raise ValueError("tradeHistory is not a list")
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        print("tal_trade_history_unavailable:", tal_date, repr(exc))
+        tal_audit_summary["tested_dates"] += 1
+        tal_audit_summary["daily_volume_comparison_unresolved"] += 1
+        continue
+
+    regular_volume = 0.0
+    tal_volume = 0.0
+    after_tal_volume = 0.0
+    all_trade_volume = 0.0
+    regular_count = tal_count = after_tal_count = 0
+    unknown_time_count = 0
+    for trade in trade_rows:
+        trade_time = _safe_number(trade.get("hEven"))
+        trade_volume = _safe_number(trade.get("qTitTran"))
+        if trade_time is None or trade_volume is None:
+            unknown_time_count += 1
+            continue
+        trade_time = int(trade_time)
+        all_trade_volume += trade_volume
+        if trade_time < TAL_START_TIME:
+            regular_volume += trade_volume
+            regular_count += 1
+        elif TAL_START_TIME <= trade_time <= TAL_END_TIME:
+            tal_volume += trade_volume
+            tal_count += 1
+        else:
+            after_tal_volume += trade_volume
+            after_tal_count += 1
+
+    tal_audit_summary["tested_dates"] += 1
+    tal_audit_summary["trade_history_available_dates"] += 1
+    if tal_count:
+        tal_audit_summary["dates_with_tal_trades"] += 1
+
+    all_match = (
+        daily_volume is not None
+        and np.isclose(daily_volume, all_trade_volume, rtol=1e-6, atol=1)
+    )
+    regular_match = (
+        daily_volume is not None
+        and np.isclose(daily_volume, regular_volume, rtol=1e-6, atol=1)
+    )
+    if all_match:
+        tal_audit_summary["daily_volume_matches_all_intraday_trades"] += 1
+    elif regular_match:
+        tal_audit_summary["daily_volume_matches_regular_session_only"] += 1
+    else:
+        tal_audit_summary["daily_volume_comparison_unresolved"] += 1
+
+    print("tal_date_audit:", {
+        "date": tal_date,
+        "daily_api_volume_qTotTran5J": daily_volume,
+        "trade_history_rows": len(trade_rows),
+        "regular_session_trade_count": regular_count,
+        "regular_session_volume_before_12_45": regular_volume,
+        "tal_trade_count_12_45_to_13_00": tal_count,
+        "tal_volume_12_45_to_13_00": tal_volume,
+        "post_tal_trade_count": after_tal_count,
+        "post_tal_volume": after_tal_volume,
+        "all_intraday_trade_volume": all_trade_volume,
+        "unknown_time_or_volume_rows": unknown_time_count,
+        "daily_volume_matches_all_intraday_trades": all_match,
+        "daily_volume_matches_regular_session_only": regular_match,
+        "volume_difference_daily_minus_regular": (
+            daily_volume - regular_volume if daily_volume is not None else None
+        ),
+        "volume_difference_daily_minus_all_trades": (
+            daily_volume - all_trade_volume if daily_volume is not None else None
+        ),
+        "trade_history_fields": sorted(trade_rows[0].keys()) if trade_rows else [],
+    })
+
+print("tal_audit_summary:", tal_audit_summary)
+print("TAL audit is diagnostic only; raw daily prices and volume are unchanged.")
+
 history = get_daily_history(row["ins_code"], pause=0)
 
 print("\nHistorical records:", len(history))
