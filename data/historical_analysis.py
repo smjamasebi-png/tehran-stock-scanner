@@ -8,7 +8,7 @@ from __future__ import annotations
 import pandas as pd
 
 from data.indicators import calculate_indicators
-from data.scoring import score_latest_signal
+from data.scoring import add_volume_average, score_latest_signal
 
 
 HORIZONS_DAYS = {
@@ -123,7 +123,7 @@ def analyze_history_horizons(history: pd.DataFrame, minimum_records: int = 40) -
         }
         if count >= minimum_records:
             try:
-                indicators = calculate_indicators(window)
+                indicators = add_volume_average(calculate_indicators(window))
                 signal = score_latest_signal(indicators)
                 record.update({
                     "technical_score": signal.get("score"),
