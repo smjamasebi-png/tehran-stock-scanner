@@ -1350,6 +1350,7 @@ for instrument in audit_instruments:
         ntran_values = []
         exact_signatures = set()
         exact_duplicate_rows = 0
+        exact_duplicate_volume = 0.0
         missing_cancel_field_rows = 0
         raw_cancel_values = {}
 
@@ -1378,6 +1379,8 @@ for instrument in audit_instruments:
             )
             if signature in exact_signatures:
                 exact_duplicate_rows += 1
+                if volume_value is not None:
+                    exact_duplicate_volume += volume_value
             else:
                 exact_signatures.add(signature)
 
@@ -1418,6 +1421,12 @@ for instrument in audit_instruments:
             "nTran_unique": unique_ntran,
             "nTran_repeated_extra_rows": repeated_ntran_extra_rows,
             "exact_duplicate_full_rows": exact_duplicate_rows,
+            "exact_duplicate_full_rows_volume": exact_duplicate_volume,
+            "detail_volume_after_exact_duplicate_removal": raw_volume - exact_duplicate_volume,
+            "deduplicated_detail_minus_daily_volume": (
+                raw_volume - exact_duplicate_volume - daily_volume
+                if daily_volume is not None else None
+            ),
             "daily_count_minus_detail_rows": (
                 daily_count - len(detail_rows)
                 if daily_count is not None else None
