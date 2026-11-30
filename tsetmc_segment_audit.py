@@ -142,6 +142,40 @@ def message_summary(payload):
     return {"message_count": len(messages), "cancellation_related": selected}
 
 
+def daily_symbol_message_audit(symbol):
+    """Query the date-and-symbol message endpoint, not only the latest global feed."""
+    try:
+        payload = get(
+            f"Msg/GetMsgByDevenAndLVal18AFC/{AUDIT_DATE}/{quote(symbol, safe='')}"
+        )
+        messages = rows_from(payload, "msg")
+        selected = []
+        for msg in messages:
+            title = str(msg.get("tseTitle", ""))
+            desc = str(msg.get("tseDesc", ""))
+            combined = title + " " + desc
+            selected.append({
+                "date": msg.get("dEven"),
+                "time": msg.get("hEven"),
+                "title": title,
+                "description": desc[:3000],
+                "cancellation_related": any(word in combined for word in CANCEL_WORDS),
+            })
+        return {
+            "query_symbol": symbol,
+            "message_count": len(messages),
+            "messages": selected,
+            "scope": "date_and_symbol_specific_message_search",
+            "absence_is_not_proof_of_no_annulment": True,
+        }
+    except Exception as exc:
+        return {
+            "query_symbol": symbol,
+            "error": repr(exc),
+            "evidence_status": "inconclusive_query_failed",
+        }
+
+
 def marketwide_cancellation_messages(payload):
     """Inspect the market-wide supervisor feed for post-session non-approval notices."""
     messages = rows_from(payload, "msg")
@@ -296,6 +330,10 @@ def main():
 
         # Explicit supervision state/reason endpoints complement supervisor messages.
         item["supervision_audit"] = audit_supervision(code, shared_supervision_lists)
+
+        # Query the date-and-symbol endpoint as well as the instrument message history.
+        # The global feed is bounded and may omit older notices on a busy day.
+        item["daily_symbol_message_audit"] = daily_symbol_message_audit(symbol)
 
         # Symbol-specific notices can disclose partial/non-approval of trades.
         try:
