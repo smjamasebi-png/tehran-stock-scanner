@@ -23,6 +23,12 @@ def sample_history(length=100):
 
 
 class IndicatorCausalityTests(unittest.TestCase):
+    def assert_same_value(self, left, right, label):
+        if pd.isna(left):
+            self.assertTrue(pd.isna(right), label)
+        else:
+            self.assertAlmostEqual(float(left), float(right), places=10, msg=label)
+
     def test_ichimoku_current_cloud_is_unshifted_and_plot_cloud_is_shifted(self):
         history = sample_history(90)
         result = calculate_indicators(history)
@@ -48,7 +54,7 @@ class IndicatorCausalityTests(unittest.TestCase):
             result.loc[row, "ICHIMOKU_CLOUD_B_NOW"],
         )
 
-    def test_chikou_is_plot_only_past_close_not_a_forward_signal(self):
+    def test_chikou_column_is_historical_close_at_lagged_plot_coordinate(self):
         history = sample_history(80)
         result = calculate_indicators(history)
         row = 50
@@ -56,6 +62,26 @@ class IndicatorCausalityTests(unittest.TestCase):
             result.loc[row, "ICHIMOKU_CHIKOU_LAG"],
             history.loc[row - 26, "close"],
         )
+
+    def test_all_current_indicator_values_are_prefix_causal(self):
+        history = sample_history(100)
+        full = calculate_indicators(history)
+        cut = 75
+        prefix = calculate_indicators(history.iloc[: cut + 1])
+
+        columns = (
+            "RSI_14", "MACD", "MACD_SIGNAL", "MACD_HIST",
+            "BB_MIDDLE", "BB_UPPER", "BB_LOWER", "ATR_14",
+            "PLUS_DI_14", "MINUS_DI_14", "ADX_14",
+            "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN",
+            "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
+            "STOCH_K", "STOCH_D", "CCI_20", "OBV", "OBV_EMA_20",
+            "MFI_14", "CMF_20", "WILLIAMS_R", "ROC_12",
+            "FIB_HIGH_120", "FIB_LOW_120", "DONCHIAN_UPPER_20",
+            "DONCHIAN_LOWER_20", "DONCHIAN_MIDDLE_20",
+        )
+        for column in columns:
+            self.assert_same_value(full.loc[cut, column], prefix.loc[cut, column], column)
 
     def test_supertrend_and_sar_are_prefix_causal(self):
         history = sample_history(100)
@@ -69,12 +95,7 @@ class IndicatorCausalityTests(unittest.TestCase):
             "SAR",
             "SAR_DIRECTION",
         ):
-            left = full.loc[cut, column]
-            right = prefix.loc[cut, column]
-            if pd.isna(left):
-                self.assertTrue(pd.isna(right), column)
-            else:
-                self.assertAlmostEqual(float(left), float(right), msg=column)
+            self.assert_same_value(full.loc[cut, column], prefix.loc[cut, column], column)
 
     def test_trend_indicators_have_valid_direction_values_after_warmup(self):
         result = calculate_indicators(sample_history(100))
