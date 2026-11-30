@@ -1044,6 +1044,42 @@ for tal_date in tal_candidate_dates:
         if right - left > 1
     ]
     ntran_duplicate_count = len(ntran_values) - len(ntran_unique)
+
+    # Inspect repeated nTran rows before deciding whether they are duplicate
+    # executions, split fills, or API artifacts. Diagnostic only: never drop rows.
+    ntran_groups = {}
+    for trade in trade_rows:
+        n_value = _safe_number(trade.get("nTran"))
+        if n_value is not None:
+            ntran_groups.setdefault(int(n_value), []).append(trade)
+    repeated_ntran_groups = {
+        key: group for key, group in ntran_groups.items() if len(group) > 1
+    }
+    duplicate_ntran_extra_rows = [
+        item for group in repeated_ntran_groups.values() for item in group[1:]
+    ]
+    duplicate_ntran_extra_volume = sum(
+        (_safe_number(item.get("qTitTran")) or 0)
+        for item in duplicate_ntran_extra_rows
+    )
+    duplicate_ntran_group_volume = sum(
+        sum((_safe_number(item.get("qTitTran")) or 0) for item in group)
+        for group in repeated_ntran_groups.values()
+    )
+    exact_duplicate_row_count = len(trade_rows) - len({
+        tuple(str(item.get(field, "")) for field in sorted(item.keys()))
+        for item in trade_rows
+    })
+    repeated_ntran_examples = []
+    for n_value, group in list(sorted(repeated_ntran_groups.items()))[:12]:
+        repeated_ntran_examples.append({
+            "nTran": n_value,
+            "row_count": len(group),
+            "times": [item.get("hEven") for item in group],
+            "prices": [item.get("pTran") for item in group],
+            "volumes": [item.get("qTitTran") for item in group],
+            "total_volume": sum((_safe_number(item.get("qTitTran")) or 0) for item in group),
+        })
     ntran_expected_span = (
         ntran_unique[-1] - ntran_unique[0] + 1 if ntran_unique else 0
     )
@@ -1096,6 +1132,19 @@ for tal_date in tal_candidate_dates:
             if daily_trade_count is not None else None
         ),
         "true_selected_nTran_positions_within_timestamp_group": true_selected_ntran_positions,
+    })
+
+    print("tal_repeated_ntran_detail_audit:", {
+        "date": tal_date,
+        "repeated_nTran_group_count": len(repeated_ntran_groups),
+        "extra_rows_beyond_one_per_nTran": len(duplicate_ntran_extra_rows),
+        "extra_rows_volume_sum": duplicate_ntran_extra_volume,
+        "all_rows_in_repeated_groups_volume_sum": duplicate_ntran_group_volume,
+        "exact_duplicate_full_row_count": exact_duplicate_row_count,
+        "daily_volume_minus_detail_volume": (
+            daily_volume - raw_volume_sum if daily_volume is not None else None
+        ),
+        "repeated_nTran_examples": repeated_ntran_examples,
     })
 
     print("tal_timestamp_selection_audit:", {
