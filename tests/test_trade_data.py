@@ -50,6 +50,8 @@ class TradeHistoryAuditTests(unittest.TestCase):
         self.assertEqual(summary["ntran_collision_groups"], 1)
         self.assertEqual(summary["valid_volume_after_dedup_and_cancellation"], 300)
         self.assertFalse(enriched[1]["_is_exact_duplicate"])
+        self.assertFalse(summary["volume_complete"])
+        self.assertFalse(summary["trade_count_complete"])
 
     def test_invalid_volume_is_reported_not_counted(self):
         rows = [
