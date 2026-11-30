@@ -160,8 +160,25 @@ def get_trade_history(ins_code, date, mode="false"):
         f"{BASE_URL}/Trade/GetTradeHistory/"
         f"{ins_code}/{date_text}/{normalized_mode}"
     )
-    response = requests.get(url, headers=HEADERS, timeout=(8, 20))
-    response.raise_for_status()
+    # TSETMC CDN occasionally returns transient 502/503/504 responses.
+    # Retry only transient transport/server failures; never hide client errors.
+    transient_statuses = {429, 500, 502, 503, 504}
+    response = None
+    for attempt in range(4):
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=(8, 20))
+            if response.status_code in transient_statuses and attempt < 3:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            response.raise_for_status()
+            break
+        except requests.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status not in transient_statuses or attempt >= 3:
+                raise
+            time.sleep(0.5 * (2 ** attempt))
+    if response is None:
+        raise requests.RequestException("TSETMC trade-history request failed after retries")
     payload = response.json()
     rows = payload.get("tradeHistory", [])
     if not isinstance(rows, list):
