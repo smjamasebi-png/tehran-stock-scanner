@@ -282,6 +282,72 @@ def marketwide_cancellation_messages(payload):
     }
 
 
+
+def load_identity(ins_code):
+    payload = get(f"Instrument/GetInstrumentIdentity/{ins_code}")
+    identity = payload.get("instrumentIdentity", payload)
+    return identity if isinstance(identity, dict) else {}
+
+
+def discover_missing_related_symbols(selected_rows):
+    """Use TSETMC search + identity metadata to discover numbered related instruments.
+
+    Search results expose insCode/insCode2/insCode3/insCode4, but those fields
+    are only candidate IDs. A candidate is accepted only when its own identity
+    confirms an exact lVal18AFC match to one of TARGETS.
+    """
+    found = {}
+    audit = {"searches": [], "identity_checks": [], "discovered": [], "errors": []}
+    missing = TARGETS - set(selected_rows)
+    roots = sorted({re.sub(r"[234]$", "", symbol) for symbol in missing})
+    for root in roots:
+        try:
+            payload = get(f"Instrument/GetInstrumentSearch/{quote(root, safe='')}")
+            results = rows_from(payload, "instrumentSearch")
+            audit["searches"].append({"query": root, "result_count": len(results)})
+        except Exception as exc:
+            audit["errors"].append({"query": root, "error": repr(exc)})
+            continue
+
+        candidate_codes = []
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            for key in ("insCode", "insCode2", "insCode3", "insCode4"):
+                code = str(result.get(key) or "").strip()
+                if code and code not in candidate_codes:
+                    candidate_codes.append(code)
+
+        for code in candidate_codes:
+            try:
+                identity = load_identity(code)
+                symbol = str(identity.get("lVal18AFC") or "").strip()
+                audit["identity_checks"].append({
+                    "query": root, "requested_ins_code": code,
+                    "identity_symbol": symbol or None,
+                    "board_code": identity.get("cgrValCot"),
+                    "board_title": identity.get("cgrValCotTitle"),
+                })
+                if symbol in TARGETS and symbol not in selected_rows and symbol not in found:
+                    found[symbol] = {
+                        "lva": symbol,
+                        "insCode": code,
+                        "cgrValCot": identity.get("cgrValCot"),
+                        "flow": identity.get("flow"),
+                    }
+                    audit["discovered"].append({
+                        "symbol": symbol, "ins_code": code,
+                        "board_code": identity.get("cgrValCot"),
+                        "board_title": identity.get("cgrValCotTitle"),
+                    })
+            except Exception as exc:
+                audit["errors"].append({
+                    "query": root, "candidate_ins_code": code,
+                    "error": repr(exc),
+                })
+    return found, audit
+
+
 def main():
     report = {
         "started_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -320,11 +386,18 @@ def main():
             shared_supervision_lists.append((list_type, [], repr(exc)))
 
     market_rows = rows_from(get("ClosingPrice/GetMarketWatch"), "marketwatch")
-    for row in market_rows:
-        symbol = str(row.get("lva", "")).strip()
-        if symbol not in TARGETS:
-            continue
+    selected_rows = {
+        str(row.get("lva", "")).strip(): row
+        for row in market_rows
+        if str(row.get("lva", "")).strip() in TARGETS
+    }
+    discovered_rows, discovery_audit = discover_missing_related_symbols(selected_rows)
+    report["related_symbol_discovery"] = discovery_audit
+    for symbol, row in discovered_rows.items():
+        selected_rows[symbol] = row
 
+    for symbol in sorted(selected_rows):
+        row = selected_rows[symbol]
         code = str(row.get("insCode", ""))
         item = {
             "symbol": symbol,
@@ -338,8 +411,7 @@ def main():
 
         # Identity/board metadata: useful to distinguish similarly named instruments.
         try:
-            identity_payload = get(f"Instrument/GetInstrumentIdentity/{code}")
-            identity = identity_payload.get("instrumentIdentity", identity_payload)
+            identity = load_identity(code)
             item["identity_summary"] = {
                 k: identity.get(k) for k in (
                     "insCode", "lVal18AFC", "lVal30", "cgrValCot",
