@@ -55,6 +55,16 @@ def _structure(item):
     div_scores=[(_direction(s.get("direction")),1.0) for s in div.get("signals",[])
                 if isinstance(s,dict) and s.get("status")=="confirmed" and _direction(s.get("direction")) is not None] if isinstance(div,dict) else []
     if div_scores: parts.append((_mean(div_scores),1.0))
+    advanced=item.get("advanced_analysis") or {}
+    vp=advanced.get("volume_profile",{}) if isinstance(advanced,dict) else {}
+    close=_finite(item.get("close"))
+    if isinstance(vp,dict) and vp.get("status")=="ok" and close is not None:
+        poc=_finite(vp.get("poc")); val=_finite(vp.get("value_area_low")); vah=_finite(vp.get("value_area_high"))
+        if poc is not None and val is not None and vah is not None and val<=vah:
+            if close>vah: vp_score=70.0
+            elif close<val: vp_score=30.0
+            else: vp_score=55.0 if close>=poc else 45.0
+            parts.append((vp_score,.3))
     fib=item.get("fibonacci") or {}
     fd=_direction(fib.get("direction") if isinstance(fib,dict) else None)
     if fd is not None and isinstance(fib,dict) and fib.get("status")=="analyzed":
@@ -76,6 +86,14 @@ def _market(item):
             v=wins.get(w) if isinstance(wins,dict) else None
             excess=_finite(v.get("excess_return_pct")) if isinstance(v,dict) else None
             if excess is not None: parts.append((_clamp(50+excess*10),1.0))
+    breadth=adv.get("market_breadth", {}) if isinstance(adv,dict) else {}
+    if isinstance(breadth,dict) and breadth.get("status")=="ok":
+        sector=breadth.get("sector_breadth",{})
+        code=str(item.get("industry_code","")).strip()
+        sector_row=sector.get(code) if isinstance(sector,dict) and code else None
+        advance=(sector_row.get("advance_pct") if isinstance(sector_row,dict) else breadth.get("advance_pct"))
+        advance=_finite(advance)
+        if advance is not None: parts.append((_clamp(advance),1.0))
     return _mean(parts)
 
 def _participation(item):
