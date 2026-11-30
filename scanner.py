@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history
+from data.market_data import get_market_watch, get_daily_history, get_trade_history
+from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 from data.scoring import add_volume_average, score_latest_signal
@@ -130,6 +131,11 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         "available_points": None,
         "reasons": [],
         "error": None,
+        "_indicators": None,
+        "volume_audit_status": "not_checked",
+        "volume_audit": None,
+        "volume_rule_included": None,
+        "block_trade_status": "not_assessed",
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -146,6 +152,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
             return result
 
         indicators = add_volume_average(calculate_indicators(history))
+        result["_indicators"] = indicators
         signal = score_latest_signal(indicators)
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
@@ -170,6 +177,74 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         result["error"] = f"{type(exc).__name__}: {exc}"
         return result
 
+
+
+def validate_trade_volume(result: dict) -> dict:
+    """Verify shortlist volume using raw per-instrument TSETMC trade rows.
+
+    Only explicitly valid, non-duplicate rows are counted. Canceled and
+    unknown-status rows remain separately visible. Block instruments are
+    never inferred or merged into the regular instrument's volume.
+    """
+    indicators = result.get("_indicators")
+    if indicators is None or indicators.empty:
+        result["volume_audit_status"] = "unavailable"
+        result["volume_rule_included"] = False
+        return result
+
+    latest = indicators.iloc[-1]
+    date = int(latest["date"])
+    daily_volume = float(latest["volume"])
+    try:
+        rows = get_trade_history(result["ins_code"], date, mode="false")
+        enriched, audit = audit_trade_history(rows, daily_volume=daily_volume)
+        valid_volume = float(audit["valid_volume_after_dedup_and_cancellation"])
+        matches = (
+            audit["volume_complete"]
+            and abs(valid_volume - daily_volume) <= max(1.0, abs(daily_volume) * 1e-6)
+        )
+        trusted = bool(matches)
+        result["volume_audit"] = {
+            "date": date,
+            "source_rows": audit["source_rows"],
+            "valid_rows": audit["valid_rows"],
+            "canceled_rows": audit["canceled_rows"],
+            "unknown_status_rows": audit["unknown_status_rows"],
+            "exact_duplicate_rows": audit["exact_duplicate_rows"],
+            "ntran_collision_groups": audit["ntran_collision_groups"],
+            "invalid_volume_rows": audit["invalid_volume_rows"],
+            "raw_volume_all_statuses": audit["raw_volume_all_statuses"],
+            "valid_volume": valid_volume,
+            "canceled_volume": audit["status_volume_sums"]["canceled"],
+            "unknown_volume": audit["status_volume_sums"]["unknown"],
+            "daily_volume": daily_volume,
+            "difference": valid_volume - daily_volume,
+            "volume_complete": audit["volume_complete"],
+            "valid_volume_matches_daily": bool(matches),
+        }
+        result["volume_audit_status"] = "verified" if trusted else "unverified"
+    except Exception as exc:
+        trusted = False
+        result["volume_audit_status"] = "unavailable"
+        result["volume_audit"] = {
+            "date": date,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+    result["volume_rule_included"] = bool(trusted)
+    if not trusted:
+        signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
+        result.update({
+            "score": signal["score"],
+            "rating": signal["rating"],
+            "points": signal["points"],
+            "available_points": signal["available_points"],
+            "reasons": signal["reasons"],
+            "unavailable": signal["unavailable"],
+        })
+        if not signal["ready"]:
+            result["error"] = "Insufficient indicator coverage after volume audit."
+    return result
 
 
 def analyze_fund_symbol(symbol_row: pd.Series) -> dict:
@@ -288,6 +363,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         "notes": [
             "Scores are based on validated daily closing history.",
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
+            "The volume-expansion rule is retained only when raw trade rows are complete and valid volume reconciles with daily history.",
+            "Canceled and unknown-status trades are disclosed separately; block instruments are never merged into regular-symbol volume.",
             "Technical ranking currently runs only on yVal=300 common stocks.",
             "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
@@ -303,6 +380,10 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "available_points": int(row["available_points"]),
             "reasons": row["reasons"] if isinstance(row["reasons"], list) else [],
             "trade_plan": row["trade_plan"] if isinstance(row["trade_plan"], dict) else None,
+            "volume_audit_status": row.get("volume_audit_status", "not_checked"),
+            "volume_audit": row.get("volume_audit"),
+            "volume_rule_included": row.get("volume_rule_included"),
+            "block_trade_status": row.get("block_trade_status", "not_assessed"),
         }
         summary["candidates"].append(item)
 
@@ -392,14 +473,28 @@ def main():
             if completed % 50 == 0 or completed == total:
                 _write_stock_checkpoint(results, universe_counts)
 
+    # Audit only the initial top technical shortlist; all other stocks remain
+    # outside the final ranking until their trade-volume integrity is checked.
+    initial_frame = pd.DataFrame(results)
+    initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
+        ["score", "available_points"], ascending=[False, False]
+    )
+    shortlist_indices = initial_scored.head(TOP_N).index.tolist()
+    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates...", flush=True)
+    for index in shortlist_indices:
+        validate_trade_volume(results[index])
+    for item in results:
+        item.pop("_indicators", None)
+
     frame = pd.DataFrame(results)
     if frame.empty:
         print("No symbols could be analyzed.")
         return
 
-    scored = frame[frame["score"].notna()].sort_values(
-        ["score", "available_points"], ascending=[False, False]
-    )
+    scored = frame[
+        frame["score"].notna()
+        & frame["volume_audit_status"].isin(["verified", "unverified", "unavailable"])
+    ].sort_values(["score", "available_points"], ascending=[False, False])
     display = scored.head(TOP_N)
 
     print("\nTOP TECHNICAL CANDIDATES")
