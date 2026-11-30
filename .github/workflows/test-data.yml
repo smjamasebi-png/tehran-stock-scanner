@@ -1,7 +1,9 @@
-
 name: Test Market Data
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -25,4 +27,3 @@ jobs:
 
       - name: Run data test
         run: python test_data.py
-
