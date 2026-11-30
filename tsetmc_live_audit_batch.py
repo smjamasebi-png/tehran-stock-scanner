@@ -6,6 +6,7 @@ Each request uses the existing bounded timeout/retry policy in data.market_data.
 """
 import json
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -73,7 +74,14 @@ def main():
             try:
                 rows = get_trade_history(ins_code, audit_date, mode="false")
                 reconciliation = reconcile_trade_history(rows, daily_volume=daily_volume)
+                canceled_values = Counter(
+                    json.dumps(row.get("canceled", "<MISSING>"), ensure_ascii=False, sort_keys=True)
+                    for row in rows if isinstance(row, dict)
+                )
                 result.update({
+                    "trade_row_fields": sorted({key for row in rows if isinstance(row, dict) for key in row}),
+                    "canceled_raw_value_counts": dict(canceled_values),
+                    "sample_trade_rows": rows[:2],
                     "status": "OK",
                     "raw_rows": reconciliation["raw_row_count"],
                     "unique_rows": reconciliation["unique_row_count"],
