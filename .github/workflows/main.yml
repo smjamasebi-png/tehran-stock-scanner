@@ -50,6 +50,7 @@ jobs:
           fi
 
       - name: Run market scanner
+        timeout-minutes: 75
         run: python scanner.py
 
       - name: Upload ranked screener reports
