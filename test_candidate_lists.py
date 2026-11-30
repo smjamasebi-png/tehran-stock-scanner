@@ -60,3 +60,19 @@ def test_invalid_trade_levels_prevent_ready_classification(tmp_path):
     result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
     assert result["counts"]["ready_for_entry_review_10"] == 0
     assert result["counts"]["watchlist_5"] == 1
+
+
+def test_overhead_or_equal_resistance_prevents_ready_classification(tmp_path):
+    item = row("A", 90)
+    item["trade_plan"]["resistance_20"] = 100
+    result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
+    assert result["counts"]["ready_for_entry_review_10"] == 0
+    assert result["counts"]["watchlist_5"] == 1
+
+
+def test_unverified_history_quality_prevents_ready_classification(tmp_path):
+    item = row("A", 90)
+    item["history_quality_status"] = "insufficient"
+    result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
+    assert result["counts"]["ready_for_entry_review_10"] == 0
+    assert result["counts"]["watchlist_5"] == 1
