@@ -142,6 +142,37 @@ def message_summary(payload):
     return {"message_count": len(messages), "cancellation_related": selected}
 
 
+def marketwide_cancellation_messages(payload):
+    """Inspect the market-wide supervisor feed for post-session non-approval notices."""
+    messages = rows_from(payload, "msg")
+    selected = []
+    symbols = sorted(TARGETS, key=len, reverse=True)
+    for msg in messages:
+        date = str(msg.get("dEven", ""))
+        if date and date != AUDIT_DATE:
+            continue
+        title = str(msg.get("tseTitle", ""))
+        desc = str(msg.get("tseDesc", ""))
+        combined = title + " " + desc
+        if not any(word in combined for word in CANCEL_WORDS):
+            continue
+        mentioned = [symbol for symbol in symbols if symbol in combined]
+        selected.append({
+            "date": msg.get("dEven"),
+            "time": msg.get("hEven"),
+            "title": title,
+            "description": desc[:3000],
+            "mentioned_target_symbols": mentioned,
+        })
+    return {
+        "feed_message_count": len(messages),
+        "audit_date": AUDIT_DATE,
+        "cancellation_related_messages": selected,
+        "scope": "marketwide_flow_feed_bounded_by_endpoint_top_parameter",
+        "absence_is_not_proof_of_no_annulment": True,
+    }
+
+
 def main():
     report = {
         "started_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -154,6 +185,17 @@ def main():
         "targets": [],
         "errors": [],
     }
+
+    # Market-wide supervisor feed: post-session partial non-approval notices
+    # are often published as market messages rather than only on each symbol page.
+    try:
+        marketwide_payload = get("Msg/GetMsgByFlow/0/0")
+        report["marketwide_cancellation_notice_audit"] = marketwide_cancellation_messages(marketwide_payload)
+    except Exception as exc:
+        report["marketwide_cancellation_notice_audit"] = {
+            "error": repr(exc),
+            "evidence_status": "inconclusive_feed_unavailable",
+        }
 
     # Fetch each selected supervision list once, not once per symbol.
     shared_supervision_lists = []
