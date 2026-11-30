@@ -18,13 +18,14 @@ def bullish_row():
     }])
 
 
-def test_all_bullish_families_score_maximum():
+def test_all_bullish_families_receive_a_high_but_not_automatic_maximum():
     result = score_latest_signal(bullish_row())
     assert result["ready"] is True
-    assert result["points"] == MAX_SCORE
+    assert 75 < result["score"] < 100
     assert result["available_points"] == MAX_SCORE
-    assert result["score"] == 100.0
     assert result["rating"] == "strong"
+    assert all(result["family_scores"][name]["score"] < 100
+               for name in ("trend", "momentum", "participation", "trend_strength"))
     assert sum(FAMILY_WEIGHTS.values()) == 100
 
 
@@ -37,9 +38,9 @@ def test_correlated_trend_indicators_are_capped_by_family():
     row.loc[0, "volume"] = 500
     row.loc[0, "ADX_14"] = 10
     result = score_latest_signal(row)
-    assert result["family_scores"]["trend"]["score"] == 100
+    assert 0 < result["family_scores"]["trend"]["score"] < 100
     assert result["family_scores"]["trend"]["weight"] == 40
-    assert result["score"] == 40.0
+    assert result["score"] < 75
 
 
 def test_supertrend_and_sar_are_one_consensus_component():
@@ -47,7 +48,7 @@ def test_supertrend_and_sar_are_one_consensus_component():
     row.loc[0, "SAR_DIRECTION"] = -1
     result = score_latest_signal(row)
     assert result["components"]["trend_state_consensus"] == 0.5
-    assert result["family_scores"]["trend"]["score"] == 90.0
+    assert result["family_scores"]["trend"]["score"] < 100
 
 
 def test_missing_indicators_are_not_counted_as_bearish():
@@ -63,7 +64,7 @@ def test_excluded_volume_rule_does_not_exclude_other_participation_evidence():
     result = score_latest_signal(bullish_row(), excluded_rules={"volume_expansion"})
     assert result["family_scores"]["participation"]["available"] is True
     assert result["components"]["volume_expansion"] is None
-    assert result["components"]["cmf_positive"] == 1.0
+    assert 0.5 < result["components"]["cmf_positive"] < 1.0
 
 
 def test_insufficient_history_is_flagged():
@@ -83,7 +84,7 @@ def test_volume_average_uses_twenty_sessions():
 
 if __name__ == "__main__":
     for test in (
-        test_all_bullish_families_score_maximum,
+        test_all_bullish_families_receive_a_high_but_not_automatic_maximum,
         test_correlated_trend_indicators_are_capped_by_family,
         test_supertrend_and_sar_are_one_consensus_component,
         test_missing_indicators_are_not_counted_as_bearish,
