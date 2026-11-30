@@ -213,6 +213,8 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
             "rating": signal["rating"],
             "points": signal["points"],
             "available_points": signal["available_points"],
+            "family_scores": signal["family_scores"],
+            "technical_components": signal["components"],
             "reasons": signal["reasons"],
             "unavailable": signal["unavailable"],
             "trade_plan": plan,
