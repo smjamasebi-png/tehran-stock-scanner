@@ -18,13 +18,17 @@ def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
         {"date": 20260102, "close": 103, "last": 103, "high": 107, "low": 99, "volume": 1300},
         {"date": 20260103, "close": 110, "last": 110, "high": 108, "low": 100, "volume": 1400},
         {"date": 20260104, "close": 104, "last": 104, "high": 108, "low": 100, "volume": 0},
+        # Official pClosing may be outside the intraday range while last trade is valid.
+        {"date": 20260105, "close": 110, "last": 105, "high": 108, "low": 100, "volume": 1500},
     ])
     cleaned, audit = prepare_valid_history(raw)
-    assert cleaned["date"].tolist() == [20260101, 20260102]
+    assert cleaned["date"].tolist() == [20260101, 20260102, 20260105]
     assert cleaned.iloc[-1]["close"] == 103
     assert audit["duplicate_dates"] == 1
-    assert audit["usable_records"] == 2
+    assert audit["usable_records"] == 3
     assert audit["excluded_records_after_validation"] == 2
+    assert audit["close_outside_range"] == 1
+    assert audit["history_quality_status"] == "insufficient"
 
 
 def test_empty_history_returns_empty_result():
