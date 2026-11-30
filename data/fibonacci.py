@@ -69,4 +69,4 @@ def analyze_fibonacci(history: pd.DataFrame, pivots: list[dict] | None=None, win
              "pullback_index":current_pivot["index"] if (bullish_abc or bearish_abc) else None,
              "pullback_price":current_pivot["price"] if (bullish_abc or bearish_abc) else None}
     confluence=[{"type":"retracement","ratio":r["ratio"],"level":r["level"],"within_pct":1.5} for r in retr if abs(float(close)-r["level"])/r["level"]<=0.015]
-    return {"status":"analyzed","direction":direction,"anchors":{"start_index":a["index"],"start_price":start,"end_index":b["index"],"end_price":end},"retracements":retr,"extensions":ext,"time_projections":times,"confluence":confluence,"method":"confirmed_swing_pivots","caveat":"Reference zones only; time projections are bar-index estimates, not dates or independent signals."}
+    return {"status":"analyzed","direction":direction,"anchors":anchors,"retracements":retr,"extensions":ext,"time_projections":times,"confluence":confluence,"method":"confirmed_swing_pivots","caveat":"Reference zones only; time projections are bar-index estimates, not dates or independent signals."}
