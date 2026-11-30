@@ -23,7 +23,25 @@ from data.fund_scoring import score_fund_history
 MIN_HISTORY = 60
 SCAN_WORKERS = 8  # Bounded parallelism; daily endpoint calls have a 15s read timeout.
 TOP_N = 20
+COMMON_STOCK_YVAL = 300
+RIGHTS_YVAL = 301
+FACILITY_RIGHT_YVAL = 302
+FUND_UNIT_YVAL = 303
 REPORT_DIR = Path("reports")
+
+
+def count_instrument_universes(instruments: pd.DataFrame) -> dict:
+    """Count TSETMC asset types without conflating facility rights and fund units."""
+    yval = pd.to_numeric(instruments["yVal"], errors="coerce")
+    return {
+        "common_stocks": int((yval == COMMON_STOCK_YVAL).sum()),
+        "rights": int((yval == RIGHTS_YVAL).sum()),
+        "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
+        "fund_units": int((yval == FUND_UNIT_YVAL).sum()),
+        "other_instruments": int((~yval.isin([
+            COMMON_STOCK_YVAL, RIGHTS_YVAL, FACILITY_RIGHT_YVAL, FUND_UNIT_YVAL
+        ])).sum()),
+    }
 
 
 def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -271,7 +289,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "Scores are based on validated daily closing history.",
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
             "Technical ranking currently runs only on yVal=300 common stocks.",
-            "Fund units (yVal=302) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
+            "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
     }
     for _, row in summary_display.iterrows():
@@ -318,16 +336,11 @@ def main():
     all_instruments = get_market_watch(instrument_types=None)
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
-    universe_counts = {
-        "common_stocks": int((all_instruments["yVal"] == 300).sum()),
-        "rights": int((all_instruments["yVal"] == 301).sum()),
-        "fund_units": int((all_instruments["yVal"] == 302).sum()),
-        "other_instruments": int((~all_instruments["yVal"].isin([300, 301, 302])).sum()),
-    }
+    universe_counts = count_instrument_universes(all_instruments)
     # Keep the existing, tested technical scorer restricted to common stocks.
     # Rights and funds remain visible in universe counts for their own scorers.
-    market = all_instruments[all_instruments["yVal"] == 300].copy().reset_index(drop=True)
-    funds = all_instruments[all_instruments["yVal"] == 302].copy().reset_index(drop=True)
+    market = all_instruments[all_instruments["yVal"] == COMMON_STOCK_YVAL].copy().reset_index(drop=True)
+    funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
     print(f"Common stocks queued for technical scoring: {len(market)}")
@@ -421,7 +434,7 @@ def main():
     print("Errors:", summary["errors"])
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
-    print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | fund units=yVal 302.")
+    print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
     print("Scanning fund units separately (yVal=302)...")
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
@@ -433,7 +446,7 @@ def main():
     print("Watch funds:", fund_summary["watch_funds"])
     print("Fund CSV report:", fund_report["csv"])
     print("Fund JSON report:", fund_report["json"])
-    print("This release scores common stocks and fund units separately; rights scoring remains next.")
+    print("This release scores common stocks (yVal=300) and investment units (yVal=303) separately; rights (yVal=301) scoring remains next.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
 
