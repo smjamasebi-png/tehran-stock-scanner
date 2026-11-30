@@ -48,7 +48,7 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
     assert result["lists"]["top_20_stocks"][0]["family_scores"]["trend"] == 80
     assert result["lists"]["top_20_stocks"][0]["fundamental_score"] is None
     top_csv = pd.read_csv(tmp_path / "top_20_stocks.csv")
-    assert {"rank", "technical_score", "coverage_pct", "trend_score",
+    assert {"rank", "composite_score", "technical_score", "coverage_pct", "trend_score",
             "momentum_score", "participation_score", "trend_strength_score",
             "fundamental_score", "fundamental_status", "reason_summary"}.issubset(top_csv.columns)
     assert top_csv["rank"].tolist() == list(range(1, 21))
