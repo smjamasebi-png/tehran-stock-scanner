@@ -52,7 +52,7 @@ def get_market_watch(instrument_types=(300,)):
     optional_metadata = ["flow", "csv", "cgrValCot"]
     for col in required:
         if col not in df.columns:
-            df[col] = float("nan") if col == "priceFirst" else 0
+            df[col] = 0
     for col in optional_metadata:
         if col not in df.columns:
             df[col] = None
@@ -132,7 +132,7 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
 
     for col in required:
         if col not in df.columns:
-            df[col] = 0
+            df[col] = float("nan") if col == "priceFirst" else 0
 
     df = df[required].copy()
 
