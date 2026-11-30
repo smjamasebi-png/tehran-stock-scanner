@@ -181,7 +181,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame) -> dict:
         "notes": [
             "Scores are based on validated daily closing history.",
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
-            "Instrument type filtering is not applied until verified metadata is available.",
+            "Only TSETMC yVal=300 common stocks are included; rights, funds, and other instruments are excluded.",
         ],
     }
     for _, row in display.iterrows():
@@ -297,8 +297,8 @@ def main():
     print("Errors:", summary["errors"])
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
-    print("\nNote: market-watch may include funds, rights, and other instruments.")
-    print("Instrument-type filtering requires verified TSETMC instrument metadata.")
+    print("\nUniverse: common stocks only (TSETMC yVal=300).")
+    print("Rights, funds, bonds, derivatives, and other instrument types are excluded.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
 
