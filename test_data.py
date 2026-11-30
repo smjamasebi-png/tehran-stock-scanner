@@ -5,6 +5,7 @@ from data.indicators import calculate_indicators
 import numpy as np
 import pandas as pd
 import requests
+import time
 
 
 def test_data_quality_audit():
