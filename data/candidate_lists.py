@@ -23,6 +23,11 @@ def _valid_trade_plan(value) -> bool:
         return False
     return (
         all(pd.notna(v) and v > 0 for v in levels.values())
+        and levels["support_20"] < levels["entry_reference"]
+        # A nearby/overhead 20-session resistance is not a clean entry setup.
+        # Require at least 0.5% headroom; breakout setups need a separate
+        # confirmation/retest rule rather than being auto-labelled ready.
+        and levels["resistance_20"] > levels["entry_reference"] * 1.005
         and levels["stop_loss_reference"] < levels["entry_reference"]
         and levels["target_1_2R"] > levels["entry_reference"]
         and levels["target_2_3R"] > levels["target_1_2R"]
@@ -42,6 +47,10 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         data["volume_audit_status"] = "unavailable"
     if "trade_plan" not in data:
         data["trade_plan"] = None
+    if "history_quality_status" not in data:
+        data["history_quality_status"] = "unavailable"
+    if "history_records" not in data:
+        data["history_records"] = 0
     data = data[data["score"].notna() & data["available_points"].notna()].copy()
     return data.sort_values(
         ["score", "available_points"], ascending=[False, False], kind="stable"
@@ -83,6 +92,8 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 and float(row.get("available_points", 0)) >= 75
                 and str(row.get("rating", "")).lower() == "strong"
                 and str(row.get("volume_audit_status", "")).lower() == "verified"
+                and str(row.get("history_quality_status", "")).lower() == "verified"
+                and float(row.get("history_records", 0) or 0) >= 120
                 and _valid_trade_plan(row.get("trade_plan"))
             ),
             axis=1,
@@ -101,6 +112,8 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                         str(row.get("rating", "")).lower() == "strong"
                         and (
                             str(row.get("volume_audit_status", "")).lower() != "verified"
+                            or str(row.get("history_quality_status", "")).lower() != "verified"
+                            or float(row.get("history_records", 0) or 0) < 120
                             or not _valid_trade_plan(row.get("trade_plan"))
                             or float(row.get("available_points", 0)) < 75
                         )
@@ -139,7 +152,8 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
             "top_20_stocks": "Highest technical scores among scored common stocks.",
             "ready_for_entry_review_10": (
                 "Score >=75, rating strong, evidence coverage >=75/100, "
-                "regular-trade volume audit verified, and coherent stop/target plan. "
+                "regular-trade volume audit verified, >=120 clean history sessions, " 
+                "verified history quality, and at least 0.5% room to prior resistance. "
                 "This is a review shortlist, not an automatic buy signal."
             ),
             "watchlist_5": (
