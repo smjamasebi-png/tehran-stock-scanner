@@ -165,7 +165,7 @@ def test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match():
     assert result["volume_audit_status"] == "unverified"
     assert result["volume_rule_included"] is False
     assert "volume_expansion" in result["unavailable"]
-    assert result["available_points"] == initial["available_points"] - 8
+    assert result["available_points"] == initial["available_points"] - 15  # entire participation family becomes unavailable
 
 
 def test_volume_audit_excludes_volume_rule_when_status_is_unknown():
