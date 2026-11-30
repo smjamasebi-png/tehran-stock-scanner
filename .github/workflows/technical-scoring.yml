@@ -35,3 +35,6 @@ jobs:
 
       - name: Run price action and classical pattern tests
         run: python test_price_action_patterns.py
+
+      - name: Run walk-forward backtest tests
+        run: python test_backtest.py
