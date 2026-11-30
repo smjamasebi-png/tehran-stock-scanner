@@ -168,7 +168,7 @@ def marketwide_cancellation_messages(payload):
         "feed_message_count": len(messages),
         "audit_date": AUDIT_DATE,
         "cancellation_related_messages": selected,
-        "scope": "marketwide_flow_feed_bounded_by_endpoint_top_parameter",
+        "scope": "latest_500_marketwide_flow_messages_bounded_by_endpoint_top_parameter",
         "absence_is_not_proof_of_no_annulment": True,
     }
 
@@ -189,7 +189,7 @@ def main():
     # Market-wide supervisor feed: post-session partial non-approval notices
     # are often published as market messages rather than only on each symbol page.
     try:
-        marketwide_payload = get("Msg/GetMsgByFlow/0/0")
+        marketwide_payload = get("Msg/GetMsgByFlow/0/500")
         report["marketwide_cancellation_notice_audit"] = marketwide_cancellation_messages(marketwide_payload)
     except Exception as exc:
         report["marketwide_cancellation_notice_audit"] = {
