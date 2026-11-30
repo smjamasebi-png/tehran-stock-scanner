@@ -7,6 +7,41 @@ import numpy as np
 import pandas as pd
 import requests
 import time
+from unittest.mock import patch
+
+
+def test_trade_history_transient_retry():
+    """A transient CDN 502 should be retried and then parsed successfully."""
+    class FakeResponse:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(
+                    f"HTTP {self.status_code}", response=self
+                )
+
+        def json(self):
+            return self._payload
+
+    with patch(
+        "data.market_data.requests.get",
+        side_effect=[
+            FakeResponse(502),
+            FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
+        ],
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        rows = get_trade_history("12345", "20261129", mode="false")
+
+    if len(mocked_get.call_args_list) != 2:
+        raise AssertionError("Transient 502 response was not retried exactly once.")
+    if rows != [{"nTran": 1}]:
+        raise AssertionError(f"Unexpected trade-history retry result: {rows!r}")
+    if not mocked_sleep.called:
+        raise AssertionError("Retry backoff was not applied.")
+    print("Trade-history transient HTTP retry: PASSED")
 
 
 def test_data_quality_audit():
@@ -212,6 +247,29 @@ row = matches.iloc[0]
 print("Symbol:", row["symbol"])
 print("Code:", row["ins_code"])
 
+def _tsetmc_get_json_with_retries(url, retries=3):
+    """Fetch TSETMC JSON with bounded backoff for transient CDN failures."""
+    transient_statuses = {429, 500, 502, 503, 504}
+    for attempt in range(retries + 1):
+        try:
+            response = requests.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                timeout=(8, 20),
+            )
+            if response.status_code in transient_statuses and attempt < retries:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status not in transient_statuses or attempt >= retries:
+                raise
+            time.sleep(0.5 * (2 ** attempt))
+    raise requests.RequestException("TSETMC request failed after retries")
+
+
 # Discover related TSETMC instruments (including any separately listed
 # block-trading instrument) before attempting a block-volume comparison.
 print("\\n===== BLOCK TRADE RELATED-INSTRUMENT DISCOVERY =====")
@@ -289,13 +347,9 @@ if main_vehicle_match:
             "daily_status": "UNAVAILABLE",
         }
         try:
-            identity_response = requests.get(
-                f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{code_value}",
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                timeout=(8, 20),
+            identity_payload = _tsetmc_get_json_with_retries(
+                f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{code_value}"
             )
-            identity_response.raise_for_status()
-            identity_payload = identity_response.json()
             identity_data = identity_payload.get("instrumentIdentity", {})
             audit_item["identity_status"] = "OK"
             audit_item["identity_fields"] = sorted(identity_data.keys()) if isinstance(identity_data, dict) else []
@@ -303,19 +357,17 @@ if main_vehicle_match:
         except Exception as exc:
             audit_item["identity_error"] = repr(exc)
         try:
-            daily_response = requests.get(
-                f"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/{code_value}/0",
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                timeout=(8, 20),
+            daily_payload = _tsetmc_get_json_with_retries(
+                f"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/{code_value}/0"
             )
-            daily_response.raise_for_status()
-            daily_payload = daily_response.json()
             daily_rows = daily_payload.get("closingPriceDaily", [])
             audit_item["daily_status"] = "OK"
             audit_item["daily_row_count"] = len(daily_rows)
             audit_item["daily_latest_dates"] = [
                 str(item.get("dEven")) for item in daily_rows[:5]
             ]
+            # Retain ten recent sessions so the BK/B1 candidate can be
+            # evaluated across both active and inactive dates.
             audit_item["daily_latest_samples"] = [
                 {
                     "dEven": item.get("dEven"),
@@ -324,7 +376,7 @@ if main_vehicle_match:
                     "qTotCap": item.get("qTotCap"),
                     "zTotTran": item.get("zTotTran"),
                 }
-                for item in daily_rows[:3]
+                for item in daily_rows[:10]
             ]
         except Exception as exc:
             audit_item["daily_error"] = repr(exc)
@@ -350,7 +402,7 @@ primary_audit_item = next(
 )
 comparison_dates = [
     str(item.get("dEven"))
-    for item in (primary_audit_item or {}).get("daily_latest_samples", [])[:3]
+    for item in (primary_audit_item or {}).get("daily_latest_samples", [])[:10]
     if item.get("dEven") is not None
 ]
 def _related_audit_number(value):
@@ -2164,5 +2216,6 @@ def test_sar_reference_and_invariants():
 test_supertrend_reference()
 test_sar_reference_and_invariants()
 test_trade_history_reconciliation()
+test_trade_history_transient_retry()
 
 print("===== ALL TESTS FINISHED =====")
