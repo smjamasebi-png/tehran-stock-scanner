@@ -42,7 +42,7 @@ def segment_info(symbol, identity=None):
     code = str((identity or {}).get("cgrValCot", "")).strip()
     title = str((identity or {}).get("cgrValCotTitle", "")).strip()
     # Board classification must come from exchange metadata, never ticker suffix.
-    if "بلوکی" in title or "بلوک" in title or code in {"O2", "O3"}:
+    if "بلوکی" in title or "بلوک" in title:
         board = "block"
     elif "خرده فروشی" in title or "خرده‌فروشی" in title or code == "O1":
         board = "retail"
@@ -70,29 +70,51 @@ def supervision_summary(payload):
     return payload if isinstance(payload, list) else []
 
 
-def audit_supervision(ins_code):
+def audit_supervision(ins_code, shared_lists):
     result = {"by_instrument": [], "source_lists": [], "errors": []}
     try:
         payload = get(f"Supervision/GetSupervisionByInsCode/{ins_code}")
         result["by_instrument"] = supervision_summary(payload)
     except Exception as exc:
         result["errors"].append({"endpoint": "by_instrument", "error": repr(exc)})
-    # TSETMC exposes three selected supervision-list types for source 1.
-    for list_type in (1, 2, 3):
-        try:
-            payload = get(f"Supervision/GetSupervisionListBySourceID/1/{list_type}")
-            rows = supervision_summary(payload)
-            matched = []
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                row_code = str(row.get("insCode", ""))
-                instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else {}
-                if row_code == str(ins_code) or str(instrument.get("insCode", "")) == str(ins_code):
-                    matched.append(row)
-            result["source_lists"].append({"type": list_type, "rows_scanned": len(rows), "matches": matched})
-        except Exception as exc:
-            result["errors"].append({"endpoint": f"source_list_{list_type}", "error": repr(exc)})
+    # Reuse one market-wide snapshot; these lists are bounded/selected and
+    # their absence must not be interpreted as proof of no annulment.
+    for entry in shared_lists:
+        list_type, rows, error = entry
+        if error:
+            result["errors"].append({"endpoint": f"source_list_{list_type}", "error": error})
+            continue
+        matched = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            row_code = str(row.get("insCode", ""))
+            instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else {}
+            if row_code == str(ins_code) or str(instrument.get("insCode", "")) == str(ins_code):
+                matched.append(row)
+        result["source_lists"].append({
+            "type": list_type, "rows_scanned": len(rows), "matches": matched,
+            "scope": "selected_supervision_list_not_complete_history"
+        })
+    records = result["by_instrument"]
+    usable = []
+    for wrapper in records:
+        record = wrapper.get("supervision", wrapper) if isinstance(wrapper, dict) else {}
+        if not isinstance(record, dict):
+            continue
+        meaningful = any([
+            record.get("insCode"), record.get("instrumentID"),
+            record.get("underSupervision") not in (None, 0, "0"),
+            bool(record.get("reasons")), bool(record.get("additionalInfo")),
+            bool(record.get("underSupervisionTitle"))
+        ])
+        if meaningful:
+            usable.append(record)
+    result["usable_by_instrument_records"] = usable
+    result["evidence_status"] = (
+        "record_found" if usable or any(x.get("matches") for x in result["source_lists"])
+        else "inconclusive_no_usable_record"
+    )
     return result
 
 
@@ -132,6 +154,15 @@ def main():
         "targets": [],
         "errors": [],
     }
+
+    # Fetch each selected supervision list once, not once per symbol.
+    shared_supervision_lists = []
+    for list_type in (1, 2, 3):
+        try:
+            payload = get(f"Supervision/GetSupervisionListBySourceID/1/{list_type}")
+            shared_supervision_lists.append((list_type, supervision_summary(payload), None))
+        except Exception as exc:
+            shared_supervision_lists.append((list_type, [], repr(exc)))
 
     market_rows = rows_from(get("ClosingPrice/GetMarketWatch"), "marketwatch")
     for row in market_rows:
@@ -222,7 +253,7 @@ def main():
             item["trade_audit_error"] = repr(exc)
 
         # Explicit supervision state/reason endpoints complement supervisor messages.
-        item["supervision_audit"] = audit_supervision(code)
+        item["supervision_audit"] = audit_supervision(code, shared_supervision_lists)
 
         # Symbol-specific notices can disclose partial/non-approval of trades.
         try:
@@ -247,7 +278,7 @@ def main():
     report["missing_symbols"] = sorted(TARGETS - found)
     report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
     report["overall_assessment"] = (
-        "supervision_and_message_evidence_collected_for_review"
+        "annulment_evidence_inconclusive_requires_post_session_validation"
         if report["targets"] else "no_target_data_received"
     )
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
