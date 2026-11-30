@@ -1,6 +1,8 @@
 import pandas as pd
+from unittest.mock import patch
 
-from scanner import prepare_valid_history
+from scanner import prepare_valid_history, validate_trade_volume
+from data.scoring import score_latest_signal
 
 
 def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
@@ -30,7 +32,74 @@ def test_empty_history_returns_empty_result():
     assert audit["records"] == 0
 
 
+def _complete_indicator_frame(daily_volume=150):
+    return pd.DataFrame([{
+        "date": 20261129,
+        "close": 110, "SMA_20": 100, "SMA_50": 95,
+        "EMA_12": 105, "EMA_26": 100, "MACD_HIST": 2,
+        "RSI_14": 60, "ICHIMOKU_CLOUD_A_NOW": 100,
+        "ICHIMOKU_CLOUD_B_NOW": 98, "ICHIMOKU_TENKAN": 105,
+        "ICHIMOKU_KIJUN": 100, "SUPERTREND_DIRECTION": 1,
+        "SAR_DIRECTION": 1, "ADX_14": 25, "PLUS_DI_14": 30,
+        "MINUS_DI_14": 15, "volume": daily_volume,
+        "VOLUME_SMA_20": 100,
+    }])
+
+
+def test_volume_audit_keeps_volume_rule_when_trade_volume_reconciles():
+    indicators = _complete_indicator_frame(150)
+    initial = score_latest_signal(indicators)
+    result = {
+        "ins_code": "12345", "_indicators": indicators,
+        **initial,
+    }
+    rows = [{"qTitTran": 150, "canceled": 0}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        validate_trade_volume(result)
+
+    assert result["volume_audit_status"] == "verified"
+    assert result["volume_rule_included"] is True
+    assert result["score"] == initial["score"]
+    assert result["volume_audit"]["valid_volume_matches_daily"] is True
+
+
+def test_volume_audit_excludes_volume_rule_on_mismatch():
+    indicators = _complete_indicator_frame(150)
+    initial = score_latest_signal(indicators)
+    result = {
+        "ins_code": "12345", "_indicators": indicators,
+        **initial,
+    }
+    rows = [{"qTitTran": 120, "canceled": 0}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        validate_trade_volume(result)
+
+    assert result["volume_audit_status"] == "unverified"
+    assert result["volume_rule_included"] is False
+    assert "volume_expansion" in result["unavailable"]
+    assert result["available_points"] == initial["available_points"] - 8
+
+
+def test_volume_audit_excludes_volume_rule_when_status_is_unknown():
+    indicators = _complete_indicator_frame(150)
+    initial = score_latest_signal(indicators)
+    result = {
+        "ins_code": "12345", "_indicators": indicators,
+        **initial,
+    }
+    rows = [{"qTitTran": 150}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        validate_trade_volume(result)
+
+    assert result["volume_audit_status"] == "unverified"
+    assert result["volume_rule_included"] is False
+    assert "volume_expansion" in result["unavailable"]
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
+    test_volume_audit_keeps_volume_rule_when_trade_volume_reconciles()
+    test_volume_audit_excludes_volume_rule_on_mismatch()
+    test_volume_audit_excludes_volume_rule_when_status_is_unknown()
     print("All scanner pipeline tests passed.")

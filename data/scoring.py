@@ -35,7 +35,7 @@ def _number(value):
     return result if math.isfinite(result) else None
 
 
-def score_latest_signal(indicators: pd.DataFrame) -> dict:
+def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
     """Score the latest row of an indicator-enriched OHLCV DataFrame.
 
     Returns a normalized 0..100 score, raw earned/available points, a label,
@@ -95,7 +95,11 @@ def score_latest_signal(indicators: pd.DataFrame) -> dict:
     available = 0
     reasons = []
     unavailable = []
+    excluded_rules = set(excluded_rules or ())
     for rule_name, weight, description in RULES:
+        if rule_name in excluded_rules:
+            unavailable.append(rule_name)
+            continue
         columns, predicate = checks[rule_name]
         operands = [values[column] for column in columns]
         if any(value is None for value in operands):
