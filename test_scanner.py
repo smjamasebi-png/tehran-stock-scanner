@@ -1,6 +1,7 @@
+import json
 import pandas as pd
 
-from scanner import build_trade_plan, prepare_valid_history
+from scanner import build_trade_plan, prepare_valid_history, _write_reports
 
 
 def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
@@ -58,9 +59,27 @@ def test_trade_plan_requires_sufficient_history_and_atr():
     assert build_trade_plan(rows) is None
 
 
+def test_write_reports_preserves_structured_json_candidates(tmp_path, monkeypatch):
+    monkeypatch.setattr("scanner.REPORT_DIR", tmp_path)
+    plan = {"entry_reference": 100.0, "stop_loss_reference": 95.0}
+    frame = pd.DataFrame([{
+        "symbol": "TEST", "ins_code": "123", "score": 88.0,
+        "rating": "strong", "date": 20261130, "close": 100.0,
+        "points": 88, "available_points": 100,
+        "reasons": ["روند صعودی"], "error": None,
+        "trade_plan": plan,
+    }])
+    _write_reports(frame, frame.copy(), universe_counts={"common_stocks": 1})
+    summary = json.loads((tmp_path / "scan_summary.json").read_text(encoding="utf-8"))
+    candidate = summary["candidates"][0]
+    assert candidate["reasons"] == ["روند صعودی"]
+    assert candidate["trade_plan"] == plan
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
     test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets()
     test_trade_plan_requires_sufficient_history_and_atr()
+    # The report test is exercised by pytest in CI (tmp_path/monkeypatch fixtures).
     print("All scanner pipeline tests passed.")
