@@ -1538,6 +1538,68 @@ for instrument in audit_instruments:
             else:
                 exact_signatures.add(signature)
 
+        # For dates carrying canceled flags, compare the two documented
+        # TradeHistory endpoint modes. This remains diagnostic: neither mode
+        # is treated as authoritative until its output reconciles to daily data.
+        if status_counts["canceled"] > 0:
+            canceled_mode_audit = {
+                "symbol": instrument_symbol,
+                "date": audit_date,
+                "false_mode_rows": len(detail_rows),
+                "false_mode_canceled_rows": status_counts["canceled"],
+                "false_mode_canceled_volume": status_volumes["canceled"],
+                "true_mode_status": "UNAVAILABLE",
+            }
+            try:
+                true_mode_url = (
+                    "https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
+                    f"{instrument_code}/{audit_date}/true"
+                )
+                true_mode_response = requests.get(
+                    true_mode_url,
+                    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                    timeout=(8, 20),
+                )
+                true_mode_response.raise_for_status()
+                true_mode_payload = true_mode_response.json()
+                true_mode_rows = true_mode_payload.get("tradeHistory", [])
+                if not isinstance(true_mode_rows, list):
+                    raise ValueError("true-mode tradeHistory is not a list")
+
+                true_mode_canceled = [
+                    item for item in true_mode_rows
+                    if _classify_canceled(item.get("canceled")) == "canceled"
+                ]
+                canceled_mode_audit.update({
+                    "true_mode_status": "OK",
+                    "true_mode_rows": len(true_mode_rows),
+                    "true_mode_canceled_rows": len(true_mode_canceled),
+                    "true_mode_canceled_volume": sum(
+                        _safe_number(item.get("qTitTran")) or 0
+                        for item in true_mode_canceled
+                    ),
+                    "true_mode_canceled_samples": [
+                        {
+                            key: item.get(key)
+                            for key in ("nTran", "hEven", "pTran", "qTitTran", "canceled")
+                        }
+                        for item in true_mode_canceled[:10]
+                    ],
+                })
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                canceled_mode_audit["true_mode_error"] = repr(exc)
+
+            canceled_mode_audit["false_mode_canceled_samples"] = [
+                {
+                    key: item.get(key)
+                    for key in ("nTran", "hEven", "pTran", "qTitTran", "canceled")
+                }
+                for item in detail_rows
+                if _classify_canceled(item.get("canceled")) == "canceled"
+            ][:10]
+            print("canceled_endpoint_mode_comparison:", canceled_mode_audit)
+            time.sleep(0.1)
+
         # Inspect every repeated nTran group at field level. This is
         # diagnostic only: repeated nTran values are NOT deduplicated here.
         trades_by_ntran = {}
