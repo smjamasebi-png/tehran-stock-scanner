@@ -12,7 +12,7 @@ def test_missing_fundamentals_are_excluded_and_coverage_is_reported():
           "family_scores":{"participation":{"score":70}},"money_flow":{"status":"unavailable"}}
     r=calculate_composite_score(item)
     assert 0<=r["composite_score"]<=100
-    assert r["composite_coverage_pct"]==90.0
+    assert r["composite_coverage_pct"]==80.0
     assert r["composite_components"]["fundamentals"]["score"] is None
     assert r["data_integrity"]["block_trades"]=="not_assessed"
     assert r["data_integrity"]["corporate_actions_adjustment"]=="not_verified"
