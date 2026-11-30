@@ -1,0 +1,39 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+from run_backtest import _select_universe, _json_safe
+
+
+class BacktestRunnerTests(unittest.TestCase):
+    def test_select_universe_deduplicates_and_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "shortlist.csv"
+            pd.DataFrame([
+                {"symbol": "AAA", "ins_code": "1"},
+                {"symbol": "BBB", "ins_code": "2"},
+                {"symbol": "AAA_DUP", "ins_code": "1"},
+                {"symbol": "NO_CODE", "ins_code": ""},
+            ]).to_csv(path, index=False)
+            rows = _select_universe(path, 2)
+            self.assertEqual([x["ins_code"] for x in rows], ["1", "2"])
+
+    def test_select_universe_zero_means_all(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "shortlist.csv"
+            pd.DataFrame([
+                {"symbol": "AAA", "ins_code": "1"},
+                {"symbol": "BBB", "ins_code": "2"},
+            ]).to_csv(path, index=False)
+            self.assertEqual(len(_select_universe(path, 0)), 2)
+
+    def test_json_safe_converts_non_finite(self):
+        self.assertIsNone(_json_safe(float("nan")))
+        self.assertEqual(_json_safe({"x": [1, 2]}), {"x": [1, 2]})
+
+
+if __name__ == "__main__":
+    unittest.main()
