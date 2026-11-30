@@ -96,8 +96,12 @@ def _rank(frame: pd.DataFrame) -> pd.DataFrame:
     result = frame.copy()
     if not result.empty:
         result.insert(0, "rank", range(1, len(result) + 1))
-        result.insert(1, "composite_score", result["_ranking_score"])
-        result.insert(2, "technical_score", result["score"])
+        if "composite_score" in result.columns:
+            result["composite_score"] = result["_ranking_score"]
+        else:
+            result.insert(1, "composite_score", result["_ranking_score"])
+        if "technical_score" not in result.columns:
+            result.insert(2, "technical_score", result["score"])
     return result
 
 
