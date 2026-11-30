@@ -127,12 +127,12 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
 
     required = [
         "dEven", "pClosing", "pDrCotVal",
-        "priceMax", "priceMin", "qTotTran5J"
+        "priceMax", "priceMin", "priceFirst", "qTotTran5J"
     ]
 
     for col in required:
         if col not in df.columns:
-            df[col] = 0
+            df[col] = float("nan") if col == "priceFirst" else 0
 
     df = df[required].copy()
 
@@ -142,10 +142,11 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
         "pDrCotVal": "last",
         "priceMax": "high",
         "priceMin": "low",
+        "priceFirst": "open",
         "qTotTran5J": "volume"
     })
 
-    numeric_cols = ["close", "last", "high", "low", "volume"]
+    numeric_cols = ["close", "last", "high", "low", "open", "volume"]
 
     for col in numeric_cols:
         converted = pd.to_numeric(df[col], errors="coerce")

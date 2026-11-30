@@ -17,6 +17,8 @@ from data.market_data import get_market_watch, get_daily_history, get_trade_hist
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
+from data.price_patterns import analyze_price_patterns
+from data.price_action import analyze_price_action
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 
@@ -136,6 +138,8 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         "volume_audit": None,
         "volume_rule_included": None,
         "block_trade_status": "not_assessed",
+        "price_patterns": None,
+        "price_action": None,
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -153,6 +157,10 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
 
         indicators = add_volume_average(calculate_indicators(history))
         result["_indicators"] = indicators
+        # Independent pattern layers are reported as evidence; they do not yet
+        # alter the technical score until a walk-forward backtest validates weights.
+        result["price_patterns"] = analyze_price_patterns(history)
+        result["price_action"] = analyze_price_action(history)
         signal = score_latest_signal(indicators)
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
@@ -346,6 +354,12 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
+        for pattern_column in ("price_patterns", "price_action"):
+            if pattern_column in display:
+                display[pattern_column] = display[pattern_column].apply(
+                    lambda value: json.dumps(value, ensure_ascii=False)
+                    if isinstance(value, dict) else ""
+                )
     csv_path = REPORT_DIR / "top_candidates.csv"
     display.to_csv(csv_path, index=False, encoding="utf-8-sig")
 
@@ -365,6 +379,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
             "The volume-expansion rule is retained only when raw trade rows are complete and valid volume reconciles with daily history.",
             "Canceled and unknown-status trades are disclosed separately; block instruments are never merged into regular-symbol volume.",
+            "Elliott/classical patterns and price-action structures are heuristic evidence only and do not alter the base score pending walk-forward validation.",
             "Technical ranking currently runs only on yVal=300 common stocks.",
             "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
@@ -384,6 +399,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "volume_audit": row.get("volume_audit"),
             "volume_rule_included": row.get("volume_rule_included"),
             "block_trade_status": row.get("block_trade_status", "not_assessed"),
+            "price_patterns": row.get("price_patterns"),
+            "price_action": row.get("price_action"),
         }
         summary["candidates"].append(item)
 
