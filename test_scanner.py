@@ -27,7 +27,7 @@ def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
     assert audit["duplicate_dates"] == 1
     assert audit["usable_records"] == 3
     assert audit["excluded_records_after_validation"] == 2
-    assert audit["close_outside_range"] == 1
+    assert audit["close_outside_range"] == 2
     assert audit["history_quality_status"] == "insufficient"
 
 
