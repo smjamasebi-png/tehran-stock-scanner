@@ -293,6 +293,22 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     return {"csv": str(csv_path), "json": str(json_path), "summary": summary}
 
 
+def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
+    """Persist the best available stock ranking during long market scans."""
+    if not results:
+        return
+    partial = pd.DataFrame(results)
+    scored_partial = partial[partial["score"].notna()].sort_values(
+        ["score", "available_points"], ascending=[False, False]
+    )
+    report = _write_reports(partial, scored_partial, universe_counts=universe_counts)
+    print(
+        f"Checkpoint saved: {len(results)} stocks processed; "
+        f"reports={report['csv']}, {report['json']}",
+        flush=True,
+    )
+
+
 def main():
     print("TEHRAN STOCK MARKET — TECHNICAL SCREENER")
     print("Signals use validated daily closes; trade levels are reference estimates.")
@@ -355,6 +371,10 @@ def main():
                     f"elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
                     flush=True,
                 )
+            # Keep a usable partial ranking on disk so an interrupted long scan
+            # can still upload the candidates already analyzed.
+            if completed % 50 == 0 or completed == total:
+                _write_stock_checkpoint(results, universe_counts)
 
     frame = pd.DataFrame(results)
     if frame.empty:
