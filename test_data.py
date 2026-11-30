@@ -200,6 +200,87 @@ print("block_trade_related_instrument_discovery:", {
     ),
 })
 
+# Secondary/tertiary/quaternary codes may be historical aliases, not block
+# instruments. Resolve each code independently and inspect whether it has
+# identity metadata and recent daily records.
+print("\\n===== RELATED INSCODE IDENTITY AND HISTORY AUDIT =====")
+main_vehicle_match = next(
+    (
+        item for item in related_instruments
+        if str(item.get("lVal18AFC") or "").strip() == "خودرو"
+    ),
+    None,
+)
+related_code_audit = []
+if main_vehicle_match:
+    related_codes = {
+        "primary": main_vehicle_match.get("insCode"),
+        "secondary": main_vehicle_match.get("insCode2"),
+        "tertiary": main_vehicle_match.get("insCode3"),
+        "quaternary": main_vehicle_match.get("insCode4"),
+    }
+    for code_role, code_value in related_codes.items():
+        code_value = str(code_value or "").strip()
+        if not code_value:
+            continue
+        audit_item = {
+            "role": code_role,
+            "insCode": code_value,
+            "identity_status": "UNAVAILABLE",
+            "daily_status": "UNAVAILABLE",
+        }
+        try:
+            identity_response = requests.get(
+                f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{code_value}",
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                timeout=(8, 20),
+            )
+            identity_response.raise_for_status()
+            identity_payload = identity_response.json()
+            identity_data = identity_payload.get("instrumentIdentity", {})
+            audit_item["identity_status"] = "OK"
+            audit_item["identity_fields"] = sorted(identity_data.keys()) if isinstance(identity_data, dict) else []
+            audit_item["identity_sample"] = identity_data if isinstance(identity_data, dict) else str(identity_data)[:500]
+        except Exception as exc:
+            audit_item["identity_error"] = repr(exc)
+        try:
+            daily_response = requests.get(
+                f"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/{code_value}/0",
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                timeout=(8, 20),
+            )
+            daily_response.raise_for_status()
+            daily_payload = daily_response.json()
+            daily_rows = daily_payload.get("closingPriceDaily", [])
+            audit_item["daily_status"] = "OK"
+            audit_item["daily_row_count"] = len(daily_rows)
+            audit_item["daily_latest_dates"] = [
+                str(item.get("dEven")) for item in daily_rows[:5]
+            ]
+            audit_item["daily_latest_samples"] = [
+                {
+                    "dEven": item.get("dEven"),
+                    "pClosing": item.get("pClosing"),
+                    "qTotTran5J": item.get("qTotTran5J"),
+                    "qTotCap": item.get("qTotCap"),
+                    "zTotTran": item.get("zTotTran"),
+                }
+                for item in daily_rows[:3]
+            ]
+        except Exception as exc:
+            audit_item["daily_error"] = repr(exc)
+        related_code_audit.append(audit_item)
+        print("related_inscode_audit:", audit_item)
+else:
+    print("Exact خودرو search result was not found; secondary-code audit skipped.")
+
+print("related_inscode_audit_summary:", {
+    "codes_tested": len(related_code_audit),
+    "identity_available": sum(x.get("identity_status") == "OK" for x in related_code_audit),
+    "daily_history_available": sum(x.get("daily_status") == "OK" for x in related_code_audit),
+    "note": "Secondary codes are not assumed to be block-trading instruments.",
+})
+
 raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)
 
 # Fetch the original API payload independently to inspect exact source fields.
