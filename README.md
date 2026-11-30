@@ -71,3 +71,44 @@ Each symbol reports two conditional setups rather than a single buy price:
 These are conditional chart references, not orders or guaranteed fills. Confirm
 latest regular-trade prices, cancellation reconciliation, liquidity, market regime
 and corporate-action adjustment status before acting.
+
+
+## Multi-horizon history and corporate-action diagnostics
+
+For each instrument, the scanner now reports actual daily-record coverage over rolling
+3-month, 6-month, 1-year, 3-year and 5-year windows. Each available window receives
+an independent technical diagnostic score; unavailable windows remain null and show
+their actual record count. The scanner also reports the oldest/latest available dates
+and approximate calendar years available. It does not claim five years of coverage
+when TSETMC returns less history.
+
+The daily-history request asks TSETMC for all available records (Top=0). Technical
+analysis therefore uses the available history, while the five named windows are
+calculated separately for comparison. Minimum history-quality gates remain distinct
+from the availability of each horizon.
+
+### Corporate-action adjustment warning
+
+The data adapter now retains TSETMC's `priceYesterday` reference price. When that
+reference differs materially from the previous session's raw official close, the
+scanner infers a possible corporate-action adjustment factor and back-adjusts prior
+OHLC prices for current technical analysis. Raw OHLC values and inferred factors are
+preserved in the output audit.
+
+This is deliberately labelled **inferred / unverified**, not an official adjusted
+price series. It may detect dividend, capital-increase or other reference-price
+breaks, but cannot reliably identify the event type or replace validation against
+Codal notices and an authoritative corporate-action dataset. Do not treat inferred
+adjustments as verified for historical return/backtest calculations.
+
+## Reward-to-risk reporting
+
+Each trade-plan scenario now exposes:
+- Pullback entry range, stop, risk per share, 2R/3R targets and reward/risk ratios.
+- Breakout confirmation trigger, retest band, stop, risk per share, 2R/3R targets and ratios.
+- Legacy close-reference ratios for continuity.
+
+Reward/risk is calculated from the scenario's defined entry (the midpoint of a pullback
+range, or the breakout trigger) to its stop and target. It is a planning ratio before
+slippage, fees, liquidity constraints, gaps and partial fills; it is not a probability
+of success. A nominal 2R target does not mean a 2:1 expected return.
