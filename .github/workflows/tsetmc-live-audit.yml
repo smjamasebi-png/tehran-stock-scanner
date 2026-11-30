@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: tsetmc-segment-audit
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   live-audit-batch:
