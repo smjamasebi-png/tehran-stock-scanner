@@ -35,7 +35,7 @@ def multi_timeframe_trend(history: pd.DataFrame) -> dict:
     dates = pd.to_datetime(data["date"].astype("Int64").astype(str), format="%Y%m%d", errors="coerce")
     data = data.assign(_date=dates).dropna(subset=["_date"]).set_index("_date")
     result = {}
-    for label, rule, minimum in (("weekly", "W-FRI", 20), ("monthly", "ME", 12)):
+    for label, rule, minimum in (("weekly", "W-FRI", 20), ("monthly", "M", 12)):
         bars = data.resample(rule).agg(
             open=("open", "first"), high=("high", "max"), low=("low", "min"),
             close=("close", "last"), volume=("volume", "sum")
@@ -64,7 +64,7 @@ def multi_timeframe_trend(history: pd.DataFrame) -> dict:
     return result
 
 
-def volume_profile(history: pd.DataFrame, bins: int =  forty if False else 40, value_area: float = 0.70) -> dict:
+def volume_profile(history: pd.DataFrame, bins: int = 40, value_area: float = 0.70) -> dict:
     """Approximate volume-at-price using typical price per daily bar.
 
     This is not tick-level/transaction-level Volume Profile; it is explicitly
