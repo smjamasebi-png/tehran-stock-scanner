@@ -417,11 +417,32 @@ def main():
         }, ensure_ascii=False), flush=True)
         return
 
-    report["related_symbol_discovery"] = {
-        "status": "separate_workflow",
-        "note": "Related numbered-segment discovery runs independently; this audit never waits for it.",
-        "marketwatch_selected_symbols": sorted(selected_rows),
-    }
+    # Merge the last independently verified discovery output. Discovery stays
+    # a separate job; the trade audit consumes its persisted instrument IDs.
+    discovery_path = Path("data/tsetmc_related_symbol_discovery.json")
+    discovery_meta = {"status": "discovery_report_unavailable"}
+    if discovery_path.exists():
+        try:
+            discovery_data = json.loads(discovery_path.read_text(encoding="utf-8"))
+            discovered = discovery_data.get("discovered_related_symbols", {})
+            merged_symbols = []
+            for symbol, row in discovered.items():
+                if symbol in TARGETS and isinstance(row, dict) and row.get("insCode"):
+                    selected_rows.setdefault(symbol, row)
+                    merged_symbols.append(symbol)
+            discovery_meta = {
+                "status": "loaded",
+                "source_audit_date": discovery_data.get("audit_date"),
+                "source_run_id": discovery_data.get("source_run_id"),
+                "marketwatch_selected_symbols": sorted(discovery_data.get("selected_marketwatch_symbols", [])),
+                "discovered_symbols_merged": sorted(merged_symbols),
+                "discovery_missing_symbols": discovery_data.get("missing_symbols_after_discovery", []),
+            }
+        except Exception as exc:
+            discovery_meta = {"status": "discovery_report_invalid", "error": repr(exc)}
+    discovery_meta["audit_symbols"] = sorted(selected_rows)
+    discovery_meta["missing_symbols_before_audit"] = sorted(TARGETS - set(selected_rows))
+    report["related_symbol_discovery"] = discovery_meta
 
     # Market-wide supervisor feed: post-session partial non-approval notices
     # are often published as market messages rather than only on each symbol page.
