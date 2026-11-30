@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tsetmc-segment-audit
+  group: tsetmc-segment-audit-v2
   cancel-in-progress: true
 
 jobs:
