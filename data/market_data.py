@@ -230,3 +230,72 @@ def get_client_type_all():
     if not rows:
         raise ValueError("TSETMC returned an empty client-type snapshot.")
     return pd.DataFrame(rows)
+
+
+
+def get_corporate_action_events():
+    """Fetch TSETMC bulk price-adjustment and share-change events by market flow.
+
+    The event APIs are provider-reported and may have incomplete historical
+    coverage. Failures are retained per endpoint so the scanner can fall back
+    to priceYesterday diagnostics without claiming official completeness.
+    """
+    index = {}
+    counts = {"price_adjustments": 0, "share_changes": 0}
+    errors = []
+    for flow in (1, 2):
+        requests_to_make = (
+            ("price_adjustments", f"{BASE_URL}/ClosingPrice/GetPriceAdjustByFlow/{flow}/100000", "priceAdjust"),
+            ("share_changes", f"{BASE_URL}/Instrument/GetInstrumentShareChangeByFlow/{flow}/7", "instrumentShareChange"),
+        )
+        for kind, url, key in requests_to_make:
+            try:
+                response = requests.get(url, headers=HEADERS, timeout=(8, 25))
+                response.raise_for_status()
+                payload = response.json()
+                rows = payload.get(key, [])
+                if not isinstance(rows, list):
+                    raise ValueError(f"{key} is not a list")
+                for row in rows:
+                    instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else {}
+                    ins_code = str(
+                        row.get("insCode") or instrument.get("insCode") or ""
+                    ).strip()
+                    if not ins_code:
+                        continue
+                    bucket = index.setdefault(ins_code, {
+                        "price_adjustments": [], "share_changes": []
+                    })
+                    bucket[kind].append(row)
+                    counts[kind] += 1
+            except Exception as exc:
+                errors.append({
+                    "kind": kind, "flow": flow,
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+    # Deduplicate repeated provider records before sharing them with workers.
+    for bucket in index.values():
+        for kind in ("price_adjustments", "share_changes"):
+            unique, seen = [], set()
+            for row in bucket[kind]:
+                if kind == "price_adjustments":
+                    key = (
+                        row.get("dEven"), row.get("pClosing"),
+                        row.get("pClosingNotAdjusted"),
+                    )
+                else:
+                    key = (
+                        row.get("dEven"), row.get("numberOfShareOld"),
+                        row.get("numberOfShareNew"),
+                    )
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(row)
+            bucket[kind] = unique
+    return {
+        "events_by_ins_code": index,
+        "status": "available" if not errors else ("partial" if index else "unavailable"),
+        "source_counts": counts,
+        "instrument_count": len(index),
+        "errors": errors,
+    }
