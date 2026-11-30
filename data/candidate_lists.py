@@ -53,6 +53,7 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "composite_coverage_pct": 0, "composite_components": None,
         "data_integrity": None, "history_horizons": None,
         "adjustment_audit": None, "corporate_actions_status": "unverified",
+        "corporate_action_feed_status": "unavailable",
     }
     for col, default in defaults.items():
         if col not in data:
@@ -250,6 +251,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "history_years_available": row.get("history_years_available"),
                 "history_horizons": row.get("history_horizons") if isinstance(row.get("history_horizons"), dict) else None,
                 "corporate_actions_status": str(row.get("corporate_actions_status", "unverified")),
+                "corporate_action_feed_status": str(row.get("corporate_action_feed_status", "unavailable")),
                 "adjustment_audit": row.get("adjustment_audit") if isinstance(row.get("adjustment_audit"), dict) else None,
                 "reason_summary": str(row.get("reason_summary", "")),
                 "trade_plan": row.get("trade_plan")
