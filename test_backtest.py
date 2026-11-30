@@ -35,6 +35,34 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["audit"]["excluded_invalid_rows"], 1)
 
+    def test_zero_volume_rows_are_excluded_and_reported(self):
+        frame = synthetic_history(100)
+        frame.loc[12, "volume"] = 0
+        result = run_walk_forward_backtest(frame, min_history=60, horizons=(5,))
+        quality = result["audit"]["quality"]
+        self.assertEqual(quality["zero_volume_non_trading_rows"], 1)
+        self.assertEqual(result["audit"]["excluded_invalid_rows"], 1)
+        self.assertEqual(result["audit"]["usable_rows"], 99)
+
+    def test_open_and_close_outside_daily_range_are_counted_separately(self):
+        frame = synthetic_history(100)
+        frame.loc[12, "open"] = frame.loc[12, "high"] + 5
+        frame.loc[13, "close"] = frame.loc[13, "low"] - 5
+        result = run_walk_forward_backtest(frame, min_history=60, horizons=(5,))
+        quality = result["audit"]["quality"]
+        self.assertEqual(quality["open_outside_high_low_rows"], 1)
+        self.assertEqual(quality["close_outside_high_low_rows"], 1)
+        self.assertEqual(result["audit"]["excluded_invalid_rows"], 2)
+
+    def test_duplicate_dates_are_reported_before_deduplication(self):
+        frame = synthetic_history(100)
+        duplicate = frame.iloc[[10]].copy()
+        frame = pd.concat([frame, duplicate], ignore_index=True)
+        result = run_walk_forward_backtest(frame, min_history=60, horizons=(5,))
+        self.assertEqual(result["audit"]["input_rows"], 101)
+        self.assertEqual(result["audit"]["quality"]["duplicate_date_rows_removed"], 1)
+        self.assertEqual(result["audit"]["quality"]["rows_after_date_deduplication"], 100)
+
     def test_stock_and_fund_universes_are_explicit(self):
         frame = synthetic_history(100)
         stock = run_walk_forward_backtest(frame, instrument_type="stock", min_history=60, horizons=(5,))
