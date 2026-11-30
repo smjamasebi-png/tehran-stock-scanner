@@ -1,0 +1,42 @@
+name: TSETMC Live Data Audit
+
+on:
+  push:
+    branches:
+      - diagnostic/tsetmc-live-audit
+    paths:
+      - .github/workflows/tsetmc-live-audit.yml
+      - test_data.py
+      - data/market_data.py
+      - data/trade_history.py
+      - data/data_quality.py
+      - data/indicators.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tsetmc-live-audit
+  cancel-in-progress: false
+
+jobs:
+  live-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run live TSETMC diagnostics
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: python test_data.py
