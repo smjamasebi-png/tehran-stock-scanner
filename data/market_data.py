@@ -31,14 +31,33 @@ def get_market_watch():
 
     df = pd.DataFrame(rows)
 
-    required = ["insCode", "lva", "lvc", "pcl", "pf", "py",
-                "pmn", "pmx", "qtj", "qtc", "vc"]
+    # yVal is TSETMC's instrument-type code. Fail closed if it is absent:
+    # silently scanning all market instruments would mix stocks with rights,
+    # funds, debt securities, and derivatives.
+    if "yVal" not in df.columns:
+        if "yval" in df.columns:
+            df["yVal"] = df["yval"]
+        else:
+            raise ValueError(
+                "TSETMC market-watch response has no yVal instrument-type field; "
+                "refusing to rank mixed instrument types."
+            )
 
+    required = ["insCode", "lva", "lvc", "pcl", "pf", "py",
+                "pmn", "pmx", "qtj", "qtc", "vc", "yVal"]
+    optional_metadata = ["flow", "csv", "cgrValCot"]
     for col in required:
         if col not in df.columns:
             df[col] = 0
+    for col in optional_metadata:
+        if col not in df.columns:
+            df[col] = None
 
-    df = df[required].copy()
+    df = df[required + optional_metadata].copy()
+    df["yVal"] = pd.to_numeric(df["yVal"], errors="coerce")
+    # 300 = common stock. Rights (301), fund units and all other instrument
+    # types remain outside this stock-only technical ranking.
+    df = df[df["yVal"] == 300].copy()
 
     df = df.rename(columns={
         "insCode": "ins_code",

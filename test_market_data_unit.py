@@ -451,10 +451,81 @@ def test_sar_reference_and_invariants():
 
 
 
+def test_market_watch_filters_common_stocks_only():
+    """Only TSETMC yVal=300 common stocks enter the stock screener."""
+    class FakeResponse:
+        def __init__(self, payload):
+            self._payload = payload
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return self._payload
+
+    rows = []
+    for code, symbol, kind in [
+        ("1001", "فولاد", 300),
+        ("1002", "حق‌تقدم", 301),
+        ("1003", "صندوق", 302),
+    ]:
+        rows.append({
+            "insCode": code, "lva": symbol, "lvc": symbol,
+            "pcl": 1000, "pf": 1000, "py": 990,
+            "pmn": 980, "pmx": 1010, "qtj": 10000,
+            "qtc": 10000000, "vc": 100, "yVal": kind,
+            "flow": 1, "csv": "27", "cgrValCot": "N1",
+        })
+
+    with patch(
+        "data.market_data.requests.get",
+        return_value=FakeResponse({"marketwatch": rows}),
+    ):
+        result = get_market_watch()
+
+    if result["ins_code"].astype(str).tolist() != ["1001"]:
+        raise AssertionError(
+            "Screener did not restrict market-watch rows to yVal=300: "
+            + repr(result[["ins_code", "yVal"]].to_dict("records"))
+        )
+    if int(result.iloc[0]["yVal"]) != 300:
+        raise AssertionError("Instrument type metadata was not preserved.")
+    print("Market-watch common-stock-only filter: PASSED")
+
+
+def test_market_watch_fails_closed_without_type_metadata():
+    """Never silently rank mixed instruments when yVal is missing."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "1001", "lva": "نماد", "lvc": "نماد",
+                "pcl": 1000, "pf": 1000, "py": 990,
+                "pmn": 980, "pmx": 1010, "qtj": 10000,
+                "qtc": 10000000, "vc": 100,
+            }]}
+
+    with patch(
+        "data.market_data.requests.get",
+        return_value=FakeResponse(),
+    ):
+        try:
+            get_market_watch()
+        except ValueError as exc:
+            if "yVal" not in str(exc):
+                raise
+        else:
+            raise AssertionError(
+                "Missing yVal metadata should stop the scan rather than mix instruments."
+            )
+    print("Missing instrument-type metadata fail-closed check: PASSED")
+
+
 test_data_quality_audit()
 test_ichimoku_no_lookahead()
 test_supertrend_reference()
 test_sar_reference_and_invariants()
 test_trade_history_reconciliation()
 test_trade_history_transient_retry()
+test_market_watch_filters_common_stocks_only()
+test_market_watch_fails_closed_without_type_metadata()
 print("===== ALL DETERMINISTIC MARKET-DATA TESTS PASSED =====")
