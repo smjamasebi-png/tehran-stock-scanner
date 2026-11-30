@@ -5,10 +5,13 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from run_backtest import _select_universe, _json_safe
+from run_backtest import _select_universe, _json_safe, DEFAULT_ROUND_TRIP_COST_BPS
 
 
 class BacktestRunnerTests(unittest.TestCase):
+    def test_default_cost_is_nonzero_research_stress_assumption(self):
+        self.assertEqual(DEFAULT_ROUND_TRIP_COST_BPS, 100)
+
     def test_select_universe_deduplicates_and_limits(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "shortlist.csv"
