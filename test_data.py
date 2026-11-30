@@ -1196,6 +1196,212 @@ for tal_date in tal_candidate_dates:
 print("tal_audit_summary_v3:", tal_audit_summary)
 print("TAL V3 audit is diagnostic only; raw daily prices and volume are unchanged.")
 
+# Multi-symbol, multi-date cancellation audit.
+# This is diagnostic only: no trade rows are removed and no OHLCV is changed.
+print("\n===== MULTI-SYMBOL CANCELLATION AUDIT =====")
+CANCEL_AUDIT_START_DATE = "20251111"
+CANCEL_AUDIT_SYMBOL_LIMIT = 12
+CANCEL_AUDIT_DAYS_PER_SYMBOL = 3
+
+audit_market = market.copy()
+audit_market["volume"] = pd.to_numeric(
+    audit_market["volume"], errors="coerce"
+).fillna(0)
+audit_market = audit_market[audit_market["volume"] > 0].sort_values(
+    ["value", "volume"], ascending=False
+)
+
+# Include the already-investigated symbol even if it is outside the top-volume sample.
+audit_instruments = []
+seen_ins_codes = set()
+for _, candidate in audit_market.iterrows():
+    code = str(candidate["ins_code"])
+    if code not in seen_ins_codes and len(audit_instruments) < CANCEL_AUDIT_SYMBOL_LIMIT:
+        audit_instruments.append(candidate)
+        seen_ins_codes.add(code)
+
+if str(row["ins_code"]) not in seen_ins_codes:
+    audit_instruments.append(row)
+    seen_ins_codes.add(str(row["ins_code"]))
+
+cancel_audit_summary = {
+    "symbols_selected": len(audit_instruments),
+    "symbol_date_checks": 0,
+    "history_successes": 0,
+    "history_failures": 0,
+    "dates_with_canceled_rows": 0,
+    "dates_with_unknown_status_rows": 0,
+    "dates_all_rows_flagged_canceled": 0,
+    "dates_with_zero_daily_volume_but_detail_rows": 0,
+    "dates_where_detail_volume_exceeds_daily": 0,
+    "dates_where_daily_volume_exceeds_detail": 0,
+}
+
+cancel_audit_results = []
+
+for instrument in audit_instruments:
+    instrument_code = str(instrument["ins_code"])
+    instrument_symbol = str(instrument["symbol"])
+    daily_url = (
+        "https://cdn.tsetmc.com/api/ClosingPrice/"
+        f"GetClosingPriceDailyList/{instrument_code}/0"
+    )
+
+    try:
+        daily_response = requests.get(
+            daily_url,
+            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            timeout=(8, 20),
+        )
+        daily_response.raise_for_status()
+        daily_payload = daily_response.json()
+        instrument_daily_rows = daily_payload.get("closingPriceDaily", [])
+        if not isinstance(instrument_daily_rows, list):
+            raise ValueError("closingPriceDaily is not a list")
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        print("cancel_audit_daily_history_unavailable:", instrument_symbol, repr(exc))
+        cancel_audit_summary["history_failures"] += 1
+        continue
+
+    candidate_days = [
+        item for item in instrument_daily_rows
+        if str(item.get("dEven", "")).isdigit()
+        and str(item.get("dEven", "")) >= CANCEL_AUDIT_START_DATE
+    ]
+    candidate_days = sorted(
+        candidate_days,
+        key=lambda item: str(item.get("dEven", "")),
+        reverse=True
+    )[:CANCEL_AUDIT_DAYS_PER_SYMBOL]
+
+    for daily_item in candidate_days:
+        audit_date = str(daily_item.get("dEven"))
+        daily_volume = _safe_number(daily_item.get("qTotTran5J"))
+        daily_count = _safe_number(daily_item.get("zTotTran"))
+        trade_url = (
+            "https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
+            f"{instrument_code}/{audit_date}/false"
+        )
+
+        cancel_audit_summary["symbol_date_checks"] += 1
+        try:
+            trade_response = requests.get(
+                trade_url,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                timeout=(8, 20),
+            )
+            trade_response.raise_for_status()
+            trade_payload = trade_response.json()
+            detail_rows = trade_payload.get("tradeHistory", [])
+            if not isinstance(detail_rows, list):
+                raise ValueError("tradeHistory is not a list")
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            print(
+                "cancel_audit_trade_history_unavailable:",
+                instrument_symbol, audit_date, repr(exc)
+            )
+            cancel_audit_summary["history_failures"] += 1
+            continue
+
+        cancel_audit_summary["history_successes"] += 1
+        status_counts = {"valid": 0, "canceled": 0, "unknown": 0}
+        status_volumes = {"valid": 0.0, "canceled": 0.0, "unknown": 0.0}
+        raw_volume = 0.0
+        ntran_values = []
+        exact_signatures = set()
+        exact_duplicate_rows = 0
+        missing_cancel_field_rows = 0
+        raw_cancel_values = {}
+
+        for trade in detail_rows:
+            cancel_value = trade.get("canceled")
+            status = _classify_canceled(cancel_value)
+            status_counts[status] += 1
+            raw_cancel_values[str(cancel_value)] = (
+                raw_cancel_values.get(str(cancel_value), 0) + 1
+            )
+            if "canceled" not in trade:
+                missing_cancel_field_rows += 1
+
+            volume_value = _safe_number(trade.get("qTitTran"))
+            if volume_value is not None:
+                raw_volume += volume_value
+                status_volumes[status] += volume_value
+
+            ntran_value = _safe_number(trade.get("nTran"))
+            if ntran_value is not None:
+                ntran_values.append(int(ntran_value))
+
+            signature = tuple(
+                (key, str(trade.get(key, "")))
+                for key in sorted(trade.keys())
+            )
+            if signature in exact_signatures:
+                exact_duplicate_rows += 1
+            else:
+                exact_signatures.add(signature)
+
+        unique_ntran = len(set(ntran_values))
+        repeated_ntran_extra_rows = len(ntran_values) - unique_ntran
+        volume_delta = (
+            raw_volume - daily_volume
+            if daily_volume is not None else None
+        )
+
+        if status_counts["canceled"] > 0:
+            cancel_audit_summary["dates_with_canceled_rows"] += 1
+        if status_counts["unknown"] > 0:
+            cancel_audit_summary["dates_with_unknown_status_rows"] += 1
+        if detail_rows and status_counts["canceled"] == len(detail_rows):
+            cancel_audit_summary["dates_all_rows_flagged_canceled"] += 1
+        if daily_volume == 0 and detail_rows:
+            cancel_audit_summary["dates_with_zero_daily_volume_but_detail_rows"] += 1
+        if volume_delta is not None and volume_delta > 1:
+            cancel_audit_summary["dates_where_detail_volume_exceeds_daily"] += 1
+        elif volume_delta is not None and volume_delta < -1:
+            cancel_audit_summary["dates_where_daily_volume_exceeds_detail"] += 1
+
+        result_item = {
+            "symbol": instrument_symbol,
+            "insCode": instrument_code,
+            "date": audit_date,
+            "daily_qTotTran5J": daily_volume,
+            "daily_zTotTran": daily_count,
+            "detail_rows": len(detail_rows),
+            "detail_raw_volume": raw_volume,
+            "detail_minus_daily_volume": volume_delta,
+            "status_row_counts": status_counts,
+            "status_volume_sums": status_volumes,
+            "raw_canceled_field_values": raw_cancel_values,
+            "rows_missing_canceled_field": missing_cancel_field_rows,
+            "nTran_rows": len(ntran_values),
+            "nTran_unique": unique_ntran,
+            "nTran_repeated_extra_rows": repeated_ntran_extra_rows,
+            "exact_duplicate_full_rows": exact_duplicate_rows,
+            "daily_count_minus_detail_rows": (
+                daily_count - len(detail_rows)
+                if daily_count is not None else None
+            ),
+            "daily_count_minus_unique_nTran": (
+                daily_count - unique_ntran
+                if daily_count is not None else None
+            ),
+            "trade_history_fields": (
+                sorted(detail_rows[0].keys()) if detail_rows else []
+            ),
+        }
+        cancel_audit_results.append(result_item)
+        print("multi_symbol_cancel_audit:", result_item)
+        time.sleep(0.15)
+
+print("multi_symbol_cancel_audit_summary:", cancel_audit_summary)
+print(
+    "Cancellation audit is diagnostic only. "
+    "A canceled flag is treated as source evidence, not as independently "
+    "verified exchange confirmation. Block instruments are not merged "
+    "into regular-symbol totals in this audit."
+)
+
 history = get_daily_history(row["ins_code"], pause=0)
 
 print("\nHistorical records:", len(history))
