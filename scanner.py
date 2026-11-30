@@ -27,6 +27,7 @@ from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
+from data.composite_scoring import calculate_composite_score
 
 
 MIN_HISTORY = 60
@@ -159,6 +160,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         "volume_audit": None,
         "volume_rule_included": None,
         "block_trade_status": "not_assessed",
+        "corporate_actions_status": "not_verified",
         "price_patterns": None,
         "price_action": None,
         "fibonacci": None,
@@ -593,6 +595,7 @@ def main():
     codal_ingestion = enrich_shortlist_with_codal(results, limit=TOP_N)
     print("CODAL DISCLOSURE DISCOVERY:", json.dumps(codal_ingestion, ensure_ascii=False), flush=True)
     for item in results:
+        item.update(calculate_composite_score(item))
         item.pop("_indicators", None)
 
     frame = pd.DataFrame(results)
