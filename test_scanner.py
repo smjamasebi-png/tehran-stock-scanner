@@ -58,6 +58,29 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["risk_per_share"] == 26.0
     assert plan["target_1_2R"] == 172.0
     assert plan["target_2_3R"] == 198.0
+    assert plan["pullback_entry_status"] == "wait_for_deeper_pullback"
+    assert plan["pullback_entry_low"] is None
+    assert plan["breakout_trigger"] == 124.4
+    assert plan["breakout_retest_zone_low"] == 123.7
+    assert plan["breakout_retest_zone_high"] == 124.7
+    assert plan["breakout_stop_loss"] == 122.4
+    assert plan["breakout_target_1"] == 128.4
+    assert plan["breakout_target_2"] == 130.4
+    assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v2"
+
+
+def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
+    rows = [{"close": 100.0, "high": 105.0, "low": 95.0, "ATR_14": 2.0} for _ in range(21)]
+    rows[-1].update({"close": 98.0, "high": 100.0, "low": 96.0, "ATR_14": 2.0})
+    plan = build_trade_plan(pd.DataFrame(rows))
+    assert plan["pullback_entry_status"] == "available"
+    assert plan["pullback_entry_low"] == 95.0
+    assert plan["pullback_entry_high"] == 96.0
+    assert plan["pullback_stop_loss"] == 93.8
+    assert plan["pullback_target_1"] == 98.9
+    assert plan["pullback_target_2"] == 100.6
+    assert plan["pullback_target_1_zone_low"] == 98.5
+    assert plan["pullback_target_1_zone_high"] == 99.3
 
 
 def test_trade_plan_requires_sufficient_history_and_atr():

@@ -74,6 +74,23 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         lambda value: value.get("status", "unavailable")
         if isinstance(value, dict) else "unavailable"
     )
+    # Flatten the actionable zones for convenient spreadsheet review.
+    plan_fields = (
+        "pullback_entry_low", "pullback_entry_high", "pullback_stop_loss",
+        "pullback_target_1_zone_low", "pullback_target_1_zone_high",
+        "pullback_target_2_zone_low", "pullback_target_2_zone_high",
+        "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
+        "breakout_stop_loss", "breakout_target_1_zone_low", "breakout_target_1_zone_high",
+        "breakout_target_2_zone_low", "breakout_target_2_zone_high",
+    )
+    for field in plan_fields:
+        data[field] = data["trade_plan"].map(
+            lambda value: value.get(field) if isinstance(value, dict) else None
+        )
+    for field in ("pullback_entry_status", "breakout_status"):
+        data[field] = data["trade_plan"].map(
+            lambda value: value.get(field, "unavailable") if isinstance(value, dict) else "unavailable"
+        )
     data["coverage_pct"] = data["available_points"]
     data["reason_summary"] = data["reasons"].map(
         lambda values: " | ".join(str(x) for x in values)

@@ -54,6 +54,8 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
     assert top_csv["rank"].tolist() == list(range(1, 21))
     assert all(x["volume_audit_status"] == "verified"
                for x in result["lists"]["ready_for_entry_review_10"])
+    assert "pullback_entry_low" in top_csv.columns
+    assert "breakout_trigger" in top_csv.columns
     ready_codes = {x["ins_code"] for x in result["lists"]["ready_for_entry_review_10"]}
     watch_codes = {x["ins_code"] for x in result["lists"]["watchlist_5"]}
     assert ready_codes.isdisjoint(watch_codes)

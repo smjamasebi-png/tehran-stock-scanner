@@ -52,3 +52,22 @@ Unavailable pillars are excluded from the weighted mean and lower the reported e
 - `reports/scan_summary.json`
 - Separate fund-only outputs and walk-forward backtest artifacts, including composite-score bucket summaries (`reports/composite_score_walkforward_buckets.csv`).
 
+
+
+## Entry and exit price zones
+
+Each symbol reports two conditional setups rather than a single buy price:
+
+- **Pullback entry:** based on prior 20-session support and ATR(14). It is published
+  only when support is within 2 ATR of the latest close; otherwise the scanner says
+  to wait for a deeper pullback.
+- **Breakout entry:** resistance plus an ATR buffer is the confirmation trigger.
+  The retest band is shown separately; merely touching the trigger is not an entry.
+- **Stops and exits:** each setup has its own invalidation level, 2R/3R targets,
+  and ATR-based target zones for staged profit-taking.
+- Candidate CSVs flatten the principal entry, stop and target-zone fields while
+  retaining the full structured `trade_plan` in JSON reports.
+
+These are conditional chart references, not orders or guaranteed fills. Confirm
+latest regular-trade prices, cancellation reconciliation, liquidity, market regime
+and corporate-action adjustment status before acting.
