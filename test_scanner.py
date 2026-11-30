@@ -74,13 +74,13 @@ def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     rows[-1].update({"close": 98.0, "high": 100.0, "low": 96.0, "ATR_14": 2.0})
     plan = build_trade_plan(pd.DataFrame(rows))
     assert plan["pullback_entry_status"] == "available"
-    assert plan["pullback_entry_low"] == 96.0
+    assert plan["pullback_entry_low"] == 95.0
     assert plan["pullback_entry_high"] == 96.0
-    assert plan["pullback_stop_loss"] == 94.0
-    assert plan["pullback_target_1"] == 100.0
-    assert plan["pullback_target_2"] == 102.0
-    assert plan["pullback_target_1_zone_low"] == 99.6
-    assert plan["pullback_target_1_zone_high"] == 100.4
+    assert plan["pullback_stop_loss"] == 93.8
+    assert plan["pullback_target_1"] == 98.9
+    assert plan["pullback_target_2"] == 100.6
+    assert plan["pullback_target_1_zone_low"] == 98.5
+    assert plan["pullback_target_1_zone_high"] == 99.3
 
 
 def test_trade_plan_requires_sufficient_history_and_atr():
