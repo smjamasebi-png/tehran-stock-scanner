@@ -1,9 +1,9 @@
-name: TSETMC Trade History Mode Comparison
+name: TSETMC Issuer Segment Audit
 
 on:
   push:
     branches:
-      - diagnostic/tsetmc-mode-comparison
+      - diagnostic/tal-segment-audit
     paths:
       - .github/workflows/tsetmc-live-audit.yml
       - tsetmc_segment_audit.py
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tsetmc-mode-comparison
+  group: tsetmc-segment-audit
   cancel-in-progress: false
 
 jobs:
