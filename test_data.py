@@ -1333,6 +1333,79 @@ for requested_symbol in CANCEL_AUDIT_SYMBOLS[:CANCEL_AUDIT_SYMBOL_LIMIT]:
             "flow": candidate.get("flow"),
             "flowTitle": candidate.get("flowTitle"),
         })
+
+        # Diagnostic-only audit of all TSETMC related instrument codes.
+        # These aliases may represent different trading boards or instrument
+        # states; none is assumed to be a block instrument without evidence.
+        related_code_roles = {
+            "primary": candidate.get("insCode"),
+            "secondary": candidate.get("insCode2"),
+            "tertiary": candidate.get("insCode3"),
+            "quaternary": candidate.get("insCode4"),
+        }
+        related_code_seen = set()
+        for code_role, related_code in related_code_roles.items():
+            related_code = str(related_code or "").strip()
+            if not related_code or related_code in related_code_seen:
+                continue
+            related_code_seen.add(related_code)
+            related_audit = {
+                "requested_symbol": requested_symbol,
+                "role": code_role,
+                "insCode": related_code,
+                "identity_status": "UNAVAILABLE",
+                "daily_status": "UNAVAILABLE",
+            }
+            try:
+                identity_response = requests.get(
+                    "https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/"
+                    + related_code,
+                    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                    timeout=(8, 20),
+                )
+                identity_response.raise_for_status()
+                identity_payload = identity_response.json()
+                identity = identity_payload.get("instrumentIdentity", {})
+                if not isinstance(identity, dict):
+                    raise ValueError("instrumentIdentity is not an object")
+                related_audit["identity_status"] = "OK"
+                related_audit["identity"] = {
+                    key: identity.get(key)
+                    for key in (
+                        "lVal18AFC", "lVal30", "cValMne", "cIsin",
+                        "instrumentID", "flow", "flowTitle",
+                        "cgrValCot", "cgrValCotTitle", "yMarNSC",
+                        "baseVol", "zTitad",
+                    )
+                }
+            except Exception as exc:
+                related_audit["identity_error"] = repr(exc)
+            try:
+                related_daily_response = requests.get(
+                    "https://cdn.tsetmc.com/api/ClosingPrice/"
+                    f"GetClosingPriceDailyList/{related_code}/0",
+                    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                    timeout=(8, 20),
+                )
+                related_daily_response.raise_for_status()
+                related_daily_payload = related_daily_response.json()
+                related_daily_rows = related_daily_payload.get("closingPriceDaily", [])
+                if not isinstance(related_daily_rows, list):
+                    raise ValueError("closingPriceDaily is not a list")
+                related_audit["daily_status"] = "OK"
+                related_audit["recent_daily"] = [
+                    {
+                        "date": str(item.get("dEven")),
+                        "volume": item.get("qTotTran5J"),
+                        "trade_count": item.get("zTotTran"),
+                        "value": item.get("qTotCap"),
+                    }
+                    for item in related_daily_rows[:5]
+                ]
+            except Exception as exc:
+                related_audit["daily_error"] = repr(exc)
+            print("multi_symbol_related_instrument_audit:", related_audit)
+            time.sleep(0.08)
     except (requests.RequestException, ValueError, TypeError) as exc:
         print("cancel_audit_symbol_search_failed:", requested_symbol, repr(exc))
     time.sleep(0.1)
