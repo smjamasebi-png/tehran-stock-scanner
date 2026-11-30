@@ -111,7 +111,15 @@ def relative_strength(history: pd.DataFrame, benchmark: pd.DataFrame | None, win
     stock = _valid_ohlcv(history)
     if benchmark is None:
         return {"status": "benchmark_unavailable", "windows": {}}
-    market = _valid_ohlcv(benchmark)
+    market = benchmark.copy() if isinstance(benchmark, pd.DataFrame) else pd.DataFrame()
+    if not market.empty and {"date", "close"}.issubset(market.columns):
+        market["date"] = pd.to_numeric(market["date"], errors="coerce")
+        market["close"] = pd.to_numeric(market["close"], errors="coerce")
+        market = market.dropna(subset=["date", "close"])
+        market = market[(market["date"] > 0) & (market["close"] > 0)]
+        market = market.drop_duplicates("date", keep="last").sort_values("date")
+    else:
+        market = pd.DataFrame()
     if stock.empty or market.empty:
         return {"status": "insufficient_data", "windows": {}}
     joined = stock[["date", "close"]].merge(
@@ -132,7 +140,7 @@ def relative_strength(history: pd.DataFrame, benchmark: pd.DataFrame | None, win
     return {"status": "ok", "windows": output}
 
 
-def market_breadth(snapshot: pd.DataFrame) -> dict:
+def market_breadth(snapshot: pd.DataFrame, sector_column: str = "csv") -> dict:
     """Snapshot breadth from explicit last/previous close fields; excludes invalid rows."""
     if snapshot is None or snapshot.empty or not {"close", "previous_close"}.issubset(snapshot.columns):
         return {"status": "unavailable"}
@@ -142,12 +150,27 @@ def market_breadth(snapshot: pd.DataFrame) -> dict:
     delta = close[valid] - previous[valid]
     advances, declines, unchanged = int((delta > 0).sum()), int((delta < 0).sum()), int((delta == 0).sum())
     total = advances + declines + unchanged
-    return {
+    result = {
         "status": "ok", "valid_instruments": total,
         "advancers": advances, "decliners": declines, "unchanged": unchanged,
         "advance_decline_ratio": round(advances / declines, 3) if declines else None,
         "advance_pct": round(100 * advances / total, 2) if total else None,
     }
+    if sector_column in snapshot.columns:
+        sectors = {}
+        sector_values = snapshot.loc[valid, sector_column].astype(str).str.strip()
+        for code in sorted(set(sector_values) - {"", "nan", "None"}):
+            mask = sector_values == code
+            changes = delta.loc[mask]
+            up, down, flat = int((changes > 0).sum()), int((changes < 0).sum()), int((changes == 0).sum())
+            count = up + down + flat
+            sectors[code] = {
+                "instruments": count, "advancers": up, "decliners": down,
+                "unchanged": flat,
+                "advance_pct": round(100 * up / count, 2) if count else None,
+            }
+        result["sector_breadth"] = sectors
+    return result
 
 
 def risk_diagnostics(history: pd.DataFrame) -> dict:
