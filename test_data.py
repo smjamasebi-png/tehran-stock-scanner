@@ -1,6 +1,7 @@
 from data.market_data import get_market_watch, get_daily_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
+from data.trade_data import audit_trade_history
 
 import numpy as np
 import pandas as pd
@@ -1425,6 +1426,22 @@ for instrument in audit_instruments:
             continue
 
         cancel_audit_summary["history_successes"] += 1
+
+        # Run the new conservative helper against the exact same live TSETMC
+        # payload and daily reference used by the legacy diagnostic below.
+        # This is audit-only: it does not modify OHLCV or scanner inputs.
+        module_enriched_rows, module_audit = audit_trade_history(
+            detail_rows,
+            daily_volume=daily_volume,
+            daily_count=daily_count,
+        )
+        print("trade_data_module_audit:", {
+            "symbol": instrument_symbol,
+            "insCode": instrument_code,
+            "date": audit_date,
+            **module_audit,
+        })
+
         status_counts = {"valid": 0, "canceled": 0, "unknown": 0}
         status_volumes = {"valid": 0.0, "canceled": 0.0, "unknown": 0.0}
         raw_volume = 0.0
