@@ -52,7 +52,8 @@ class WalkForwardBacktestTests(unittest.TestCase):
         quality = result["audit"]["quality"]
         self.assertEqual(quality["open_outside_high_low_rows"], 1)
         self.assertEqual(quality["close_outside_high_low_rows"], 1)
-        self.assertEqual(result["audit"]["excluded_invalid_rows"], 2)
+        self.assertEqual(result["audit"]["excluded_invalid_rows"], 1)
+        self.assertEqual(result["audit"]["usable_rows"], 99)
 
     def test_duplicate_dates_are_reported_before_deduplication(self):
         frame = synthetic_history(100)
@@ -102,6 +103,15 @@ class WalkForwardBacktestTests(unittest.TestCase):
             run_walk_forward_backtest(frame, instrument_type="mixed")
         with self.assertRaises(ValueError):
             run_walk_forward_backtest(frame, round_trip_cost_bps=-1)
+
+
+    def test_composite_backtest_keeps_official_close_outside_intraday_range(self):
+        frame = synthetic_history(125)
+        frame.loc[70, "close"] = frame.loc[70, "high"] + 3
+        result = run_composite_score_walk_forward(frame, min_history=60, horizons=(5,))
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["audit"]["close_outside_high_low_rows"], 1)
+        self.assertEqual(result["audit"]["usable_rows"], 125)
 
 
 if __name__ == "__main__":
