@@ -103,3 +103,7 @@ def test_lists_rank_by_composite_score_when_available(tmp_path):
     result = build_candidate_lists(pd.DataFrame([a, b]), tmp_path)
     assert result["lists"]["top_20_stocks"][0]["symbol"] == "COMPOSITE_HIGH"
     assert result["lists"]["top_20_stocks"][0]["composite_score"] == 88
+    ready_symbols = {x["symbol"] for x in result["lists"]["ready_for_entry_review_10"]}
+    watch_symbols = {x["symbol"] for x in result["lists"]["watchlist_5"]}
+    assert "COMPOSITE_HIGH" in ready_symbols
+    assert "TECH_HIGH" in watch_symbols
