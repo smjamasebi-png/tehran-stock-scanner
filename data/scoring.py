@@ -68,14 +68,19 @@ def _component_values(row):
     out["sma20_above_sma50"] = _ratio_grade(v["SMA_20"], v["SMA_50"], 0.05)
     out["ema12_above_ema26"] = _ratio_grade(v["EMA_12"], v["EMA_26"], 0.03)
 
-    cloud_values = (
-        _ratio_grade(v["close"], max(v["ICHIMOKU_CLOUD_A_NOW"], v["ICHIMOKU_CLOUD_B_NOW"]), 0.04)
-        if all(v[k] is not None for k in ("close", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW")) else None,
-        _ratio_grade(v["ICHIMOKU_TENKAN"], v["ICHIMOKU_KIJUN"], 0.03),
-        _ratio_grade(v["close"], v["ICHIMOKU_KIJUN"], 0.04),
+    cloud_keys = (
+        "close", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
+        "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN",
     )
-    usable_cloud = [x for x in cloud_values if x is not None]
-    out["ichimoku_bullish"] = sum(usable_cloud) / len(usable_cloud) if usable_cloud else None
+    if all(v[k] is not None for k in cloud_keys):
+        cloud_values = (
+            _ratio_grade(v["close"], max(v["ICHIMOKU_CLOUD_A_NOW"], v["ICHIMOKU_CLOUD_B_NOW"]), 0.04),
+            _ratio_grade(v["ICHIMOKU_TENKAN"], v["ICHIMOKU_KIJUN"], 0.03),
+            _ratio_grade(v["close"], v["ICHIMOKU_KIJUN"], 0.04),
+        )
+        out["ichimoku_bullish"] = sum(cloud_values) / len(cloud_values)
+    else:
+        out["ichimoku_bullish"] = None
 
     st, sar = v["SUPERTREND_DIRECTION"], v["SAR_DIRECTION"]
     out["trend_state_consensus"] = (
