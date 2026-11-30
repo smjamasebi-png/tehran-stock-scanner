@@ -353,6 +353,15 @@ comparison_dates = [
     for item in (primary_audit_item or {}).get("daily_latest_samples", [])[:3]
     if item.get("dEven") is not None
 ]
+def _related_audit_number(value):
+    """Local numeric parser; this audit block runs before the later helpers."""
+    try:
+        number = float(value)
+        return number if np.isfinite(number) else None
+    except (TypeError, ValueError):
+        return None
+
+
 related_trade_audit = []
 for code_item in related_code_audit:
     identity = code_item.get("identity_sample")
@@ -377,15 +386,15 @@ for code_item in related_code_audit:
             "flow": identity.get("flow"),
             "date": audit_date,
             "daily_volume": (
-                _safe_number(daily_item.get("qTotTran5J"))
+                _related_audit_number(daily_item.get("qTotTran5J"))
                 if daily_item else None
             ),
             "daily_value": (
-                _safe_number(daily_item.get("qTotCap"))
+                _related_audit_number(daily_item.get("qTotCap"))
                 if daily_item else None
             ),
             "daily_trade_count": (
-                _safe_number(daily_item.get("zTotTran"))
+                _related_audit_number(daily_item.get("zTotTran"))
                 if daily_item else None
             ),
             "trade_history_status": "NO_DAILY_ROW" if daily_item is None else "UNAVAILABLE",
