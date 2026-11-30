@@ -197,7 +197,9 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
     valid = data["date"].notna() & (data["date"] > 0)
     valid &= ~price_missing_or_nonpositive
     valid &= ~volume_missing_or_negative & ~zero_volume
-    valid &= ~high_below_low & ~open_outside_range & ~close_outside_range
+    valid &= ~high_below_low & ~open_outside_range
+    # Official closing price can legitimately differ from the intraday traded range;
+    # retain it for close-based exits and report the discrepancy diagnostically.
 
     excluded_rows = int((~valid).sum())
     audit_quality = {
@@ -317,7 +319,8 @@ def run_composite_score_walk_forward(history: pd.DataFrame, *,
     for col in required: data[col]=pd.to_numeric(data[col],errors="coerce")
     data=data.dropna(subset=list(required))
     data=data[(data["date"]>0)&(data["open"]>0)&(data["high"]>0)&(data["low"]>0)&(data["close"]>0)&(data["volume"]>0)]
-    data=data[(data["high"]>=data["low"])&data["open"].between(data["low"],data["high"])&data["close"].between(data["low"],data["high"])]
+    close_outside_range = ~data["close"].between(data["low"], data["high"])
+    data=data[(data["high"]>=data["low"])&data["open"].between(data["low"],data["high"])]
     data=data.sort_values("date").drop_duplicates("date",keep="last").reset_index(drop=True)
     if len(data)<min_history+max(horizons):
         return {"status":"insufficient_history","trades":[],"summary":[],"audit":{"usable_rows":len(data),"min_history":min_history,"max_horizon":max(horizons)}}
@@ -417,6 +420,7 @@ def run_composite_score_walk_forward(history: pd.DataFrame, *,
         "status":"completed","trades":trades,"summary":summary,"score_buckets":buckets,
         "audit":{
             "input_rows":int(len(history)),"usable_rows":int(len(data)),
+            "close_outside_high_low_rows":int(close_outside_range.sum()),
             "signals_skipped":int(skipped),"round_trip_cost_bps":float(round_trip_cost_bps),
             "horizons":list(horizons),"min_history":int(min_history),
             "lookahead_policy":"each score uses only the historical prefix through signal_date; entry at next session open; exit at close after N sessions",
