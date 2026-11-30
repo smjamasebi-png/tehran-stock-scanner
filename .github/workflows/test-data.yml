@@ -36,3 +36,6 @@ jobs:
 
       - name: Run deterministic market data unit tests
         run: python test_market_data_unit.py
+
+      - name: Run fund-unit scorer tests
+        run: python test_fund_scoring.py
