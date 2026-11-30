@@ -1,77 +1,204 @@
-"""Bounded identity and trade-volume audit for issuer market-watch segments."""
+"""Conservative TSETMC segment, trade, and post-session notice audit.
+
+The endpoint is undocumented. This script reports evidence and mismatches; it
+never treats a zero canceled flag as proof that no later supervisory annulment
+occurred. Block/numbered symbols are audited independently and never merged
+into the ordinary symbol.
+"""
 import json
+import os
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
+
 import requests
 from data.trade_history import reconcile_trade_history
 
 BASE = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 TARGETS = {"خودرو", "خودرو2", "خودرو3", "خودرو4", "شستا", "شستا2", "شستا3", "شستا4"}
-AUDIT_DATE = "20261129"
+AUDIT_DATE = os.getenv("AUDIT_DATE", "20261129")
 OUT = Path("tsetmc_segment_audit.json")
+CANCEL_WORDS = ("ابطال", "عدم تایید", "عدم تأیید", "تایید نشدن", "تأیید نشدن")
 
 
 def get(path):
-    r = requests.get(f"{BASE}/{path}", headers=HEADERS, timeout=(8, 25))
-    r.raise_for_status()
-    return r.json()
+    response = requests.get(f"{BASE}/{path}", headers=HEADERS, timeout=(8, 25))
+    response.raise_for_status()
+    return response.json()
+
+
+def rows_from(payload, key):
+    value = payload.get(key, []) if isinstance(payload, dict) else []
+    return value if isinstance(value, list) else []
+
+
+def segment_info(symbol):
+    match = re.fullmatch(r"(.+?)([234])", symbol)
+    if not match:
+        return {"canonical_symbol": symbol, "suffix": None, "segment": "ordinary"}
+    suffix = match.group(2)
+    labels = {
+        "2": "numbered_segment_2 (commonly block board; verify identity metadata)",
+        "3": "numbered_segment_3 (keep separate; do not assume ordinary/block)",
+        "4": "numbered_segment_4 (keep separate; do not assume ordinary/block)",
+    }
+    return {"canonical_symbol": match.group(1), "suffix": suffix, "segment": labels[suffix]}
+
+
+def volume_sum(rows):
+    total = 0.0
+    missing = 0
+    for row in rows:
+        try:
+            total += float(row.get("qTitTran"))
+        except (TypeError, ValueError):
+            missing += 1
+    return {"rows": len(rows), "volume_sum": total, "missing_volume_rows": missing}
+
+
+def message_summary(payload):
+    messages = rows_from(payload, "msg")
+    selected = []
+    for msg in messages:
+        title = str(msg.get("tseTitle", ""))
+        desc = str(msg.get("tseDesc", ""))
+        combined = title + " " + desc
+        if any(word in combined for word in CANCEL_WORDS):
+            selected.append({"date": msg.get("dEven"), "time": msg.get("hEven"),
+                             "title": title, "description": desc[:2000]})
+    return {"message_count": len(messages), "cancellation_related": selected}
 
 
 def main():
-    report = {"started_at_utc": datetime.now(timezone.utc).isoformat(),
-              "audit_date": AUDIT_DATE, "targets": [], "errors": []}
-    rows = get("ClosingPrice/GetMarketWatch").get("marketwatch", [])
-    for row in rows:
+    report = {
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "audit_date": AUDIT_DATE,
+        "policy": {
+            "numbered_segments_are_not_merged": True,
+            "zero_canceled_flag_is_not_proof_of_no_later_annulment": True,
+            "final_annulment_confirmation_requires_post_session_supervisory_evidence": True,
+        },
+        "targets": [],
+        "errors": [],
+    }
+
+    market_rows = rows_from(get("ClosingPrice/GetMarketWatch"), "marketwatch")
+    for row in market_rows:
         symbol = str(row.get("lva", "")).strip()
         if symbol not in TARGETS:
             continue
+
         code = str(row.get("insCode", ""))
-        item = {"symbol": symbol, "ins_code": code,
-                "marketwatch": {k: row.get(k) for k in ("pDrCotVal","pcl","qtj","qtc","vc")}}
-        for label, path in (
-            ("identity", f"Instrument/GetInstrumentIdentity/{code}"),
-            ("daily", f"ClosingPrice/GetClosingPriceDailyList/{code}/0"),
-        ):
-            try:
-                payload = get(path)
-                item[label] = payload
-                if label == "daily":
-                    daily_rows = payload.get("closingPriceDaily", [])
-                    matching = [x for x in daily_rows if str(x.get("dEven")) == AUDIT_DATE]
-                    item["daily_audit_row"] = matching[-1] if matching else (daily_rows[-1] if daily_rows else None)
-            except Exception as exc:
-                item[label + "_error"] = repr(exc)
+        item = {
+            "symbol": symbol,
+            "ins_code": code,
+            "segment": segment_info(symbol),
+            "marketwatch_fields": {k: row.get(k) for k in (
+                "lva", "l30", "insCode", "cgrValCot", "cs", "flow",
+                "pDrCotVal", "pcl", "qtj", "qtc", "vc"
+            )},
+        }
+
+        # Identity/board metadata: useful to distinguish similarly named instruments.
         try:
-            trade_rows = get(f"Trade/GetTradeHistory/{code}/{AUDIT_DATE}/false").get("tradeHistory", [])
-            rec = reconcile_trade_history(trade_rows, daily_volume=(item.get("daily_audit_row") or {}).get("qTotTran5J"))
-            item["trade_history_audit"] = {
-                "raw_rows": rec["raw_row_count"], "unique_rows": rec["unique_row_count"],
-                "exact_duplicates": rec["exact_duplicate_rows"],
-                "status_counts": rec["status_row_counts"],
-                "status_volume_sums": rec["status_volume_sums"],
-                "missing_volume_rows": rec["missing_volume_rows"],
-                "status_complete": rec["status_complete"],
-                "valid_volume_matches_daily": rec["valid_volume_matches_daily"],
-                "valid_volume_minus_daily": rec["valid_volume_minus_daily"],
-                "canceled_field_values": dict(Counter(str(x.get("canceled")) for x in trade_rows)),
-                "row_fields": sorted({k for x in trade_rows if isinstance(x, dict) for k in x}),
-                "sample_rows": trade_rows[:2],
+            identity_payload = get(f"Instrument/GetInstrumentIdentity/{code}")
+            identity = identity_payload.get("instrumentIdentity", identity_payload)
+            item["identity_summary"] = {
+                k: identity.get(k) for k in (
+                    "insCode", "lVal18AFC", "lVal30", "cgrValCot",
+                    "cgrValCotTitle", "flow", "flowTitle", "cs", "cSoc30"
+                ) if isinstance(identity, dict) and k in identity
+            }
+            item["identity_loaded"] = bool(identity)
+        except Exception as exc:
+            item["identity_error"] = repr(exc)
+
+        # Daily final snapshot for the selected date.
+        daily_row = None
+        try:
+            daily_payload = get(f"ClosingPrice/GetClosingPriceDailyList/{code}/0")
+            daily_rows = rows_from(daily_payload, "closingPriceDaily")
+            matching = [x for x in daily_rows if str(x.get("dEven")) == AUDIT_DATE]
+            daily_row = matching[-1] if matching else None
+            item["daily_audit_row"] = daily_row
+        except Exception as exc:
+            item["daily_error"] = repr(exc)
+
+        # Compare summarized and detailed modes. The detailed false mode is the
+        # source used for per-trade cancellation flags and exact de-duplication.
+        mode_results = {}
+        for mode in ("true", "false"):
+            try:
+                payload = get(f"Trade/GetTradeHistory/{code}/{AUDIT_DATE}/{mode}")
+                trades = rows_from(payload, "tradeHistory")
+                mode_results[mode] = volume_sum(trades)
+                if mode == "false":
+                    detailed_rows = trades
+            except Exception as exc:
+                mode_results[mode] = {"error": repr(exc)}
+                if mode == "false":
+                    detailed_rows = []
+
+        item["trade_history_modes"] = mode_results
+        try:
+            daily_volume = (daily_row or {}).get("qTotTran5J")
+            audit = reconcile_trade_history(detailed_rows, daily_volume=daily_volume)
+            item["trade_audit"] = {
+                "raw_rows": audit["raw_row_count"],
+                "unique_rows": audit["unique_row_count"],
+                "exact_duplicates": audit["exact_duplicate_rows"],
+                "exact_duplicate_volume": audit["exact_duplicate_volume"],
+                "status_counts": audit["status_row_counts"],
+                "status_volume_sums": audit["status_volume_sums"],
+                "missing_volume_rows": audit["missing_volume_rows"],
+                "status_complete": audit["status_complete"],
+                "daily_volume": audit["daily_volume"],
+                "valid_volume_matches_daily": audit["valid_volume_matches_daily"],
+                "valid_volume_minus_daily": audit["valid_volume_minus_daily"],
+                "canceled_field_values": dict(Counter(
+                    str(x.get("canceled")) for x in detailed_rows
+                )),
+                "row_fields": sorted({
+                    k for x in detailed_rows if isinstance(x, dict) for k in x
+                }),
+                "sample_rows": detailed_rows[:2],
             }
         except Exception as exc:
-            item["trade_history_error"] = repr(exc)
+            item["trade_audit_error"] = repr(exc)
+
+        # Symbol-specific notices can disclose partial/non-approval of trades.
+        try:
+            notice_payload = get(f"Msg/GetMsgByInsCode/{code}")
+            item["issuer_notice_audit"] = message_summary(notice_payload)
+        except Exception as exc:
+            item["issuer_notice_error"] = repr(exc)
+
         report["targets"].append(item)
         OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-        print(json.dumps({"symbol": symbol, "ins_code": code,
-                          "identity_loaded": "identity" in item,
-                          "trade_audit": item.get("trade_history_audit", item.get("trade_history_error"))},
-                         ensure_ascii=False, default=str), flush=True)
+        print(json.dumps({
+            "symbol": symbol,
+            "segment": item["segment"],
+            "trade_audit": item.get("trade_audit", item.get("trade_audit_error")),
+            "trade_history_modes": mode_results,
+            "issuer_notices": item.get("issuer_notice_audit", item.get("issuer_notice_error")),
+        }, ensure_ascii=False, default=str), flush=True)
+
     found = {x["symbol"] for x in report["targets"]}
     report["missing_symbols"] = sorted(TARGETS - found)
     report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+    report["overall_assessment"] = (
+        "evidence_collected_but_supervisory_annulment_not_proven"
+        if report["targets"] else "no_target_data_received"
+    )
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    print(json.dumps({"found": sorted(found), "missing": report["missing_symbols"]}, ensure_ascii=False), flush=True)
+    print(json.dumps({
+        "found": sorted(found),
+        "missing": report["missing_symbols"],
+        "assessment": report["overall_assessment"],
+    }, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
