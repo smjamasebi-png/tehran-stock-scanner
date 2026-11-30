@@ -25,7 +25,7 @@ DEFAULT_LOOKBACK = 250
 def _select_universe(path: Path, limit: int) -> list[dict]:
     if not path.exists():
         return []
-    frame = pd.read_csv(path)
+    frame = pd.read_csv(path, dtype={"symbol": "string", "ins_code": "string"})
     required = {"symbol", "ins_code"}
     if not required.issubset(frame.columns):
         raise ValueError(f"{path} must contain columns {sorted(required)}")
