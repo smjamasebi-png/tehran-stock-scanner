@@ -31,7 +31,7 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     if history.empty:
         return history, audit
 
-    numeric = ["close", "high", "low", "volume"]
+    numeric = ["close", "last", "high", "low", "volume"]
     for column in numeric:
         history[column] = pd.to_numeric(history[column], errors="coerce")
 
@@ -42,7 +42,7 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         & (history[numeric] > 0).all(axis=1)
         & (history["high"] >= history["low"])
         & (history["close"] >= history["low"])
-        & (history["close"] <= history["high"])
+        & (history["close"] <= history["high"])\n        & (history["last"] >= history["low"])\n        & (history["last"] <= history["high"])
     )
     cleaned = history.loc[valid].copy().reset_index(drop=True)
     audit["usable_records"] = len(cleaned)
