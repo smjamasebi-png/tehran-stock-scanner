@@ -142,3 +142,45 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
         time.sleep(pause)
 
     return df
+
+
+def get_trade_history(ins_code, date, mode="false"):
+    """Fetch raw TSETMC trade details for one instrument and trading date.
+
+    The endpoint mode is explicit because true/false produce different row
+    granularities. Callers must reconcile the returned rows before using them.
+    """
+    normalized_mode = str(mode).strip().lower()
+    if normalized_mode not in {"true", "false"}:
+        raise ValueError("mode must be 'true' or 'false'")
+    date_text = str(date).strip()
+    if not date_text.isdigit():
+        raise ValueError("date must contain only digits (YYYYMMDD)")
+    url = (
+        f"{BASE_URL}/Trade/GetTradeHistory/"
+        f"{ins_code}/{date_text}/{normalized_mode}"
+    )
+    # TSETMC CDN occasionally returns transient 502/503/504 responses.
+    # Retry only transient transport/server failures; never hide client errors.
+    transient_statuses = {429, 500, 502, 503, 504}
+    response = None
+    for attempt in range(4):
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=(8, 20))
+            if response.status_code in transient_statuses and attempt < 3:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            response.raise_for_status()
+            break
+        except requests.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status not in transient_statuses or attempt >= 3:
+                raise
+            time.sleep(0.5 * (2 ** attempt))
+    if response is None:
+        raise requests.RequestException("TSETMC trade-history request failed after retries")
+    payload = response.json()
+    rows = payload.get("tradeHistory", [])
+    if not isinstance(rows, list):
+        raise ValueError("tradeHistory is not a list")
+    return rows

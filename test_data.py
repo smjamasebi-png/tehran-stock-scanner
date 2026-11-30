@@ -1,4 +1,5 @@
-from data.market_data import get_market_watch, get_daily_history
+from data.market_data import get_market_watch, get_daily_history, get_trade_history
+from data.trade_history import reconcile_trade_history, prepare_valid_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 
@@ -6,6 +7,41 @@ import numpy as np
 import pandas as pd
 import requests
 import time
+from unittest.mock import patch
+
+
+def test_trade_history_transient_retry():
+    """A transient CDN 502 should be retried and then parsed successfully."""
+    class FakeResponse:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(
+                    f"HTTP {self.status_code}", response=self
+                )
+
+        def json(self):
+            return self._payload
+
+    with patch(
+        "data.market_data.requests.get",
+        side_effect=[
+            FakeResponse(502),
+            FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
+        ],
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        rows = get_trade_history("12345", "20261129", mode="false")
+
+    if len(mocked_get.call_args_list) != 2:
+        raise AssertionError("Transient 502 response was not retried exactly once.")
+    if rows != [{"nTran": 1}]:
+        raise AssertionError(f"Unexpected trade-history retry result: {rows!r}")
+    if not mocked_sleep.called:
+        raise AssertionError("Retry backoff was not applied.")
+    print("Trade-history transient HTTP retry: PASSED")
 
 
 def test_data_quality_audit():
@@ -137,6 +173,64 @@ def test_ichimoku_no_lookahead():
     print("Cloud B NOW:", actual_b)
 
 
+
+def test_trade_history_reconciliation():
+    """Verify exact-copy removal, canceled exclusion, and unknown quarantine."""
+    first = {
+        "nTran": 5, "hEven": 90000, "pTran": 100,
+        "qTitTran": 100, "canceled": 0
+    }
+    rows = [
+        first,
+        dict(first),
+        {
+            "nTran": 5, "hEven": 90100, "pTran": 100,
+            "qTitTran": 50, "canceled": 0
+        },
+        {
+            "nTran": 6, "hEven": 90200, "pTran": 100,
+            "qTitTran": 10, "canceled": 1
+        },
+        {
+            "nTran": 7, "hEven": 90300, "pTran": 100,
+            "qTitTran": 7
+        },
+    ]
+
+    report = reconcile_trade_history(rows, daily_volume=150)
+    expected = {
+        "raw_row_count": 5,
+        "unique_row_count": 4,
+        "exact_duplicate_rows": 1,
+        "status_row_counts": {"valid": 2, "canceled": 1, "unknown": 1},
+        "valid_volume": 150.0,
+        "canceled_volume": 10.0,
+        "unknown_volume": 7.0,
+        "status_complete": False,
+        "valid_volume_matches_daily": False,
+    }
+    for key, value in expected.items():
+        if report[key] != value:
+            raise AssertionError(
+                f"Trade-history reconciliation mismatch for {key}: "
+                f"{report[key]!r} != {value!r}"
+            )
+
+    clean_rows = prepare_valid_trade_history(rows)
+    if len(clean_rows) != 2:
+        raise AssertionError("Only explicitly valid, deduplicated rows should remain.")
+    if set(clean_rows["hEven"].tolist()) != {90000, 90100}:
+        raise AssertionError("Different timestamps sharing nTran were incorrectly merged.")
+
+    no_unknown = reconcile_trade_history(rows[:4], daily_volume=150)
+    if not no_unknown["status_complete"] or not no_unknown["valid_volume_matches_daily"]:
+        raise AssertionError("Complete valid trades should reconcile to daily volume.")
+
+    print("Trade-history exact deduplication: PASSED")
+    print("Trade-history canceled exclusion: PASSED")
+    print("Trade-history unknown-status quarantine: PASSED")
+    print("Trade-history daily-volume reconciliation: PASSED")
+
 print("===== ADVANCED TECHNICAL INDICATORS TEST =====")
 
 market = get_market_watch()
@@ -152,6 +246,29 @@ row = matches.iloc[0]
 
 print("Symbol:", row["symbol"])
 print("Code:", row["ins_code"])
+
+def _tsetmc_get_json_with_retries(url, retries=3):
+    """Fetch TSETMC JSON with bounded backoff for transient CDN failures."""
+    transient_statuses = {429, 500, 502, 503, 504}
+    for attempt in range(retries + 1):
+        try:
+            response = requests.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                timeout=(8, 20),
+            )
+            if response.status_code in transient_statuses and attempt < retries:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status not in transient_statuses or attempt >= retries:
+                raise
+            time.sleep(0.5 * (2 ** attempt))
+    raise requests.RequestException("TSETMC request failed after retries")
+
 
 # Discover related TSETMC instruments (including any separately listed
 # block-trading instrument) before attempting a block-volume comparison.
@@ -230,13 +347,9 @@ if main_vehicle_match:
             "daily_status": "UNAVAILABLE",
         }
         try:
-            identity_response = requests.get(
-                f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{code_value}",
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                timeout=(8, 20),
+            identity_payload = _tsetmc_get_json_with_retries(
+                f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentIdentity/{code_value}"
             )
-            identity_response.raise_for_status()
-            identity_payload = identity_response.json()
             identity_data = identity_payload.get("instrumentIdentity", {})
             audit_item["identity_status"] = "OK"
             audit_item["identity_fields"] = sorted(identity_data.keys()) if isinstance(identity_data, dict) else []
@@ -244,19 +357,17 @@ if main_vehicle_match:
         except Exception as exc:
             audit_item["identity_error"] = repr(exc)
         try:
-            daily_response = requests.get(
-                f"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/{code_value}/0",
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                timeout=(8, 20),
+            daily_payload = _tsetmc_get_json_with_retries(
+                f"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/{code_value}/0"
             )
-            daily_response.raise_for_status()
-            daily_payload = daily_response.json()
             daily_rows = daily_payload.get("closingPriceDaily", [])
             audit_item["daily_status"] = "OK"
             audit_item["daily_row_count"] = len(daily_rows)
             audit_item["daily_latest_dates"] = [
                 str(item.get("dEven")) for item in daily_rows[:5]
             ]
+            # Retain ten recent sessions so the BK/B1 candidate can be
+            # evaluated across both active and inactive dates.
             audit_item["daily_latest_samples"] = [
                 {
                     "dEven": item.get("dEven"),
@@ -265,7 +376,7 @@ if main_vehicle_match:
                     "qTotCap": item.get("qTotCap"),
                     "zTotTran": item.get("zTotTran"),
                 }
-                for item in daily_rows[:3]
+                for item in daily_rows[:10]
             ]
         except Exception as exc:
             audit_item["daily_error"] = repr(exc)
@@ -279,6 +390,112 @@ print("related_inscode_audit_summary:", {
     "identity_available": sum(x.get("identity_status") == "OK" for x in related_code_audit),
     "daily_history_available": sum(x.get("daily_status") == "OK" for x in related_code_audit),
     "note": "Secondary codes are not assumed to be block-trading instruments.",
+})
+
+# Compare the same recent trading dates across the primary instrument and all
+# related instrument codes. Identity/market-segment metadata is reported as
+# evidence; no related code is labeled "block" solely because of its suffix.
+print("\\n===== RELATED INSTRUMENT TRADE-HISTORY RECONCILIATION =====")
+primary_audit_item = next(
+    (item for item in related_code_audit if item.get("role") == "primary"),
+    None,
+)
+comparison_dates = [
+    str(item.get("dEven"))
+    for item in (primary_audit_item or {}).get("daily_latest_samples", [])[:10]
+    if item.get("dEven") is not None
+]
+def _related_audit_number(value):
+    """Local numeric parser; this audit block runs before the later helpers."""
+    try:
+        number = float(value)
+        return number if np.isfinite(number) else None
+    except (TypeError, ValueError):
+        return None
+
+
+related_trade_audit = []
+for code_item in related_code_audit:
+    identity = code_item.get("identity_sample")
+    if not isinstance(identity, dict):
+        identity = {}
+    daily_by_date = {
+        str(item.get("dEven")): item
+        for item in code_item.get("daily_latest_samples", [])
+        if item.get("dEven") is not None
+    }
+    for audit_date in comparison_dates:
+        daily_item = daily_by_date.get(audit_date)
+        result_item = {
+            "role": code_item.get("role"),
+            "insCode": code_item.get("insCode"),
+            "symbol": identity.get("lVal18AFC"),
+            "instrumentID": identity.get("instrumentID"),
+            "cIsin": identity.get("cIsin"),
+            "yMarNSC": identity.get("yMarNSC"),
+            "cgrValCot": identity.get("cgrValCot"),
+            "cgrValCotTitle": identity.get("cgrValCotTitle"),
+            "flow": identity.get("flow"),
+            "date": audit_date,
+            "daily_volume": (
+                _related_audit_number(daily_item.get("qTotTran5J"))
+                if daily_item else None
+            ),
+            "daily_value": (
+                _related_audit_number(daily_item.get("qTotCap"))
+                if daily_item else None
+            ),
+            "daily_trade_count": (
+                _related_audit_number(daily_item.get("zTotTran"))
+                if daily_item else None
+            ),
+            "trade_history_status": "NO_DAILY_ROW" if daily_item is None else "UNAVAILABLE",
+        }
+        if daily_item is not None:
+            try:
+                related_rows = get_trade_history(
+                    code_item["insCode"], audit_date, mode="false"
+                )
+                related_reconciliation = reconcile_trade_history(
+                    related_rows,
+                    daily_volume=result_item["daily_volume"],
+                )
+                result_item.update({
+                    "trade_history_status": "OK",
+                    "raw_trade_rows": related_reconciliation["raw_row_count"],
+                    "unique_trade_rows": related_reconciliation["unique_row_count"],
+                    "valid_trade_rows": related_reconciliation["status_row_counts"]["valid"],
+                    "canceled_trade_rows": related_reconciliation["status_row_counts"]["canceled"],
+                    "unknown_trade_rows": related_reconciliation["status_row_counts"]["unknown"],
+                    "valid_trade_volume": related_reconciliation["valid_volume"],
+                    "canceled_trade_volume": related_reconciliation["canceled_volume"],
+                    "unknown_trade_volume": related_reconciliation["unknown_volume"],
+                    "valid_volume_matches_daily": related_reconciliation["valid_volume_matches_daily"],
+                    "status_complete": related_reconciliation["status_complete"],
+                })
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                result_item["trade_history_error"] = repr(exc)
+        related_trade_audit.append(result_item)
+        print("related_instrument_trade_history_audit:", result_item)
+        time.sleep(0.12)
+
+print("related_instrument_trade_history_audit_summary:", {
+    "related_codes": len(related_code_audit),
+    "comparison_dates": comparison_dates,
+    "checks": len(related_trade_audit),
+    "history_available": sum(x.get("trade_history_status") == "OK" for x in related_trade_audit),
+    "reconciled": sum(x.get("valid_volume_matches_daily") is True for x in related_trade_audit),
+    "unreconciled": sum(
+        x.get("trade_history_status") == "OK"
+        and x.get("valid_volume_matches_daily") is False
+        for x in related_trade_audit
+    ),
+    "unavailable": sum(x.get("trade_history_status") != "OK" for x in related_trade_audit),
+    "classification_note": (
+        "Market segment and identity fields are evidence only; a related code "
+        "is not classified as block trading without corroborating TSETMC metadata "
+        "and volume/history behavior."
+    ),
 })
 
 raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)
@@ -1472,23 +1689,11 @@ for instrument in audit_instruments:
         audit_date = str(daily_item.get("dEven"))
         daily_volume = _safe_number(daily_item.get("qTotTran5J"))
         daily_count = _safe_number(daily_item.get("zTotTran"))
-        trade_url = (
-            "https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
-            f"{instrument_code}/{audit_date}/false"
-        )
-
         cancel_audit_summary["symbol_date_checks"] += 1
         try:
-            trade_response = requests.get(
-                trade_url,
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                timeout=(8, 20),
+            detail_rows = get_trade_history(
+                instrument_code, audit_date, mode="false"
             )
-            trade_response.raise_for_status()
-            trade_payload = trade_response.json()
-            detail_rows = trade_payload.get("tradeHistory", [])
-            if not isinstance(detail_rows, list):
-                raise ValueError("tradeHistory is not a list")
         except (requests.RequestException, ValueError, TypeError) as exc:
             print(
                 "cancel_audit_trade_history_unavailable:",
@@ -1498,16 +1703,16 @@ for instrument in audit_instruments:
             continue
 
         cancel_audit_summary["history_successes"] += 1
+        reconciliation = reconcile_trade_history(detail_rows, daily_volume)
         status_counts = {"valid": 0, "canceled": 0, "unknown": 0}
         status_volumes = {"valid": 0.0, "canceled": 0.0, "unknown": 0.0}
         raw_volume = 0.0
         ntran_values = []
-        exact_signatures = set()
-        exact_duplicate_rows = 0
-        exact_duplicate_volume = 0.0
         missing_cancel_field_rows = 0
         raw_cancel_values = {}
 
+        # Keep raw-source metrics for audit, while using the shared production
+        # reconciler for deduplication and trusted valid-volume calculations.
         for trade in detail_rows:
             cancel_value = trade.get("canceled")
             status = _classify_canceled(cancel_value)
@@ -1527,16 +1732,70 @@ for instrument in audit_instruments:
             if ntran_value is not None:
                 ntran_values.append(int(ntran_value))
 
-            signature = tuple(
-                (key, str(trade.get(key, "")))
-                for key in sorted(trade.keys())
-            )
-            if signature in exact_signatures:
-                exact_duplicate_rows += 1
-                if volume_value is not None:
-                    exact_duplicate_volume += volume_value
-            else:
-                exact_signatures.add(signature)
+        exact_duplicate_rows = reconciliation["exact_duplicate_rows"]
+        exact_duplicate_volume = reconciliation["exact_duplicate_volume"]
+
+        # For dates carrying canceled flags, compare the two documented
+        # TradeHistory endpoint modes. This remains diagnostic: neither mode
+        # is treated as authoritative until its output reconciles to daily data.
+        if status_counts["canceled"] > 0:
+            canceled_mode_audit = {
+                "symbol": instrument_symbol,
+                "date": audit_date,
+                "false_mode_rows": len(detail_rows),
+                "false_mode_canceled_rows": status_counts["canceled"],
+                "false_mode_canceled_volume": status_volumes["canceled"],
+                "true_mode_status": "UNAVAILABLE",
+            }
+            try:
+                true_mode_url = (
+                    "https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
+                    f"{instrument_code}/{audit_date}/true"
+                )
+                true_mode_response = requests.get(
+                    true_mode_url,
+                    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                    timeout=(8, 20),
+                )
+                true_mode_response.raise_for_status()
+                true_mode_payload = true_mode_response.json()
+                true_mode_rows = true_mode_payload.get("tradeHistory", [])
+                if not isinstance(true_mode_rows, list):
+                    raise ValueError("true-mode tradeHistory is not a list")
+
+                true_mode_canceled = [
+                    item for item in true_mode_rows
+                    if _classify_canceled(item.get("canceled")) == "canceled"
+                ]
+                canceled_mode_audit.update({
+                    "true_mode_status": "OK",
+                    "true_mode_rows": len(true_mode_rows),
+                    "true_mode_canceled_rows": len(true_mode_canceled),
+                    "true_mode_canceled_volume": sum(
+                        _safe_number(item.get("qTitTran")) or 0
+                        for item in true_mode_canceled
+                    ),
+                    "true_mode_canceled_samples": [
+                        {
+                            key: item.get(key)
+                            for key in ("nTran", "hEven", "pTran", "qTitTran", "canceled")
+                        }
+                        for item in true_mode_canceled[:10]
+                    ],
+                })
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                canceled_mode_audit["true_mode_error"] = repr(exc)
+
+            canceled_mode_audit["false_mode_canceled_samples"] = [
+                {
+                    key: item.get(key)
+                    for key in ("nTran", "hEven", "pTran", "qTitTran", "canceled")
+                }
+                for item in detail_rows
+                if _classify_canceled(item.get("canceled")) == "canceled"
+            ][:10]
+            print("canceled_endpoint_mode_comparison:", canceled_mode_audit)
+            time.sleep(0.1)
 
         # Inspect every repeated nTran group at field level. This is
         # diagnostic only: repeated nTran values are NOT deduplicated here.
@@ -1628,6 +1887,13 @@ for instrument in audit_instruments:
             "exact_duplicate_full_rows": exact_duplicate_rows,
             "exact_duplicate_full_rows_volume": exact_duplicate_volume,
             "detail_volume_after_exact_duplicate_removal": raw_volume - exact_duplicate_volume,
+            "deduplicated_valid_trade_volume": reconciliation["valid_volume"],
+            "canceled_volume_excluded": reconciliation["canceled_volume"],
+            "unknown_status_volume_quarantined": reconciliation["unknown_volume"],
+            "unknown_status_rows": reconciliation["status_row_counts"]["unknown"],
+            "reconciliation_status_complete": reconciliation["status_complete"],
+            "valid_volume_minus_daily_volume": reconciliation["valid_volume_minus_daily"],
+            "valid_volume_matches_daily": reconciliation["valid_volume_matches_daily"],
             "deduplicated_detail_minus_daily_volume": (
                 raw_volume - exact_duplicate_volume - daily_volume
                 if daily_volume is not None else None
@@ -1949,5 +2215,7 @@ def test_sar_reference_and_invariants():
 
 test_supertrend_reference()
 test_sar_reference_and_invariants()
+test_trade_history_reconciliation()
+test_trade_history_transient_retry()
 
 print("===== ALL TESTS FINISHED =====")
