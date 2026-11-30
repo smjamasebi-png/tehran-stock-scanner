@@ -8,6 +8,7 @@ on:
       - .github/workflows/tsetmc-live-audit.yml
       - tsetmc_segment_audit.py
       - data/market_data.py
+      - data/tsetmc_related_symbol_discovery.json
       - data/trade_history.py
   workflow_dispatch:
 
