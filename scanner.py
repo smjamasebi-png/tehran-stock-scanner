@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all
+from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
@@ -189,7 +189,7 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     }
 
 
-def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = None) -> dict:
+def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = None, corporate_action_events: dict | None = None) -> dict:
     """Fetch and score one symbol. Errors are returned as structured results."""
     symbol = str(symbol_row.get("symbol", "")).strip()
     ins_code = str(symbol_row.get("ins_code", "")).strip()
@@ -222,7 +222,8 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         history, audit = prepare_valid_history(raw)
-        history, adjustment_audit = apply_inferred_price_adjustments(history)
+        symbol_events = (corporate_action_events or {}).get(ins_code, {})
+        history, adjustment_audit = apply_inferred_price_adjustments(history, symbol_events)
         result["history_records"] = len(history)
         result["history_quality_status"] = audit.get("history_quality_status", "insufficient")
         result["audit"] = audit
@@ -582,6 +583,21 @@ def main():
             benchmark_status[benchmark_name] = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
     print("Benchmark history status:", json.dumps(benchmark_status, ensure_ascii=False), flush=True)
 
+    try:
+        corporate_action_snapshot = get_corporate_action_events()
+        corporate_action_index = corporate_action_snapshot.get("events_by_ins_code", {})
+    except Exception as exc:
+        corporate_action_snapshot = {
+            "status": "unavailable", "events_by_ins_code": {},
+            "errors": [f"{type(exc).__name__}: {exc}"],
+        }
+        corporate_action_index = {}
+    print(
+        "CORPORATE ACTION FEED:",
+        json.dumps({key: value for key, value in corporate_action_snapshot.items() if key != "events_by_ins_code"}, ensure_ascii=False),
+        flush=True,
+    )
+
     results = []
     total = len(market)
     started = time.perf_counter()
@@ -592,7 +608,10 @@ def main():
     # without creating an uncontrolled burst against the TSETMC CDN.
     with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
         futures = {
-            executor.submit(analyze_symbol, row.copy(), benchmark_histories): index
+            executor.submit(
+                analyze_symbol, row.copy(), benchmark_histories,
+                corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
+            ): index
             for index, (_, row) in enumerate(market.iterrows(), start=1)
         }
         completed = 0
