@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from data.scoring import add_volume_average, score_latest_signal
 
 
 MIN_HISTORY = 60
-REQUEST_PAUSE = 0.2
+SCAN_WORKERS = 5  # Conservative bounded concurrency for the TSETMC CDN.
 TOP_N = 20
 REPORT_DIR = Path("reports")
 
@@ -213,12 +214,46 @@ def main():
 
     results = []
     total = len(market)
-    for index, (_, row) in enumerate(market.iterrows(), start=1):
-        results.append(analyze_symbol(row))
-        if index % 25 == 0 or index == total:
-            print(f"Progress: {index}/{total}")
-        if REQUEST_PAUSE:
-            time.sleep(REQUEST_PAUSE)
+    started = time.perf_counter()
+    print(f"Fetching daily histories with {SCAN_WORKERS} bounded workers...", flush=True)
+
+    # Each worker performs an independent requests.get call. A small fixed
+    # pool avoids the previous serial scan (one network round-trip per symbol)
+    # without creating an uncontrolled burst against the TSETMC CDN.
+    with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
+        futures = {
+            executor.submit(analyze_symbol, row.copy()): index
+            for index, (_, row) in enumerate(market.iterrows(), start=1)
+        }
+        completed = 0
+        for future in as_completed(futures):
+            try:
+                results.append(future.result())
+            except Exception as exc:
+                # analyze_symbol normally captures exceptions; retain a final
+                # safety net so one unexpected worker failure cannot abort reports.
+                results.append({
+                    "symbol": f"worker-{futures[future]}",
+                    "ins_code": "",
+                    "score": None,
+                    "rating": "error",
+                    "date": None,
+                    "close": None,
+                    "points": None,
+                    "available_points": None,
+                    "reasons": [],
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+            completed += 1
+            if completed % 25 == 0 or completed == total:
+                elapsed = time.perf_counter() - started
+                rate = completed / elapsed if elapsed > 0 else 0
+                remaining = (total - completed) / rate if rate > 0 else 0
+                print(
+                    f"Progress: {completed}/{total} | "
+                    f"elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
+                    flush=True,
+                )
 
     frame = pd.DataFrame(results)
     if frame.empty:

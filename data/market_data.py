@@ -80,10 +80,12 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
         f"GetClosingPriceDailyList/{ins_code}/0"
     )
 
+    # Bound connection/read time so a single slow symbol cannot stall the
+    # complete market scan for an excessive period.
     response = requests.get(
         url,
         headers=HEADERS,
-        timeout=30
+        timeout=(5, 15)
     )
     response.raise_for_status()
 
