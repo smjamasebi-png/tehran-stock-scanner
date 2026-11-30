@@ -304,19 +304,40 @@ def discover_missing_related_symbols(selected_rows):
         try:
             payload = get(f"Instrument/GetInstrumentSearch/{quote(root, safe='')}")
             results = rows_from(payload, "instrumentSearch")
-            audit["searches"].append({"query": root, "result_count": len(results)})
+            exact_root_results = [
+                result for result in results
+                if isinstance(result, dict)
+                and str(result.get("lVal18AFC") or "").strip() == root
+            ]
+            audit["searches"].append({
+                "query": root,
+                "result_count": len(results),
+                "exact_symbol_rows": len(exact_root_results),
+            })
         except Exception as exc:
             audit["errors"].append({"query": root, "error": repr(exc)})
             continue
 
+        # Search is substring-oriented and may return many unrelated issuers.
+        # Only the exact base-symbol row can provide the four related segment IDs.
         candidate_codes = []
-        for result in results:
-            if not isinstance(result, dict):
-                continue
+        selected_codes = {
+            str(row.get("insCode") or "").strip()
+            for row in selected_rows.values()
+            if isinstance(row, dict)
+        }
+        for result in exact_root_results:
             for key in ("insCode", "insCode2", "insCode3", "insCode4"):
                 code = str(result.get(key) or "").strip()
-                if code and code not in candidate_codes:
+                if code and code not in candidate_codes and code not in selected_codes:
                     candidate_codes.append(code)
+
+        print(json.dumps({
+            "discovery_query": root,
+            "search_results": len(results),
+            "exact_symbol_rows": len(exact_root_results),
+            "identity_checks_required": len(candidate_codes),
+        }, ensure_ascii=False), flush=True)
 
         for code in candidate_codes:
             try:
