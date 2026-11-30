@@ -682,7 +682,7 @@ if not nonzero.empty:
 # TAL (Trading At Last) volume audit.
 # Diagnostic only: inspect time parsing and canceled-trade flags without
 # changing source OHLCV or indicator inputs.
-print("\\n===== TAL INTRADAY VOLUME AUDIT V2 =====")
+print("\\n===== TAL INTRADAY VOLUME AUDIT V3 =====")
 TAL_START_DATE = "20251111"
 TAL_START_TIME = 124500
 TAL_END_TIME = 130000
@@ -728,6 +728,8 @@ tal_candidate_dates = [
 for tal_date in tal_candidate_dates:
     daily_item = api_by_date.get(tal_date, {})
     daily_volume = _safe_number(daily_item.get("qTotTran5J"))
+    daily_trade_count = _safe_number(daily_item.get("zTotTran"))
+    daily_value = _safe_number(daily_item.get("qTotCap"))
     trade_url = (
         f"https://cdn.tsetmc.com/api/Trade/GetTradeHistory/"
         f"{row['ins_code']}/{tal_date}/false"
@@ -749,6 +751,19 @@ for tal_date in tal_candidate_dates:
         tal_audit_summary["daily_volume_comparison_unresolved"] += 1
         continue
 
+    summary_rows = []
+    summary_status = "UNAVAILABLE"
+    summary_url = f"https://cdn.tsetmc.com/api/Trade/GetTradeHistory/{row['ins_code']}/{tal_date}/true"
+    try:
+        summary_response = requests.get(summary_url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}, timeout=(8, 20))
+        summary_response.raise_for_status()
+        summary_rows = summary_response.json().get("tradeHistory", [])
+        if not isinstance(summary_rows, list):
+            raise ValueError("summary tradeHistory is not a list")
+        summary_status = "OK"
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        print("tal_summary_trade_history_unavailable:", tal_date, repr(exc))
+
     buckets = {
         "regular": {"valid": 0.0, "canceled": 0.0, "unknown": 0.0, "count": 0},
         "tal": {"valid": 0.0, "canceled": 0.0, "unknown": 0.0, "count": 0},
@@ -758,6 +773,8 @@ for tal_date in tal_candidate_dates:
     time_values = {}
     unknown_time_or_volume = 0
     raw_volume_sum = 0.0
+    raw_value_sum = 0.0
+    valid_value_sum = 0.0
 
     for trade in trade_rows:
         raw_time = trade.get("hEven")
@@ -772,6 +789,9 @@ for tal_date in tal_candidate_dates:
             continue
 
         raw_volume_sum += trade_volume
+        trade_price = _safe_number(trade.get("pTran"))
+        if trade_price is not None:
+            raw_value_sum += trade_price * trade_volume
         time_int = int(trade_time)
         time_values[str(raw_time)] = time_values.get(str(raw_time), 0) + 1
 
@@ -784,6 +804,8 @@ for tal_date in tal_candidate_dates:
 
         buckets[bucket_name][canceled_class] += trade_volume
         buckets[bucket_name]["count"] += 1
+        if canceled_class == "valid" and trade_price is not None:
+            valid_value_sum += trade_price * trade_volume
 
     valid_total = sum(v["valid"] for v in buckets.values())
     non_canceled_unknown_total = valid_total + sum(
@@ -819,6 +841,15 @@ for tal_date in tal_candidate_dates:
     print("tal_date_audit_v2:", {
         "date": tal_date,
         "daily_api_volume_qTotTran5J": daily_volume,
+        "daily_api_trade_count_zTotTran": daily_trade_count,
+        "daily_api_value_qTotCap": daily_value,
+        "daily_trade_count_minus_detail_rows": daily_trade_count - len(trade_rows) if daily_trade_count is not None else None,
+        "detail_trade_value_sum_price_times_volume": raw_value_sum,
+        "valid_trade_value_sum_price_times_volume": valid_value_sum,
+        "daily_value_minus_detail_trade_value": daily_value - raw_value_sum if daily_value is not None else None,
+        "summary_endpoint_status": summary_status,
+        "summary_endpoint_rows": len(summary_rows),
+        "summary_endpoint_volume_sum": sum((_safe_number(t.get("qTitTran")) or 0) for t in summary_rows),
         "trade_history_rows": len(trade_rows),
         "raw_qTitTran_sum_all_statuses": raw_volume_sum,
         "regular_session": buckets["regular"],
@@ -841,8 +872,8 @@ for tal_date in tal_candidate_dates:
         "hEven_distinct_sample": list(time_values.items())[:8],
     })
 
-print("tal_audit_summary_v2:", tal_audit_summary)
-print("TAL V2 audit is diagnostic only; raw daily prices and volume are unchanged.")
+print("tal_audit_summary_v3:", tal_audit_summary)
+print("TAL V3 audit is diagnostic only; raw daily prices and volume are unchanged.")
 
 history = get_daily_history(row["ins_code"], pause=0)
 
