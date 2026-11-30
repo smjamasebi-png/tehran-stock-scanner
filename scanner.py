@@ -28,6 +28,7 @@ from data.fund_scoring import score_fund_history
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
+from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
 
 
 MIN_HISTORY = 60
@@ -152,6 +153,8 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
         "target_1_2R": round(float(close) + 2 * legacy_risk, 4),
         "target_2_3R": round(float(close) + 3 * legacy_risk, 4),
         "risk_per_share": round(legacy_risk, 4),
+        "legacy_reward_risk_target_1": round((float(close) + 2 * legacy_risk - float(close)) / legacy_risk, 4),
+        "legacy_reward_risk_target_2": round((float(close) + 3 * legacy_risk - float(close)) / legacy_risk, 4),
         "distance_to_resistance_pct": round((resistance / float(close) - 1) * 100, 2),
         "atr_14": round(float(atr), 4),
         "pullback_entry_status": "available" if pullback_available else "wait_for_deeper_pullback",
@@ -164,6 +167,12 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
         "pullback_target_2": round(p_t2, 4) if pullback_available else None,
         "pullback_target_2_zone_low": round(p_t2 - exit_buffer, 4) if pullback_available else None,
         "pullback_target_2_zone_high": round(p_t2 + exit_buffer, 4) if pullback_available else None,
+        "pullback_risk_per_share": round(pullback_risk, 4) if pullback_available else None,
+        "pullback_reward_risk_target_1": round((p_t1 - pullback_mid) / pullback_risk, 4) if pullback_available else None,
+        "pullback_reward_risk_target_2": round((p_t2 - pullback_mid) / pullback_risk, 4) if pullback_available else None,
+        "breakout_risk_per_share": round(breakout_risk, 4),
+        "breakout_reward_risk_target_1": round((b_t1 - breakout_trigger) / breakout_risk, 4),
+        "breakout_reward_risk_target_2": round((b_t2 - breakout_trigger) / breakout_risk, 4),
         "breakout_status": "confirmed_close_required" if float(close) <= resistance else "close_above_resistance_needs_retest",
         "breakout_trigger": round(breakout_trigger, 4),
         "breakout_retest_zone_low": round(breakout_retest_low, 4),
@@ -213,9 +222,13 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         history, audit = prepare_valid_history(raw)
+        history, adjustment_audit = apply_inferred_price_adjustments(history)
         result["history_records"] = len(history)
         result["history_quality_status"] = audit.get("history_quality_status", "insufficient")
         result["audit"] = audit
+        result["adjustment_audit"] = adjustment_audit
+        result["corporate_actions_status"] = adjustment_audit.get("status", "unverified")
+        result["history_horizons"] = analyze_history_horizons(history)
 
         if len(history) < MIN_HISTORY:
             result["rating"] = "insufficient_history"
