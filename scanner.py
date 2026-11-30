@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history
+from data.market_data import get_market_watch, get_daily_history, get_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 from data.scoring import add_volume_average, score_latest_signal
