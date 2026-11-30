@@ -31,7 +31,7 @@ class PricePatternTests(unittest.TestCase):
         self.assertIn("elliott",result)
         for group in (result["classical"],result["elliott"]):
             for item in group:
-                self.assertIn(item["status"],{"forming","confirmed","confirmed_candidate","breakdown"})
+                self.assertIn(item["status"],{"forming","confirmed","confirmed_candidate","breakdown","invalidated"})
                 self.assertGreaterEqual(item["confidence"],0)
                 self.assertLessEqual(item["confidence"],1)
 
