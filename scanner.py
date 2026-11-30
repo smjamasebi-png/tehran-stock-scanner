@@ -164,8 +164,10 @@ def analyze_fund_symbol(symbol_row: pd.Series) -> dict:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         metrics = score_fund_history(raw)
         result.update(metrics)
-        result["date"] = int(pd.to_numeric(raw["date"], errors="coerce").dropna().max()) if not raw.empty else None
-        result["close"] = float(pd.to_numeric(raw["close"], errors="coerce").dropna().iloc[-1]) if not raw.empty and pd.to_numeric(raw["close"], errors="coerce").notna().any() else None
+        valid_dates = pd.to_numeric(raw["date"], errors="coerce").dropna() if not raw.empty else pd.Series(dtype=float)
+        valid_closes = pd.to_numeric(raw["close"], errors="coerce").dropna() if not raw.empty else pd.Series(dtype=float)
+        result["date"] = int(valid_dates.max()) if not valid_dates.empty else None
+        result["close"] = float(valid_closes.iloc[-1]) if not valid_closes.empty else None
         if not metrics.get("ready"):
             result["error"] = metrics.get("reason", "Fund history is not sufficient.")
         return result
