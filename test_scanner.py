@@ -3,6 +3,9 @@ import tempfile
 from pathlib import Path
 import pandas as pd
 import scanner
+from unittest.mock import patch
+from data.trade_data import audit_trade_history
+from data.scoring import score_latest_signal
 
 from scanner import build_trade_plan, prepare_valid_history, _write_reports, count_instrument_universes
 
@@ -108,6 +111,75 @@ def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
     }
 
 
+def _complete_audit_indicators(daily_volume=150):
+    return pd.DataFrame([{
+        "date": 20261129, "close": 110, "SMA_20": 100, "SMA_50": 95,
+        "EMA_12": 105, "EMA_26": 100, "MACD_HIST": 2, "RSI_14": 60,
+        "ICHIMOKU_CLOUD_A_NOW": 100, "ICHIMOKU_CLOUD_B_NOW": 98,
+        "ICHIMOKU_TENKAN": 105, "ICHIMOKU_KIJUN": 100,
+        "SUPERTREND_DIRECTION": 1, "SAR_DIRECTION": 1, "ADX_14": 25,
+        "PLUS_DI_14": 30, "MINUS_DI_14": 15, "volume": daily_volume,
+        "VOLUME_SMA_20": 100,
+    }])
+
+
+def test_trade_history_audit_separates_valid_canceled_unknown_and_duplicates():
+    row = {"nTran": 1, "hEven": 93000, "pTran": 100, "qTitTran": 100, "canceled": 0}
+    rows = [
+        row, dict(row),
+        {"nTran": 2, "qTitTran": 50, "canceled": 1},
+        {"nTran": 3, "qTitTran": 25},
+    ]
+    enriched, audit = audit_trade_history(rows, daily_volume=100)
+    assert audit["exact_duplicate_rows"] == 1
+    assert audit["valid_volume_after_dedup_and_cancellation"] == 100
+    assert audit["status_volume_sums"]["canceled"] == 50
+    assert audit["status_volume_sums"]["unknown"] == 25
+    assert audit["unknown_status_rows"] == 1
+    assert audit["volume_complete"] is False
+    assert enriched[1]["_counted_volume"] == 0
+
+
+def test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile():
+    indicators = _complete_audit_indicators(150)
+    initial = score_latest_signal(indicators)
+    result = {"ins_code": "123", "_indicators": indicators, **initial}
+    rows = [{"nTran": 1, "qTitTran": 150, "canceled": 0}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    assert result["volume_audit_status"] == "verified"
+    assert result["volume_rule_included"] is True
+    assert result["score"] == initial["score"]
+
+
+def test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match():
+    indicators = _complete_audit_indicators(150)
+    initial = score_latest_signal(indicators)
+    result = {"ins_code": "123", "_indicators": indicators, **initial}
+    rows = [
+        {"nTran": 1, "qTitTran": 120, "canceled": 0},
+        {"nTran": 2, "qTitTran": 30, "canceled": 1},
+    ]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    assert result["volume_audit_status"] == "unverified"
+    assert result["volume_rule_included"] is False
+    assert "volume_expansion" in result["unavailable"]
+    assert result["available_points"] == initial["available_points"] - 8
+
+
+def test_volume_audit_excludes_volume_rule_when_status_is_unknown():
+    indicators = _complete_audit_indicators(150)
+    initial = score_latest_signal(indicators)
+    result = {"ins_code": "123", "_indicators": indicators, **initial}
+    rows = [{"nTran": 1, "qTitTran": 150}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    assert result["volume_audit_status"] == "unverified"
+    assert result["volume_rule_included"] is False
+    assert "volume_expansion" in result["unavailable"]
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
@@ -115,4 +187,8 @@ if __name__ == "__main__":
     test_trade_plan_requires_sufficient_history_and_atr()
     test_write_reports_preserves_structured_json_candidates()
     test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds()
+    test_trade_history_audit_separates_valid_canceled_unknown_and_duplicates()
+    test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile()
+    test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
+    test_volume_audit_excludes_volume_rule_when_status_is_unknown()
     print("All scanner pipeline tests passed.")
