@@ -11,8 +11,12 @@ HEADERS = {
 }
 
 
-def get_market_watch():
-    """دریافت فهرست نمادهای بازار"""
+def get_market_watch(instrument_types=(300,)):
+    """دریافت فهرست ابزارها؛ پیش‌فرض فقط سهام عادی.
+
+    Pass instrument_types=None to retrieve every instrument with yVal metadata,
+    or an iterable such as (300, 302) to select explicit instrument families.
+    """
 
     url = f"{BASE_URL}/ClosingPrice/GetMarketWatch"
 
@@ -55,9 +59,14 @@ def get_market_watch():
 
     df = df[required + optional_metadata].copy()
     df["yVal"] = pd.to_numeric(df["yVal"], errors="coerce")
-    # 300 = common stock. Rights (301), fund units and all other instrument
-    # types remain outside this stock-only technical ranking.
-    df = df[df["yVal"] == 300].copy()
+    # Preserve instrument families when requested. The default remains
+    # backwards-compatible: the existing technical stock screener receives
+    # common shares only. None means return all typed instruments.
+    if instrument_types is not None:
+        allowed_types = tuple(int(value) for value in instrument_types)
+        if not allowed_types:
+            raise ValueError("instrument_types cannot be empty; use None for all types.")
+        df = df[df["yVal"].isin(allowed_types)].copy()
 
     df = df.rename(columns={
         "insCode": "ins_code",
