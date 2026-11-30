@@ -1,8 +1,8 @@
-"""Grouped, correlation-aware technical scoring for Tehran market symbols.
+"""Graded, correlation-aware technical scoring for Tehran market symbols.
 
-Correlated indicators are combined inside evidence families instead of each
-receiving an independent full-weight vote. Missing data is omitted from the
-available denominator; diagnostics expose family coverage and components.
+Indicator evidence is continuous rather than binary so that a marginally
+positive reading does not receive the same score as a strong, well-separated
+trend. Correlated indicators remain capped inside evidence families.
 """
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ import math
 import pandas as pd
 
 
-# Family weights sum to 100. Indicators within a family share that family's
-# weight, preventing several variants of the same trend signal from dominating.
 FAMILY_WEIGHTS = {
     "trend": 40,
     "momentum": 25,
@@ -20,24 +18,23 @@ FAMILY_WEIGHTS = {
 }
 
 COMPONENT_DESCRIPTIONS = {
-    "close_above_sma20": "قیمت بالاتر از میانگین ۲۰ روزه",
-    "sma20_above_sma50": "میانگین ۲۰ روزه بالاتر از ۵۰ روزه",
-    "ema12_above_ema26": "روند کوتاه‌مدت EMA مثبت",
-    "ichimoku_bullish": "وضعیت صعودی ابر و خطوط ایچیموکو",
-    "trend_state_consensus": "تأیید جهت روند با سوپرترند و SAR",
-    "macd_hist_positive": "هیستوگرام MACD مثبت",
-    "rsi_healthy": "RSI در محدوده سالم ۵۰ تا ۶۸",
-    "roc_positive": "شتاب بازده ۱۲ جلسه‌ای مثبت",
-    "volume_expansion": "حجم بیشتر از میانگین ۲۰ روزه",
-    "cmf_positive": "جریان نقدینگی چایکین مثبت",
-    "adx_trend_confirmed": "قدرت روند با ADX و DI تأیید شده",
+    "close_above_sma20": "قیمت نسبت به میانگین ۲۰ روزه",
+    "sma20_above_sma50": "روند میانگین ۲۰ نسبت به ۵۰ روزه",
+    "ema12_above_ema26": "روند کوتاه‌مدت EMA",
+    "ichimoku_bullish": "موقعیت قیمت و خطوط ایچیموکو",
+    "trend_state_consensus": "هم‌جهتی سوپرترند و SAR",
+    "macd_hist_positive": "شتاب MACD",
+    "rsi_healthy": "تعادل RSI",
+    "roc_positive": "شتاب بازده ۱۲ جلسه‌ای",
+    "volume_expansion": "گسترش حجم معاملات",
+    "cmf_positive": "جریان نقدینگی چایکین",
+    "adx_trend_confirmed": "قدرت و جهت روند ADX/DI",
 }
 
 MAX_SCORE = 100
 
 
 def _number(value):
-    """Return a finite float or None for missing/invalid indicator values."""
     try:
         result = float(value)
     except (TypeError, ValueError):
@@ -45,8 +42,20 @@ def _number(value):
     return result if math.isfinite(result) else None
 
 
+def _signed_grade(value, scale):
+    """Map a signed normalized spread to [0,1], with 0.5 at neutral."""
+    if value is None:
+        return None
+    return max(0.0, min(1.0, 0.5 + 0.5 * math.tanh(value / scale)))
+
+
+def _ratio_grade(numerator, denominator, scale):
+    if numerator is None or denominator is None or denominator == 0:
+        return None
+    return _signed_grade(numerator / denominator - 1.0, scale)
+
+
 def _component_values(row):
-    """Return independent evidence components; each value is in [0, 1]."""
     v = {key: _number(row.get(key)) for key in (
         "close", "SMA_20", "SMA_50", "EMA_12", "EMA_26", "MACD_HIST",
         "RSI_14", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
@@ -55,44 +64,55 @@ def _component_values(row):
         "volume", "VOLUME_SMA_20", "CMF_20", "ROC_12",
     )}
     out = {}
+    out["close_above_sma20"] = _ratio_grade(v["close"], v["SMA_20"], 0.03)
+    out["sma20_above_sma50"] = _ratio_grade(v["SMA_20"], v["SMA_50"], 0.05)
+    out["ema12_above_ema26"] = _ratio_grade(v["EMA_12"], v["EMA_26"], 0.03)
 
-    def add(name, required, predicate):
-        vals = [v[k] for k in required]
-        if any(x is None for x in vals):
-            out[name] = None
-        else:
-            out[name] = 1.0 if predicate(vals) else 0.0
-
-    add("close_above_sma20", ("close", "SMA_20"), lambda x: x[0] > x[1])
-    add("sma20_above_sma50", ("SMA_20", "SMA_50"), lambda x: x[0] > x[1])
-    add("ema12_above_ema26", ("EMA_12", "EMA_26"), lambda x: x[0] > x[1])
-    add(
-        "ichimoku_bullish",
-        ("close", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
-         "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN"),
-        lambda x: x[0] > max(x[1], x[2]) and x[3] > x[4] and x[0] > x[4],
+    cloud_values = (
+        _ratio_grade(v["close"], max(v["ICHIMOKU_CLOUD_A_NOW"], v["ICHIMOKU_CLOUD_B_NOW"]), 0.04)
+        if all(v[k] is not None for k in ("close", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW")) else None,
+        _ratio_grade(v["ICHIMOKU_TENKAN"], v["ICHIMOKU_KIJUN"], 0.03),
+        _ratio_grade(v["close"], v["ICHIMOKU_KIJUN"], 0.04),
     )
-    # Supertrend and SAR are two highly correlated trend-following measures;
-    # their average is one component, not two independent votes.
+    usable_cloud = [x for x in cloud_values if x is not None]
+    out["ichimoku_bullish"] = sum(usable_cloud) / len(usable_cloud) if usable_cloud else None
+
     st, sar = v["SUPERTREND_DIRECTION"], v["SAR_DIRECTION"]
     out["trend_state_consensus"] = (
-        (float(st == 1) + float(sar == 1)) / 2
+        (float(st > 0) + float(sar > 0)) / 2
         if st is not None and sar is not None else
-        (float(st == 1) if st is not None else
-         float(sar == 1) if sar is not None else None)
+        (float(st > 0) if st is not None else
+         float(sar > 0) if sar is not None else None)
     )
-    add("macd_hist_positive", ("MACD_HIST",), lambda x: x[0] > 0)
-    add("rsi_healthy", ("RSI_14",), lambda x: 50 <= x[0] <= 68)
-    add("roc_positive", ("ROC_12",), lambda x: x[0] > 0)
-    add(
-        "volume_expansion", ("volume", "VOLUME_SMA_20"),
-        lambda x: x[1] > 0 and x[0] >= 1.2 * x[1],
+
+    out["macd_hist_positive"] = (
+        _signed_grade(v["MACD_HIST"] / v["close"], 0.015)
+        if v["MACD_HIST"] is not None and v["close"] not in (None, 0) else None
     )
-    add("cmf_positive", ("CMF_20",), lambda x: x[0] > 0)
-    add(
-        "adx_trend_confirmed", ("ADX_14", "PLUS_DI_14", "MINUS_DI_14"),
-        lambda x: x[0] >= 20 and x[1] > x[2],
+    out["rsi_healthy"] = (
+        max(0.0, min(1.0, 1.0 - abs(v["RSI_14"] - 60.0) / 45.0))
+        if v["RSI_14"] is not None else None
     )
+    out["roc_positive"] = (
+        _signed_grade(v["ROC_12"] / 100.0, 0.10)
+        if v["ROC_12"] is not None else None
+    )
+    out["volume_expansion"] = (
+        max(0.0, min(1.0, (v["volume"] / v["VOLUME_SMA_20"]) / 2.5))
+        if v["volume"] is not None and v["VOLUME_SMA_20"] not in (None, 0) else None
+    )
+    out["cmf_positive"] = (
+        max(0.0, min(1.0, 0.5 + v["CMF_20"] / 0.4))
+        if v["CMF_20"] is not None else None
+    )
+
+    adx, plus, minus = v["ADX_14"], v["PLUS_DI_14"], v["MINUS_DI_14"]
+    if adx is not None and plus is not None and minus is not None:
+        directional = (plus / (plus + minus)) if plus + minus > 0 else 0.5
+        strength = max(0.0, min(1.0, adx / 40.0))
+        out["adx_trend_confirmed"] = strength * directional
+    else:
+        out["adx_trend_confirmed"] = None
     return out
 
 
@@ -108,7 +128,6 @@ FAMILY_COMPONENTS = {
 
 
 def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
-    """Score the latest row with fixed family weights and explicit coverage."""
     if indicators is None or indicators.empty:
         return {
             "ready": False, "score": None, "points": 0,
@@ -128,7 +147,6 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
     available_points = 0.0
     reasons, unavailable = [], []
     family_scores = {}
-
     for family, component_names in FAMILY_COMPONENTS.items():
         usable = [values[name] for name in component_names if values[name] is not None]
         missing = [name for name in component_names if values[name] is None]
@@ -139,22 +157,20 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
                 "score": None, "components_available": 0,
             }
             continue
-
-        family_fraction = sum(usable) / len(usable)
-        earned = FAMILY_WEIGHTS[family] * family_fraction
+        fraction = sum(usable) / len(usable)
+        earned = FAMILY_WEIGHTS[family] * fraction
         points += earned
         available_points += FAMILY_WEIGHTS[family]
         family_scores[family] = {
-            "weight": FAMILY_WEIGHTS[family],
-            "available": True,
-            "score": round(family_fraction * 100, 2),
+            "weight": FAMILY_WEIGHTS[family], "available": True,
+            "score": round(fraction * 100, 2),
             "earned_points": round(earned, 2),
             "components_available": len(usable),
             "components_total": len(component_names),
         }
         for name in component_names:
             value = values[name]
-            if value is not None and value > 0:
+            if value is not None and value >= 0.60:
                 reasons.append(COMPONENT_DESCRIPTIONS[name])
 
     ready = available_points >= 60
@@ -169,21 +185,16 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
         rating = "weak"
 
     return {
-        "ready": ready,
-        "score": normalized,
+        "ready": ready, "score": normalized,
         "points": round(points, 2),
         "available_points": round(available_points, 2),
-        "max_points": MAX_SCORE,
-        "rating": rating,
-        "reasons": reasons,
-        "unavailable": unavailable,
-        "family_scores": family_scores,
-        "components": values,
+        "max_points": MAX_SCORE, "rating": rating,
+        "reasons": reasons, "unavailable": unavailable,
+        "family_scores": family_scores, "components": values,
     }
 
 
 def add_volume_average(indicators: pd.DataFrame) -> pd.DataFrame:
-    """Add the 20-session volume baseline required by the scoring rules."""
     if indicators is None:
         return pd.DataFrame()
     result = indicators.copy()
