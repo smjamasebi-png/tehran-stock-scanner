@@ -838,6 +838,59 @@ for tal_date in tal_candidate_dates:
     else:
         tal_audit_summary["daily_volume_comparison_unresolved"] += 1
 
+    # Compare the two endpoint modes structurally, not just by total volume.
+    def _endpoint_profile(rows):
+        volumes = [_safe_number(t.get("qTitTran")) for t in rows]
+        prices = [_safe_number(t.get("pTran")) for t in rows]
+        times = [_safe_number(t.get("hEven")) for t in rows]
+        valid_pairs = [
+            (int(v), int(p), str(t.get("hEven", "")))
+            for t, v, p in zip(rows, volumes, prices)
+            if v is not None and p is not None
+        ]
+        signatures = [
+            (str(t.get("hEven", "")), str(t.get("pTran", "")),
+             str(t.get("qTitTran", "")))
+            for t in rows
+        ]
+        return {
+            "rows": len(rows),
+            "fields": sorted(rows[0].keys()) if rows else [],
+            "volume_sum": sum(v for v in volumes if v is not None),
+            "value_sum_price_times_volume": sum(p * v for v, p, _ in valid_pairs),
+            "rows_with_volume": sum(v is not None for v in volumes),
+            "rows_with_price_and_volume": len(valid_pairs),
+            "distinct_times": len({t for t in times if t is not None}),
+            "time_min_max": (
+                min((int(t) for t in times if t is not None), default=None),
+                max((int(t) for t in times if t is not None), default=None),
+            ),
+            "duplicate_price_time_volume_signatures": (
+                len(signatures) - len(set(signatures))
+            ),
+            "sample_rows": rows[:2],
+        }
+
+    false_profile = _endpoint_profile(trade_rows)
+    true_profile = _endpoint_profile(summary_rows)
+    false_signatures = {
+        (str(t.get("hEven", "")), str(t.get("pTran", "")),
+         str(t.get("qTitTran", ""))) for t in trade_rows
+    }
+    true_signatures = {
+        (str(t.get("hEven", "")), str(t.get("pTran", "")),
+         str(t.get("qTitTran", ""))) for t in summary_rows
+    }
+    print("tal_endpoint_mode_comparison:", {
+        "date": tal_date,
+        "false_profile": false_profile,
+        "true_profile": true_profile,
+        "shared_price_time_volume_signatures": len(false_signatures & true_signatures),
+        "false_only_signatures": len(false_signatures - true_signatures),
+        "true_only_signatures": len(true_signatures - false_signatures),
+        "exact_signature_sets_equal": false_signatures == true_signatures,
+    })
+
     print("tal_date_audit_v2:", {
         "date": tal_date,
         "daily_api_volume_qTotTran5J": daily_volume,
