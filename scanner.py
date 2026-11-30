@@ -98,45 +98,85 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
 
 def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
-    """Build transparent support/resistance and ATR-based risk references.
+    """Build pullback and breakout entry/exit zones from prior-20 S/R and ATR.
 
-    Support/resistance use the 20 sessions BEFORE the latest session, avoiding
-    accidental inclusion of today's range. Stop is below support and targets
-    are 2R/3R. These are reference levels, not execution instructions.
+    Pullback entries are shown only when support is within 2 ATR of close.
+    Breakout entries require confirmation above resistance and a retest.
     """
     if indicators is None or len(indicators) < 21:
         return None
-
     latest = indicators.iloc[-1]
     prior = indicators.iloc[-21:-1]
     close = pd.to_numeric(pd.Series([latest.get("close")]), errors="coerce").iloc[0]
     atr = pd.to_numeric(pd.Series([latest.get("ATR_14")]), errors="coerce").iloc[0]
     lows = pd.to_numeric(prior.get("low"), errors="coerce")
     highs = pd.to_numeric(prior.get("high"), errors="coerce")
+    if pd.isna(close) or pd.isna(atr) or close <= 0 or atr <= 0 or lows.isna().any() or highs.isna().any():
+        return None
+    support, resistance = float(lows.min()), float(highs.max())
+    if support <= 0 or resistance <= support:
+        return None
 
-    if pd.isna(close) or pd.isna(atr) or close <= 0 or atr <= 0:
-        return None
-    if lows.isna().any() or highs.isna().any():
+    legacy_stop = min(support - 0.5 * float(atr), float(close) - 1.5 * float(atr))
+    legacy_risk = float(close) - legacy_stop
+    if legacy_risk <= 0:
         return None
 
-    support = float(lows.min())
-    resistance = float(highs.max())
-    stop = min(support - 0.5 * float(atr), float(close) - 1.5 * float(atr))
-    risk = float(close) - stop
-    if risk <= 0:
-        return None
+    support_distance_atr = (float(close) - support) / float(atr)
+    pullback_available = 0 <= support_distance_atr <= 2.0
+    pullback_low = max(support, float(close) - 1.5 * float(atr)) if pullback_available else None
+    pullback_high = min(float(close), support + 0.5 * float(atr)) if pullback_available else None
+    if pullback_low is not None and pullback_low > pullback_high:
+        pullback_available = False
+        pullback_low = pullback_high = None
+
+    pullback_stop = min(support - 0.5 * float(atr), pullback_low - 1.2 * float(atr)) if pullback_available else None
+    pullback_mid = (pullback_low + pullback_high) / 2 if pullback_available else None
+    pullback_risk = pullback_mid - pullback_stop if pullback_available else None
+    p_t1 = pullback_mid + 2 * pullback_risk if pullback_available else None
+    p_t2 = pullback_mid + 3 * pullback_risk if pullback_available else None
+
+    breakout_trigger = resistance + 0.2 * float(atr)
+    breakout_retest_low = resistance - 0.15 * float(atr)
+    breakout_retest_high = resistance + 0.35 * float(atr)
+    breakout_stop = resistance - 0.8 * float(atr)
+    breakout_risk = breakout_trigger - breakout_stop
+    b_t1, b_t2 = breakout_trigger + 2 * breakout_risk, breakout_trigger + 3 * breakout_risk
+    exit_buffer = 0.2 * float(atr)
 
     return {
         "entry_reference": round(float(close), 4),
         "support_20": round(support, 4),
         "resistance_20": round(resistance, 4),
-        "stop_loss_reference": round(stop, 4),
-        "target_1_2R": round(float(close) + 2 * risk, 4),
-        "target_2_3R": round(float(close) + 3 * risk, 4),
-        "risk_per_share": round(risk, 4),
-        "distance_to_resistance_pct": round(
-            (resistance / float(close) - 1) * 100, 2
-        ),
+        "stop_loss_reference": round(legacy_stop, 4),
+        "target_1_2R": round(float(close) + 2 * legacy_risk, 4),
+        "target_2_3R": round(float(close) + 3 * legacy_risk, 4),
+        "risk_per_share": round(legacy_risk, 4),
+        "distance_to_resistance_pct": round((resistance / float(close) - 1) * 100, 2),
+        "atr_14": round(float(atr), 4),
+        "pullback_entry_status": "available" if pullback_available else "wait_for_deeper_pullback",
+        "pullback_entry_low": round(pullback_low, 4) if pullback_available else None,
+        "pullback_entry_high": round(pullback_high, 4) if pullback_available else None,
+        "pullback_stop_loss": round(pullback_stop, 4) if pullback_available else None,
+        "pullback_target_1": round(p_t1, 4) if pullback_available else None,
+        "pullback_target_1_zone_low": round(p_t1 - exit_buffer, 4) if pullback_available else None,
+        "pullback_target_1_zone_high": round(p_t1 + exit_buffer, 4) if pullback_available else None,
+        "pullback_target_2": round(p_t2, 4) if pullback_available else None,
+        "pullback_target_2_zone_low": round(p_t2 - exit_buffer, 4) if pullback_available else None,
+        "pullback_target_2_zone_high": round(p_t2 + exit_buffer, 4) if pullback_available else None,
+        "breakout_status": "confirmed_close_required" if float(close) <= resistance else "close_above_resistance_needs_retest",
+        "breakout_trigger": round(breakout_trigger, 4),
+        "breakout_retest_zone_low": round(breakout_retest_low, 4),
+        "breakout_retest_zone_high": round(breakout_retest_high, 4),
+        "breakout_stop_loss": round(breakout_stop, 4),
+        "breakout_target_1": round(b_t1, 4),
+        "breakout_target_1_zone_low": round(b_t1 - exit_buffer, 4),
+        "breakout_target_1_zone_high": round(b_t1 + exit_buffer, 4),
+        "breakout_target_2": round(b_t2, 4),
+        "breakout_target_2_zone_low": round(b_t2 - exit_buffer, 4),
+        "breakout_target_2_zone_high": round(b_t2 + exit_buffer, 4),
+        "method": "prior_20_session_support_resistance_atr14_zones_v2",
+        "disclaimer": "Conditional chart references; confirm regular trades, cancellation audit, liquidity and market regime.",
     }
 
 
