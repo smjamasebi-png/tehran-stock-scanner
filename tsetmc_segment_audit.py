@@ -142,38 +142,113 @@ def message_summary(payload):
     return {"message_count": len(messages), "cancellation_related": selected}
 
 
-def daily_symbol_message_audit(symbol):
-    """Query the date-and-symbol message endpoint, not only the latest global feed."""
+def gregorian_to_jalali(gy, gm, gd):
+    """Convert Gregorian date parts to the Solar Hijri date used by MsgTop search."""
+    g_days_in_month = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+    gy2 = gy + 1 if gm > 2 else gy
+    days = (
+        355666 + 365 * gy + (gy2 + 3) // 4 - (gy2 + 99) // 100
+        + (gy2 + 399) // 400 + gd + g_days_in_month[gm - 1]
+    )
+    jy = -1595 + 33 * (days // 12053)
+    days %= 12053
+    jy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    if days < 186:
+        jm = 1 + days // 31
+        jd = 1 + days % 31
+    else:
+        jm = 7 + (days - 186) // 30
+        jd = 1 + (days - 186) % 30
+    return jy, jm, jd
+
+
+def daily_cancellation_message_audit():
+    """Search the audit date for cancellation/non-approval phrases, then map symbols."""
     try:
-        payload = get(
-            f"Msg/GetMsgByDevenAndLVal18AFC/{AUDIT_DATE}/{quote(symbol, safe='')}"
-        )
-        messages = rows_from(payload, "msg")
-        selected = []
-        for msg in messages:
-            title = str(msg.get("tseTitle", ""))
-            desc = str(msg.get("tseDesc", ""))
-            combined = title + " " + desc
-            selected.append({
-                "date": msg.get("dEven"),
-                "time": msg.get("hEven"),
-                "title": title,
-                "description": desc[:3000],
-                "cancellation_related": any(word in combined for word in CANCEL_WORDS),
-            })
-        return {
-            "query_symbol": symbol,
-            "message_count": len(messages),
-            "messages": selected,
-            "scope": "date_and_symbol_specific_message_search",
-            "absence_is_not_proof_of_no_annulment": True,
-        }
+        gy, gm, gd = int(AUDIT_DATE[:4]), int(AUDIT_DATE[4:6]), int(AUDIT_DATE[6:8])
+        jy, jm, jd = gregorian_to_jalali(gy, gm, gd)
+        shamsi_date = f"{jy:04d}-{jm:02d}-{jd:02d}"
     except Exception as exc:
         return {
-            "query_symbol": symbol,
-            "error": repr(exc),
-            "evidence_status": "inconclusive_query_failed",
+            "audit_date_gregorian": AUDIT_DATE,
+            "error": f"date_conversion_failed: {exc!r}",
+            "evidence_status": "inconclusive_date_conversion_failed",
         }
+
+    # The second path parameter is a text-search term, not a ticker symbol.
+    terms = (
+        "ابطال",
+        "عدم تایید",
+        "عدم تأیید",
+        "عدم تاييد",
+        "عدم تایید بخشی",
+        "عدم تأیید بخشی",
+        "تأیید نشدن",
+        "تایید نشدن",
+    )
+    symbols = sorted(TARGETS, key=len, reverse=True)
+    found = {}
+    term_results = []
+    errors = []
+
+    for term in terms:
+        try:
+            payload = get(
+                f"Msg/GetMsgByDevenAndLVal18AFC/{shamsi_date}/{quote(term, safe='')}"
+            )
+            messages = rows_from(payload, "msg")
+            term_results.append({"term": term, "message_count": len(messages)})
+            for msg in messages:
+                title = str(msg.get("tseTitle", ""))
+                desc = str(msg.get("tseDesc", ""))
+                combined = title + " " + desc
+                key = (
+                    str(msg.get("dEven", "")),
+                    str(msg.get("hEven", "")),
+                    title,
+                    desc,
+                )
+                if key not in found:
+                    mentioned = [symbol for symbol in symbols if symbol in combined]
+                    found[key] = {
+                        "date": msg.get("dEven"),
+                        "time": msg.get("hEven"),
+                        "title": title,
+                        "description": desc[:3000],
+                        "matched_search_terms": [term],
+                        "mentioned_target_symbols": mentioned,
+                    }
+                elif term not in found[key]["matched_search_terms"]:
+                    found[key]["matched_search_terms"].append(term)
+        except Exception as exc:
+            errors.append({"term": term, "error": repr(exc)})
+
+    messages = list(found.values())
+    target_matches = {
+        symbol: [msg for msg in messages if symbol in msg["mentioned_target_symbols"]]
+        for symbol in sorted(TARGETS)
+    }
+    return {
+        "audit_date_gregorian": AUDIT_DATE,
+        "query_date_solar_hijri": shamsi_date,
+        "search_terms": list(terms),
+        "term_results": term_results,
+        "query_errors": errors,
+        "unique_message_count": len(messages),
+        "cancellation_related_messages": messages,
+        "target_matches": target_matches,
+        "scope": "date_specific_message_text_search_by_cancellation_terms",
+        "absence_is_not_proof_of_no_annulment": True,
+        "evidence_status": (
+            "messages_found" if messages else
+            "no_matching_messages_in_successful_queries" if term_results else
+            "inconclusive_all_queries_failed"
+        ),
+    }
 
 
 def marketwide_cancellation_messages(payload):
@@ -230,6 +305,10 @@ def main():
             "error": repr(exc),
             "evidence_status": "inconclusive_feed_unavailable",
         }
+
+    # Search the audit date for cancellation/non-approval messages. The API's
+    # second parameter is a message-text term, and its date is Solar Hijri.
+    report["daily_cancellation_message_audit"] = daily_cancellation_message_audit()
 
     # Fetch each selected supervision list once, not once per symbol.
     shared_supervision_lists = []
@@ -330,10 +409,6 @@ def main():
 
         # Explicit supervision state/reason endpoints complement supervisor messages.
         item["supervision_audit"] = audit_supervision(code, shared_supervision_lists)
-
-        # Query the date-and-symbol endpoint as well as the instrument message history.
-        # The global feed is bounded and may omit older notices on a busy day.
-        item["daily_symbol_message_audit"] = daily_symbol_message_audit(symbol)
 
         # Symbol-specific notices can disclose partial/non-approval of trades.
         try:
