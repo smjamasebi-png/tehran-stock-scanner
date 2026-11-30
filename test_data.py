@@ -891,6 +891,111 @@ for tal_date in tal_candidate_dates:
         "exact_signature_sets_equal": false_signatures == true_signatures,
     })
 
+    # Determine which row the summary endpoint retains for each timestamp.
+    # This tests first/last-row selection and per-second volume aggregation.
+    false_by_time = {}
+    for trade in trade_rows:
+        time_key = str(trade.get("hEven", ""))
+        false_by_time.setdefault(time_key, []).append(trade)
+
+    true_by_time = {}
+    for trade in summary_rows:
+        time_key = str(trade.get("hEven", ""))
+        true_by_time.setdefault(time_key, []).append(trade)
+
+    selection_counts = {
+        "matches_first_false_row": 0,
+        "matches_last_false_row": 0,
+        "matches_both_first_and_last": 0,
+        "matches_neither_first_nor_last": 0,
+        "true_timestamp_missing_in_false": 0,
+        "true_timestamp_has_multiple_true_rows": 0,
+    }
+    per_timestamp_examples = []
+    false_group_volume_sum = 0.0
+    true_group_volume_sum = 0.0
+    group_volume_match_count = 0
+    group_volume_mismatch_count = 0
+
+    for time_key, group in false_by_time.items():
+        group_volumes = [
+            _safe_number(item.get("qTitTran")) for item in group
+        ]
+        group_volume = sum(v for v in group_volumes if v is not None)
+        false_group_volume_sum += group_volume
+        selected = true_by_time.get(time_key, [])
+        if len(selected) == 1:
+            selected_volume = _safe_number(selected[0].get("qTitTran"))
+            if selected_volume is not None:
+                true_group_volume_sum += selected_volume
+                if np.isclose(selected_volume, group_volume, rtol=1e-9, atol=1):
+                    group_volume_match_count += 1
+                else:
+                    group_volume_mismatch_count += 1
+
+    for time_key, selected_rows in true_by_time.items():
+        group = false_by_time.get(time_key, [])
+        if not group:
+            selection_counts["true_timestamp_missing_in_false"] += 1
+            continue
+        if len(selected_rows) != 1:
+            selection_counts["true_timestamp_has_multiple_true_rows"] += 1
+            continue
+
+        selected = selected_rows[0]
+        signature = (
+            str(selected.get("hEven", "")),
+            str(selected.get("pTran", "")),
+            str(selected.get("qTitTran", "")),
+        )
+        group_signatures = [
+            (str(item.get("hEven", "")), str(item.get("pTran", "")),
+             str(item.get("qTitTran", "")))
+            for item in group
+        ]
+        first_match = signature == group_signatures[0]
+        last_match = signature == group_signatures[-1]
+        if first_match and last_match:
+            selection_counts["matches_both_first_and_last"] += 1
+        elif first_match:
+            selection_counts["matches_first_false_row"] += 1
+        elif last_match:
+            selection_counts["matches_last_false_row"] += 1
+        else:
+            selection_counts["matches_neither_first_nor_last"] += 1
+
+        if len(per_timestamp_examples) < 8:
+            selected_n = _safe_number(selected.get("nTran"))
+            group_n = [_safe_number(item.get("nTran")) for item in group]
+            per_timestamp_examples.append({
+                "hEven": time_key,
+                "false_rows_at_time": len(group),
+                "selected_nTran": selected.get("nTran"),
+                "false_nTran_min_max": (
+                    min((n for n in group_n if n is not None), default=None),
+                    max((n for n in group_n if n is not None), default=None),
+                ),
+                "selected_qTitTran": selected.get("qTitTran"),
+                "false_group_volume_sum": sum(
+                    (_safe_number(item.get("qTitTran")) or 0)
+                    for item in group
+                ),
+                "selected_is_first": first_match,
+                "selected_is_last": last_match,
+            })
+
+    print("tal_timestamp_selection_audit:", {
+        "date": tal_date,
+        "false_distinct_timestamps": len(false_by_time),
+        "true_distinct_timestamps": len(true_by_time),
+        "selection_counts": selection_counts,
+        "false_volume_sum_grouped_by_timestamp": false_group_volume_sum,
+        "true_volume_sum_one_selected_row_per_timestamp": true_group_volume_sum,
+        "timestamps_where_selected_volume_equals_group_total": group_volume_match_count,
+        "timestamps_where_selected_volume_differs_from_group_total": group_volume_mismatch_count,
+        "timestamp_examples": per_timestamp_examples,
+    })
+
     print("tal_date_audit_v2:", {
         "date": tal_date,
         "daily_api_volume_qTotTran5J": daily_volume,
