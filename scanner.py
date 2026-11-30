@@ -20,7 +20,7 @@ from data.scoring import add_volume_average, score_latest_signal
 
 
 MIN_HISTORY = 60
-SCAN_WORKERS = 5  # Conservative bounded concurrency for the TSETMC CDN.
+SCAN_WORKERS = 8  # Bounded parallelism; daily endpoint calls have a 15s read timeout.
 TOP_N = 20
 REPORT_DIR = Path("reports")
 
@@ -260,7 +260,7 @@ def main():
                     "error": f"{type(exc).__name__}: {exc}",
                 })
             completed += 1
-            if completed % 25 == 0 or completed == total:
+            if completed % 10 == 0 or completed == total:
                 elapsed = time.perf_counter() - started
                 rate = completed / elapsed if elapsed > 0 else 0
                 remaining = (total - completed) / rate if rate > 0 else 0
