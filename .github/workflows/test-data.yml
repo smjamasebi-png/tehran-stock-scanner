@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -25,5 +28,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run data test
+      - name: Run market data tests
         run: python test_data.py
+
+      - name: Run technical scoring tests
+        run: python test_scoring.py
