@@ -27,6 +27,7 @@ from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
+from data.composite_scoring import calculate_composite_score
 
 
 MIN_HISTORY = 60
@@ -146,6 +147,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
     result = {
         "symbol": symbol or ins_code,
         "ins_code": ins_code,
+        "industry_code": str(symbol_row.get("csv", "")).strip(),
         "score": None,
         "rating": "error",
         "date": None,
@@ -159,6 +161,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         "volume_audit": None,
         "volume_rule_included": None,
         "block_trade_status": "not_assessed",
+        "corporate_actions_status": "not_verified",
         "price_patterns": None,
         "price_action": None,
         "fibonacci": None,
@@ -290,6 +293,8 @@ def validate_trade_volume(result: dict) -> dict:
             "rating": signal["rating"],
             "points": signal["points"],
             "available_points": signal["available_points"],
+            "family_scores": signal["family_scores"],
+            "technical_components": signal["components"],
             "reasons": signal["reasons"],
             "unavailable": signal["unavailable"],
         })
@@ -446,6 +451,11 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "volume_audit": row.get("volume_audit"),
             "volume_rule_included": row.get("volume_rule_included"),
             "block_trade_status": row.get("block_trade_status", "not_assessed"),
+            "composite_score": row.get("composite_score"),
+            "composite_coverage_pct": row.get("composite_coverage_pct"),
+            "composite_rating": row.get("composite_rating"),
+            "composite_components": row.get("composite_components"),
+            "data_integrity": row.get("data_integrity"),
             "price_patterns": row.get("price_patterns"),
             "price_action": row.get("price_action"),
             "fibonacci": row.get("fibonacci"),
@@ -592,7 +602,12 @@ def main():
         validate_trade_volume(results[index])
     codal_ingestion = enrich_shortlist_with_codal(results, limit=TOP_N)
     print("CODAL DISCLOSURE DISCOVERY:", json.dumps(codal_ingestion, ensure_ascii=False), flush=True)
+    breadth_snapshot = market_breadth(market)
     for item in results:
+        advanced = item.get("advanced_analysis")
+        if isinstance(advanced, dict):
+            advanced["market_breadth"] = breadth_snapshot
+        item.update(calculate_composite_score(item))
         item.pop("_indicators", None)
 
     frame = pd.DataFrame(results)

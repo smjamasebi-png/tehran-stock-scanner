@@ -48,7 +48,7 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
     assert result["lists"]["top_20_stocks"][0]["family_scores"]["trend"] == 80
     assert result["lists"]["top_20_stocks"][0]["fundamental_score"] is None
     top_csv = pd.read_csv(tmp_path / "top_20_stocks.csv")
-    assert {"rank", "technical_score", "coverage_pct", "trend_score",
+    assert {"rank", "composite_score", "technical_score", "coverage_pct", "trend_score",
             "momentum_score", "participation_score", "trend_strength_score",
             "fundamental_score", "fundamental_status", "reason_summary"}.issubset(top_csv.columns)
     assert top_csv["rank"].tolist() == list(range(1, 21))
@@ -91,3 +91,19 @@ def test_unverified_history_quality_prevents_ready_classification(tmp_path):
     result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
     assert result["counts"]["ready_for_entry_review_10"] == 0
     assert result["counts"]["watchlist_5"] == 1
+
+
+def test_lists_rank_by_composite_score_when_available(tmp_path):
+    a = row("TECH_HIGH", 95)
+    a["composite_score"] = 65
+    a["composite_coverage_pct"] = 80
+    b = row("COMPOSITE_HIGH", 75)
+    b["composite_score"] = 88
+    b["composite_coverage_pct"] = 80
+    result = build_candidate_lists(pd.DataFrame([a, b]), tmp_path)
+    assert result["lists"]["top_20_stocks"][0]["symbol"] == "COMPOSITE_HIGH"
+    assert result["lists"]["top_20_stocks"][0]["composite_score"] == 88
+    ready_symbols = {x["symbol"] for x in result["lists"]["ready_for_entry_review_10"]}
+    watch_symbols = {x["symbol"] for x in result["lists"]["watchlist_5"]}
+    assert "COMPOSITE_HIGH" in ready_symbols
+    assert "TECH_HIGH" in watch_symbols

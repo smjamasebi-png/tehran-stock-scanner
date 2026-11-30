@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 from unittest.mock import patch
 
-from data.backtest import run_walk_forward_backtest
+from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 
 
 def synthetic_history(n=110):
@@ -106,3 +106,23 @@ class WalkForwardBacktestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompositeWalkForwardTests(unittest.TestCase):
+    def test_composite_backtest_uses_prefix_only_and_next_open(self):
+        frame = synthetic_history(125)
+        result = run_composite_score_walk_forward(frame, min_history=60, horizons=(5,), round_trip_cost_bps=100)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["audit"]["lookahead_policy"].split(";")[0],
+                         "each score uses only the historical prefix through signal_date")
+        self.assertTrue(all(x["entry_date"] > x["signal_date"] for x in result["trades"]))
+        self.assertTrue(all(abs((x["gross_return_pct"] - x["net_return_pct"]) - 1.0) < 0.001
+                            for x in result["trades"]))
+        if result["trades"]:
+            first_date = result["trades"][0]["signal_date"]
+            changed = frame.copy()
+            changed.loc[changed["date"] > first_date, ["open", "high", "low", "close"]] *= 1.15
+            changed_result = run_composite_score_walk_forward(changed, min_history=60, horizons=(5,), round_trip_cost_bps=100)
+            original_row = next(x for x in result["trades"] if x["signal_date"] == first_date)
+            changed_row = next(x for x in changed_result["trades"] if x["signal_date"] == first_date)
+            self.assertEqual(original_row["composite_score"], changed_row["composite_score"])

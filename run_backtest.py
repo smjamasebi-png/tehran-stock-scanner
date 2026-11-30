@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.backtest import run_walk_forward_backtest
+from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.market_data import get_daily_history
 
 REPORT_DIR = Path("reports")
@@ -72,7 +72,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
         "fund": _select_universe(REPORT_DIR / "fund_candidates.csv", max_per_universe),
     }
-    all_trades, all_summaries, audits, errors = [], [], [], []
+    all_trades, all_summaries, all_composite_trades, all_composite_summaries, audits, errors = [], [], [], [], [], []
     total = sum(len(items) for items in universes.values())
     processed = 0
     started = time.perf_counter()
@@ -95,6 +95,19 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         instrument_type=instrument_type,
                         round_trip_cost_bps=round_trip_cost_bps,
                     )
+                    if instrument_type == "stock":
+                        composite_result = run_composite_score_walk_forward(
+                            history, round_trip_cost_bps=round_trip_cost_bps
+                        )
+                        for trade in composite_result.get("trades", []):
+                            trade["symbol"] = item["symbol"]
+                            trade["ins_code"] = item["ins_code"]
+                        for summary in composite_result.get("summary", []):
+                            summary["symbol"] = item["symbol"]
+                            summary["ins_code"] = item["ins_code"]
+                        all_composite_trades.extend(composite_result.get("trades", []))
+                        all_composite_summaries.extend(composite_result.get("summary", []))
+                        result["composite_score_walk_forward"] = composite_result.get("audit", {})
                 for trade in result.get("trades", []):
                     trade["symbol"] = item["symbol"]
                     trade["ins_code"] = item["ins_code"]
@@ -126,8 +139,12 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     trades_path = REPORT_DIR / "backtest_trades.csv"
     summary_path = REPORT_DIR / "backtest_summary.csv"
     audit_path = REPORT_DIR / "backtest_audit.json"
+    composite_trades_path = REPORT_DIR / "composite_score_walkforward_trades.csv"
+    composite_summary_path = REPORT_DIR / "composite_score_walkforward_summary.csv"
     pd.DataFrame(all_trades).to_csv(trades_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(all_summaries).to_csv(summary_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(all_composite_trades).to_csv(composite_trades_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(all_composite_summaries).to_csv(composite_summary_path, index=False, encoding="utf-8-sig")
 
     report = {
         "status": "completed",
@@ -147,6 +164,13 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "error_count": len(errors),
         "trade_count": len(all_trades),
         "summary_rows": len(all_summaries),
+        "composite_score_walk_forward": {
+            "trade_rows": len(all_composite_trades),
+            "summary_rows": len(all_composite_summaries),
+            "trades_csv": str(composite_trades_path),
+            "summary_csv": str(composite_summary_path),
+            "purpose": "Evaluate provisional composite score buckets with prefix-only data; not a validated strategy.",
+        },
         "audits": audits,
         "errors": errors,
         "interpretation_warnings": [
@@ -161,6 +185,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "files": {
             "trades_csv": str(trades_path),
             "summary_csv": str(summary_path),
+            "composite_score_trades_csv": str(composite_trades_path),
+            "composite_score_summary_csv": str(composite_summary_path),
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
     }

@@ -16,6 +16,9 @@ from data.fibonacci import analyze_fibonacci
 from data.indicators import calculate_indicators
 from data.price_action import analyze_price_action
 from data.price_patterns import analyze_price_patterns, _pivots
+from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics
+from data.scoring import add_volume_average, score_latest_signal
+from data.composite_scoring import calculate_composite_score
 
 
 DEFAULT_HORIZONS = (5, 10, 20)
@@ -287,5 +290,139 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
             "horizons": list(horizons),
             "lookahead_policy": "prefix-only detection; next-session open entry; close exit after N sessions",
             "data_quality_caveat": "Historical daily OHLC may be revised after canceled trades; block trades are not merged here; corporate-action adjustment status must be verified before interpreting returns.",
+        },
+    }
+
+
+
+def run_composite_score_walk_forward(history: pd.DataFrame, *,
+                                    round_trip_cost_bps: float = 0.0,
+                                    horizons=DEFAULT_HORIZONS,
+                                    min_history: int = 120) -> dict:
+    """Evaluate daily composite scores using prefix-only data and next-open entries.
+
+    This single-instrument study cannot reconstruct historical breadth, client flow,
+    verified Codal statements, block trades or corporate-action adjustments. Those
+    pillars remain unavailable and reduce evidence coverage.
+    """
+    if not math.isfinite(float(round_trip_cost_bps)) or round_trip_cost_bps < 0:
+        raise ValueError("round_trip_cost_bps must be finite and non-negative")
+    horizons=tuple(sorted(set(int(h) for h in horizons)))
+    if not horizons or any(h<=0 for h in horizons):
+        raise ValueError("horizons must contain positive session counts")
+    required={"date","open","high","low","close","volume"}
+    if history is None or history.empty or not required.issubset(history.columns):
+        return {"status":"missing_history_or_columns","trades":[],"summary":[],"audit":{"input_rows":0 if history is None else len(history)}}
+    data=history.copy()
+    for col in required: data[col]=pd.to_numeric(data[col],errors="coerce")
+    data=data.dropna(subset=list(required))
+    data=data[(data["date"]>0)&(data["open"]>0)&(data["high"]>0)&(data["low"]>0)&(data["close"]>0)&(data["volume"]>0)]
+    data=data[(data["high"]>=data["low"])&data["open"].between(data["low"],data["high"])&data["close"].between(data["low"],data["high"])]
+    data=data.sort_values("date").drop_duplicates("date",keep="last").reset_index(drop=True)
+    if len(data)<min_history+max(horizons):
+        return {"status":"insufficient_history","trades":[],"summary":[],"audit":{"usable_rows":len(data),"min_history":min_history,"max_horizon":max(horizons)}}
+    trades=[]
+    skipped=0
+    for signal_idx in range(min_history-1,len(data)-max(horizons)):
+        prefix=data.iloc[:signal_idx+1].copy().reset_index(drop=True)
+        try:
+            indicators=add_volume_average(calculate_indicators(prefix))
+            technical=score_latest_signal(indicators)
+            if not technical.get("ready") or technical.get("score") is None:
+                skipped+=1
+                continue
+            item={
+                "score":technical["score"],
+                "family_scores":technical.get("family_scores",{}),
+                "price_patterns":analyze_price_patterns(prefix),
+                "price_action":analyze_price_action(prefix),
+                "fibonacci":analyze_fibonacci(prefix),
+                "divergences":analyze_divergences(prefix,indicators),
+                "advanced_analysis":{
+                    "multi_timeframe":multi_timeframe_trend(prefix),
+                    "volume_profile":volume_profile(prefix),
+                    "risk":risk_diagnostics(prefix),
+                    "relative_strength":{"status":"benchmark_unavailable","benchmarks":{}},
+                },
+                "fundamental_analysis":{"status":"unavailable","score":None},
+                "money_flow":{"status":"unavailable"},
+                "close":float(prefix.iloc[-1]["close"]),
+                "history_quality_status":"not_reconciled_in_historical_prefix",
+                "volume_audit_status":"not_audited_in_historical_prefix",
+                "block_trade_status":"not_assessed",
+                "corporate_actions_status":"not_verified",
+            }
+            composite=calculate_composite_score(item)
+            score=composite.get("composite_score")
+            coverage=composite.get("composite_coverage_pct",0)
+            if score is None or coverage<40:
+                skipped+=1
+                continue
+        except (ValueError,KeyError,IndexError,TypeError,ZeroDivisionError):
+            skipped+=1
+            continue
+        entry_idx=signal_idx+1
+        entry=float(data.iloc[entry_idx]["open"])
+        if not _valid_price(entry):
+            skipped+=1
+            continue
+        for horizon in horizons:
+            exit_idx=entry_idx+horizon-1
+            if exit_idx>=len(data): continue
+            exit_price=float(data.iloc[exit_idx]["close"])
+            if not _valid_price(exit_price): continue
+            gross=(exit_price/entry-1)*100
+            net=gross-float(round_trip_cost_bps)/100
+            trades.append({
+                "signal_date":int(data.iloc[signal_idx]["date"]),
+                "entry_date":int(data.iloc[entry_idx]["date"]),
+                "exit_date":int(data.iloc[exit_idx]["date"]),
+                "horizon_sessions":horizon,
+                "entry_open":entry,"exit_close":exit_price,
+                "composite_score":float(score),
+                "evidence_coverage_pct":float(coverage),
+                "technical_score":float(technical["score"]),
+                "gross_return_pct":round(gross,4),
+                "round_trip_cost_bps":float(round_trip_cost_bps),
+                "net_return_pct":round(net,4),
+                "pillar_scores":composite["composite_components"],
+            })
+    summary=[]
+    frame=pd.DataFrame(trades)
+    if not frame.empty:
+        for horizon,group in frame.groupby("horizon_sessions"):
+            summary.append({
+                "horizon_sessions":int(horizon),"observations":int(len(group)),
+                "mean_net_return_pct":round(float(group["net_return_pct"].mean()),4),
+                "median_net_return_pct":round(float(group["net_return_pct"].median()),4),
+                "win_rate_pct":round(float((group["net_return_pct"]>0).mean()*100),2),
+                "mean_composite_score":round(float(group["composite_score"].mean()),2),
+                "mean_evidence_coverage_pct":round(float(group["evidence_coverage_pct"].mean()),2),
+            })
+    buckets=[]
+    if not frame.empty:
+        bins=[0,50,60,70,80,101]
+        labels=["<50","50-59.9","60-69.9","70-79.9","80-100"]
+        frame=frame.copy()
+        frame["score_bucket"]=pd.cut(frame["composite_score"],bins=bins,labels=labels,right=False)
+        for (horizon,bucket),group in frame.groupby(["horizon_sessions","score_bucket"],observed=True):
+            buckets.append({
+                "horizon_sessions":int(horizon),"score_bucket":str(bucket),
+                "observations":int(len(group)),
+                "mean_net_return_pct":round(float(group["net_return_pct"].mean()),4),
+                "median_net_return_pct":round(float(group["net_return_pct"].median()),4),
+                "win_rate_pct":round(float((group["net_return_pct"]>0).mean()*100),2),
+            })
+    return {
+        "status":"completed","trades":trades,"summary":summary,"score_buckets":buckets,
+        "audit":{
+            "input_rows":int(len(history)),"usable_rows":int(len(data)),
+            "signals_skipped":int(skipped),"round_trip_cost_bps":float(round_trip_cost_bps),
+            "horizons":list(horizons),"min_history":int(min_history),
+            "lookahead_policy":"each score uses only the historical prefix through signal_date; entry at next session open; exit at close after N sessions",
+            "limitations":["Single-symbol historical prefixes cannot reconstruct point-in-time market breadth or investor-flow snapshots.",
+                "Verified historical Codal statement vintages are unavailable in this run; fundamentals are excluded.",
+                "Block-trade and canceled-trade history is not fully reconciled; corporate-action adjusted prices are not verified.",
+                "This is a time-series diagnostic, not an unbiased cross-sectional portfolio backtest."],
         },
     }
