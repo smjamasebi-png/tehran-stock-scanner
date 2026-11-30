@@ -17,6 +17,7 @@ from data.market_data import get_market_watch, get_daily_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 from data.scoring import add_volume_average, score_latest_signal
+from data.fund_scoring import score_fund_history
 
 
 MIN_HISTORY = 60
@@ -152,6 +153,90 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         return result
 
 
+
+def analyze_fund_symbol(symbol_row: pd.Series) -> dict:
+    """Fetch and score one fund unit using the separate fund-specific model."""
+    symbol = str(symbol_row.get("symbol", "")).strip()
+    ins_code = str(symbol_row.get("ins_code", "")).strip()
+    result = {"symbol": symbol or ins_code, "ins_code": ins_code,
+              "score": None, "rating": "error", "error": None}
+    try:
+        raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
+        metrics = score_fund_history(raw)
+        result.update(metrics)
+        valid_dates = pd.to_numeric(raw["date"], errors="coerce").dropna() if not raw.empty else pd.Series(dtype=float)
+        valid_closes = pd.to_numeric(raw["close"], errors="coerce").dropna() if not raw.empty else pd.Series(dtype=float)
+        result["date"] = int(valid_dates.max()) if not valid_dates.empty else None
+        result["close"] = float(valid_closes.iloc[-1]) if not valid_closes.empty else None
+        if not metrics.get("ready"):
+            result["error"] = metrics.get("reason", "Fund history is not sufficient.")
+        return result
+    except Exception as exc:
+        result["error"] = f"{type(exc).__name__}: {exc}"
+        return result
+
+
+def _write_fund_reports(frame: pd.DataFrame) -> dict:
+    """Write fund-only ranking artifacts, never mixing funds with stocks."""
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    scored = frame[frame["ready"].fillna(False) & frame["score"].notna()].copy() if not frame.empty else frame.copy()
+    if not scored.empty:
+        scored = scored.sort_values(["score", "median_turnover_20d"], ascending=[False, False])
+    display = scored.head(TOP_N).copy()
+    csv_path = REPORT_DIR / "fund_candidates.csv"
+    display.to_csv(csv_path, index=False, encoding="utf-8-sig")
+    summary = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "fund_units_scanned": int(len(frame)),
+        "funds_scored": int(len(scored)),
+        "strong_funds": int((scored["rating"] == "strong").sum()) if not scored.empty else 0,
+        "watch_funds": int((scored["rating"] == "watch").sum()) if not scored.empty else 0,
+        "insufficient_data": int((frame["rating"] == "insufficient_data").sum()) if not frame.empty else 0,
+        "errors": int(frame["error"].notna().sum()) if not frame.empty else 0,
+        "top_n": int(len(display)),
+        "nav_status": "not_included_no_verified_nav_feed",
+        "notes": [
+            "This is a fund-only ranking and is not mixed with common-stock technical scores.",
+            "NAV premium/discount is not included because no verified NAV feed is connected.",
+            "Scores are screening metrics, not buy recommendations."
+        ],
+    }
+    summary["candidates"] = []
+    for _, row in display.iterrows():
+        item = {}
+        for key in ("symbol", "ins_code", "score", "rating", "date", "close",
+                    "return_20d_pct", "return_60d_pct",
+                    "annualized_volatility_pct", "max_drawdown_60d_pct",
+                    "median_turnover_20d", "components"):
+            value = row.get(key)
+            if value is not None and not (isinstance(value, float) and pd.isna(value)):
+                item[key] = value
+        summary["candidates"].append(item)
+    json_path = REPORT_DIR / "fund_summary.json"
+    json_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"csv": str(csv_path), "json": str(json_path), "summary": summary}
+
+
+def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
+    """Scan yVal=302 funds independently with bounded parallel requests."""
+    if funds.empty:
+        return pd.DataFrame(columns=["symbol", "ins_code", "ready", "score", "rating", "error"])
+    results = []
+    total = len(funds)
+    print(f"Fetching fund histories with {SCAN_WORKERS} bounded workers...", flush=True)
+    with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
+        futures = [executor.submit(analyze_fund_symbol, row.copy()) for _, row in funds.iterrows()]
+        for completed, future in enumerate(as_completed(futures), start=1):
+            try:
+                results.append(future.result())
+            except Exception as exc:
+                results.append({"symbol": "unknown", "ins_code": "", "ready": False,
+                                "score": None, "rating": "error",
+                                "error": f"{type(exc).__name__}: {exc}"})
+            if completed % 10 == 0 or completed == total:
+                print(f"Fund progress: {completed}/{total}", flush=True)
+    return pd.DataFrame(results)
+
 def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None) -> dict:
     """Write top-candidate CSV and a compact JSON summary for Actions artifacts."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -223,6 +308,7 @@ def main():
     # Keep the existing, tested technical scorer restricted to common stocks.
     # Rights and funds remain visible in universe counts for their own scorers.
     market = all_instruments[all_instruments["yVal"] == 300].copy().reset_index(drop=True)
+    funds = all_instruments[all_instruments["yVal"] == 302].copy().reset_index(drop=True)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
     print(f"Common stocks queued for technical scoring: {len(market)}")
@@ -313,7 +399,18 @@ def main():
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | fund units=yVal 302.")
-    print("This release scores common stocks; dedicated fund and rights scoring are next.")
+    print("Scanning fund units separately (yVal=302)...")
+    fund_frame = scan_fund_universe(funds)
+    fund_report = _write_fund_reports(fund_frame)
+    fund_summary = fund_report["summary"]
+    print("\\nFUND SCAN SUMMARY")
+    print("Fund units scanned:", fund_summary["fund_units_scanned"])
+    print("Funds scored:", fund_summary["funds_scored"])
+    print("Strong funds:", fund_summary["strong_funds"])
+    print("Watch funds:", fund_summary["watch_funds"])
+    print("Fund CSV report:", fund_report["csv"])
+    print("Fund JSON report:", fund_report["json"])
+    print("This release scores common stocks and fund units separately; rights scoring remains next.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
 
