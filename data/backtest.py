@@ -191,10 +191,7 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
 
     # A zero-volume session cannot provide an executable next-session signal
     # bar. Keep it in the audit, but exclude it from indicator and trade logic.
-    valid = (
-        valid_dates.loc[data.index] if False else
-        data["date"].notna() & (data["date"] > 0)
-    )
+    valid = data["date"].notna() & (data["date"] > 0)
     valid &= ~price_missing_or_nonpositive
     valid &= ~volume_missing_or_negative & ~zero_volume
     valid &= ~high_below_low & ~open_outside_range & ~close_outside_range
