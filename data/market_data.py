@@ -215,3 +215,17 @@ def get_trade_history(ins_code, date, mode="false"):
     if not isinstance(rows, list):
         raise ValueError("tradeHistory is not a list")
     return rows
+
+
+def get_client_type_all():
+    """Fetch the bulk TSETMC individual/legal investor snapshot once per run."""
+    url = f"{BASE_URL}/ClientType/GetClientTypeAll"
+    response = requests.get(url, headers=HEADERS, timeout=(8, 25))
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("clientTypeAllDto", [])
+    if not isinstance(rows, list):
+        raise ValueError("TSETMC clientTypeAllDto is not a list.")
+    if not rows:
+        raise ValueError("TSETMC returned an empty client-type snapshot.")
+    return pd.DataFrame(rows)

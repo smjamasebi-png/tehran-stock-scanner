@@ -39,6 +39,9 @@ jobs:
       - name: Run fundamental analysis tests
         run: python test_fundamental_analysis.py
 
+      - name: Run investor-flow analysis tests
+        run: python test_flow_analysis.py
+
       - name: Run price action and classical pattern tests
         run: python test_price_action_patterns.py
 

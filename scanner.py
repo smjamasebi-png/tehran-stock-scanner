@@ -13,11 +13,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_trade_history
+from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth, relative_strength
+from data.flow_analysis import index_client_type_rows, summarize_client_type
 from data.price_patterns import analyze_price_patterns
 from data.price_action import analyze_price_action
 from data.fibonacci import analyze_fibonacci
@@ -152,6 +153,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         "divergences": None,
         "advanced_analysis": None,
         "fundamental_analysis": {"status": "awaiting_verified_codal_statements", "score": None},
+        "money_flow": {"status": "not_checked"},
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -380,7 +382,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "codal"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -435,6 +437,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "divergences": row.get("divergences"),
             "advanced_analysis": row.get("advanced_analysis"),
             "fundamental_analysis": row.get("fundamental_analysis"),
+            "money_flow": row.get("money_flow"),
             "codal": row.get("codal"),
         }
         summary["candidates"].append(item)
@@ -548,6 +551,20 @@ def main():
             if completed % 50 == 0 or completed == total:
                 _write_stock_checkpoint(results, universe_counts)
 
+    # One bulk investor-type snapshot is shared across the whole market scan.
+    # Missing/partial fields are reported as unavailable; they are never coerced to zero.
+    try:
+        client_type_frame = get_client_type_all()
+        client_type_index = index_client_type_rows(client_type_frame.to_dict("records"))
+        for item in results:
+            item["money_flow"] = summarize_client_type(client_type_index.get(str(item.get("ins_code", "")).strip()))
+        investor_flow_status = {"status": "available", "records": len(client_type_index)}
+    except Exception as exc:
+        investor_flow_status = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
+        for item in results:
+            item["money_flow"] = {"status": "unavailable", "reason": "Bulk client-type feed unavailable."}
+    print("INVESTOR FLOW SNAPSHOT:", json.dumps(investor_flow_status, ensure_ascii=False), flush=True)
+
     # Audit only the initial top technical shortlist; all other stocks remain
     # outside the final ranking until their trade-volume integrity is checked.
     initial_frame = pd.DataFrame(results)
@@ -595,7 +612,7 @@ def main():
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
-    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": market_breadth(market), "benchmarks": benchmark_status})
+    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": market_breadth(market), "benchmarks": benchmark_status, "investor_flow": investor_flow_status})
     report["summary"]["codal_ingestion"] = codal_ingestion
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
