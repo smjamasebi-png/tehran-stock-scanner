@@ -24,3 +24,29 @@ def test_fundamental_score_requires_verified_status():
 
 def test_weights_sum_to_100():
     assert sum(WEIGHTS.values())==100
+
+
+def test_market_breadth_is_included_in_market_regime_pillar():
+    item = {
+        "score": 70,
+        "advanced_analysis": {
+            "market_breadth": {"status": "ok", "advance_pct": 72, "sector_breadth": {}}
+        }
+    }
+    result = calculate_composite_score(item)
+    assert result["composite_components"]["relative_strength_and_regime"]["score"] == 72
+
+
+def test_sector_breadth_overrides_global_breadth_when_sector_is_known():
+    item = {
+        "score": 70,
+        "industry_code": "10",
+        "advanced_analysis": {
+            "market_breadth": {
+                "status": "ok", "advance_pct": 70,
+                "sector_breadth": {"10": {"advance_pct": 35}}
+            }
+        }
+    }
+    result = calculate_composite_score(item)
+    assert result["composite_components"]["relative_strength_and_regime"]["score"] == 35
