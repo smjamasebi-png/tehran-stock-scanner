@@ -42,14 +42,16 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     if frame is None or frame.empty:
         return pd.DataFrame()
     data = frame.copy()
-    for col in ("score", "available_points", "close", "median_turnover_20d"):
+    for col in ("score", "composite_score", "composite_coverage_pct", "available_points", "close", "median_turnover_20d"):
         if col in data:
             data[col] = pd.to_numeric(data[col], errors="coerce")
     defaults = {
         "available_points": 0, "volume_audit_status": "unavailable",
         "trade_plan": None, "history_quality_status": "unavailable",
         "history_records": 0, "reasons": None, "family_scores": None,
-        "fundamental_analysis": None,
+        "fundamental_analysis": None, "composite_score": None,
+        "composite_coverage_pct": 0, "composite_components": None,
+        "data_integrity": None,
     }
     for col, default in defaults.items():
         if col not in data:
@@ -79,7 +81,10 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     )
 
     data = data[data["score"].notna() & data["available_points"].notna()].copy()
-    sort_columns = ["score", "available_points"]
+    # Prefer the combined score when supplied; legacy fixtures/data remain technical-ranked.
+    rank_column = "composite_score" if data["composite_score"].notna().any() else "score"
+    data["_ranking_score"] = data[rank_column].fillna(data["score"])
+    sort_columns = ["_ranking_score", "available_points"]
     ascending = [False, False]
     if "median_turnover_20d" in data.columns:
         sort_columns.append("median_turnover_20d")
@@ -91,7 +96,8 @@ def _rank(frame: pd.DataFrame) -> pd.DataFrame:
     result = frame.copy()
     if not result.empty:
         result.insert(0, "rank", range(1, len(result) + 1))
-        result.insert(1, "technical_score", result["score"])
+        result.insert(1, "composite_score", result["_ranking_score"])
+        result.insert(2, "technical_score", result["score"])
     return result
 
 
@@ -185,6 +191,10 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                     if pd.notna(row["fundamental_score"]) else None
                 ),
                 "fundamental_status": str(row.get("fundamental_status", "unavailable")),
+                "composite_score": float(row["composite_score"]) if pd.notna(row.get("composite_score")) else None,
+                "composite_coverage_pct": float(row.get("composite_coverage_pct", 0)),
+                "composite_components": row.get("composite_components") if isinstance(row.get("composite_components"), dict) else None,
+                "data_integrity": row.get("data_integrity") if isinstance(row.get("data_integrity"), dict) else None,
                 "volume_audit_status": str(row.get("volume_audit_status", "")),
                 "history_quality_status": str(row.get("history_quality_status", "")),
                 "reason_summary": str(row.get("reason_summary", "")),
@@ -195,9 +205,9 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
 
     return {
         "rules": {
-            "ranking": "Each list is independently ranked by technical score, then evidence coverage, then median turnover when available.",
-            "score_fields": "Each CSV includes rank, technical_score, coverage_pct, technical family subscores, fundamental score/status, and reason_summary.",
-            "top_20_stocks": "Highest technical scores among scored common stocks.",
+            "ranking": "Each list is independently ranked by composite score when available, then evidence coverage and median turnover; technical score remains separately visible.",
+            "score_fields": "Each CSV includes rank, composite_score, technical_score, composite coverage, pillar subscores, technical family subscores, fundamental score/status, and reason_summary.",
+            "top_20_stocks": "Highest available-pillar composite scores among scored common stocks; technical score is also shown.",
             "ready_for_entry_review_10": (
                 "Score >=75, strong rating, evidence coverage >=75/100, "
                 "verified regular-trade volume, >=120 clean history sessions, "
