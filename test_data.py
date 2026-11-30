@@ -1465,6 +1465,55 @@ for instrument in audit_instruments:
             else:
                 exact_signatures.add(signature)
 
+        # Inspect every repeated nTran group at field level. This is
+        # diagnostic only: repeated nTran values are NOT deduplicated here.
+        trades_by_ntran = {}
+        for trade in detail_rows:
+            ntran_value = _safe_number(trade.get("nTran"))
+            if ntran_value is not None:
+                trades_by_ntran.setdefault(int(ntran_value), []).append(trade)
+
+        repeated_ntran_groups = []
+        conflicting_ntran_groups = 0
+        for ntran_value, group_rows in trades_by_ntran.items():
+            if len(group_rows) < 2:
+                continue
+
+            all_keys = sorted(set().union(*(item.keys() for item in group_rows)))
+            differing_fields = [
+                key for key in all_keys
+                if len({str(item.get(key, "<MISSING>")) for item in group_rows}) > 1
+            ]
+            exact_group_duplicate = len(differing_fields) == 0
+            if not exact_group_duplicate:
+                conflicting_ntran_groups += 1
+
+            repeated_ntran_groups.append({
+                "nTran": ntran_value,
+                "rows": len(group_rows),
+                "exact_full_row_copies": exact_group_duplicate,
+                "differing_fields": differing_fields,
+                "row_samples": [
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "nTran", "dEven", "hEven", "insCode",
+                            "pTran", "qTitTran", "canceled",
+                            "iAnuTran", "iSensVarP", "pPbSeaCotJ",
+                            "pPhSeaCotJ", "qTitNgJ", "xqVarPJDrPRf"
+                        )
+                        if key in item
+                    }
+                    for item in group_rows[:4]
+                ],
+            })
+
+        print("repeated_nTran_group_detail:", {
+            "symbol": instrument_symbol,
+            "date": audit_date,
+            "groups": repeated_ntran_groups,
+        })
+
         unique_ntran = len(set(ntran_values))
         repeated_ntran_extra_rows = len(ntran_values) - unique_ntran
         volume_delta = (
@@ -1501,6 +1550,8 @@ for instrument in audit_instruments:
             "nTran_rows": len(ntran_values),
             "nTran_unique": unique_ntran,
             "nTran_repeated_extra_rows": repeated_ntran_extra_rows,
+            "nTran_repeated_groups": len(repeated_ntran_groups),
+            "nTran_groups_with_conflicting_fields": conflicting_ntran_groups,
             "exact_duplicate_full_rows": exact_duplicate_rows,
             "exact_duplicate_full_rows_volume": exact_duplicate_volume,
             "detail_volume_after_exact_duplicate_removal": raw_volume - exact_duplicate_volume,
