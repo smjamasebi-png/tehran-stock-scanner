@@ -680,24 +680,44 @@ if not nonzero.empty:
 
 
 # TAL (Trading At Last) volume audit.
-# TAL was introduced for eligible Tehran Stock Exchange shares from
-# 2025-11-11 (1404-08-20), 12:45-13:00 Tehran time.
-# The audit is observational only: it does not alter daily OHLCV or indicators.
-print("\\n===== TAL INTRADAY VOLUME AUDIT =====")
+# Diagnostic only: inspect time parsing and canceled-trade flags without
+# changing source OHLCV or indicator inputs.
+print("\\n===== TAL INTRADAY VOLUME AUDIT V2 =====")
 TAL_START_DATE = "20251111"
 TAL_START_TIME = 124500
 TAL_END_TIME = 130000
+
+def _classify_canceled(value):
+    if isinstance(value, (bool, np.bool_)):
+        return "canceled" if bool(value) else "valid"
+    if value is None:
+        return "unknown"
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        if not np.isfinite(float(value)):
+            return "unknown"
+        if float(value) == 0:
+            return "valid"
+        if float(value) == 1:
+            return "canceled"
+        return "unknown"
+    normalized = str(value).strip().lower()
+    if normalized in {"false", "0", "no", "n", "valid"}:
+        return "valid"
+    if normalized in {"true", "1", "yes", "y", "canceled", "cancelled"}:
+        return "canceled"
+    return "unknown"
+
 tal_audit_summary = {
     "tal_start_date": TAL_START_DATE,
     "tal_window": "12:45:00-13:00:00",
     "tested_dates": 0,
     "trade_history_available_dates": 0,
-    "dates_with_tal_trades": 0,
-    "daily_volume_matches_all_intraday_trades": 0,
-    "daily_volume_matches_regular_session_only": 0,
+    "dates_with_tal_trades_any_status": 0,
+    "dates_with_valid_tal_trades": 0,
+    "daily_volume_matches_valid_trades": 0,
+    "daily_volume_matches_all_non_canceled_unknown_trades": 0,
     "daily_volume_comparison_unresolved": 0,
 }
-# Use the latest available daily records on/after TAL introduction.
 tal_candidate_dates = [
     str(item.get("dEven", ""))
     for item in sorted(api_rows, key=lambda x: str(x.get("dEven", "")), reverse=True)
@@ -729,75 +749,100 @@ for tal_date in tal_candidate_dates:
         tal_audit_summary["daily_volume_comparison_unresolved"] += 1
         continue
 
-    regular_volume = 0.0
-    tal_volume = 0.0
-    after_tal_volume = 0.0
-    all_trade_volume = 0.0
-    regular_count = tal_count = after_tal_count = 0
-    unknown_time_count = 0
+    buckets = {
+        "regular": {"valid": 0.0, "canceled": 0.0, "unknown": 0.0, "count": 0},
+        "tal": {"valid": 0.0, "canceled": 0.0, "unknown": 0.0, "count": 0},
+        "after_tal": {"valid": 0.0, "canceled": 0.0, "unknown": 0.0, "count": 0},
+    }
+    canceled_values = {}
+    time_values = {}
+    unknown_time_or_volume = 0
+    raw_volume_sum = 0.0
+
     for trade in trade_rows:
-        trade_time = _safe_number(trade.get("hEven"))
+        raw_time = trade.get("hEven")
+        raw_canceled = trade.get("canceled")
+        canceled_class = _classify_canceled(raw_canceled)
+        canceled_values[str(raw_canceled)] = canceled_values.get(str(raw_canceled), 0) + 1
+
+        trade_time = _safe_number(raw_time)
         trade_volume = _safe_number(trade.get("qTitTran"))
         if trade_time is None or trade_volume is None:
-            unknown_time_count += 1
+            unknown_time_or_volume += 1
             continue
-        trade_time = int(trade_time)
-        all_trade_volume += trade_volume
-        if trade_time < TAL_START_TIME:
-            regular_volume += trade_volume
-            regular_count += 1
-        elif TAL_START_TIME <= trade_time <= TAL_END_TIME:
-            tal_volume += trade_volume
-            tal_count += 1
+
+        raw_volume_sum += trade_volume
+        time_int = int(trade_time)
+        time_values[str(raw_time)] = time_values.get(str(raw_time), 0) + 1
+
+        if time_int < TAL_START_TIME:
+            bucket_name = "regular"
+        elif TAL_START_TIME <= time_int <= TAL_END_TIME:
+            bucket_name = "tal"
         else:
-            after_tal_volume += trade_volume
-            after_tal_count += 1
+            bucket_name = "after_tal"
+
+        buckets[bucket_name][canceled_class] += trade_volume
+        buckets[bucket_name]["count"] += 1
+
+    valid_total = sum(v["valid"] for v in buckets.values())
+    non_canceled_unknown_total = valid_total + sum(
+        v["unknown"] for v in buckets.values()
+    )
+    tal_any_count = sum(
+        buckets["tal"][status] > 0 for status in ("valid", "canceled", "unknown")
+    )
+    tal_valid_volume = buckets["tal"]["valid"]
+
+    all_valid_match = (
+        daily_volume is not None
+        and np.isclose(daily_volume, valid_total, rtol=1e-6, atol=1)
+    )
+    non_canceled_unknown_match = (
+        daily_volume is not None
+        and np.isclose(daily_volume, non_canceled_unknown_total, rtol=1e-6, atol=1)
+    )
 
     tal_audit_summary["tested_dates"] += 1
     tal_audit_summary["trade_history_available_dates"] += 1
-    if tal_count:
-        tal_audit_summary["dates_with_tal_trades"] += 1
-
-    all_match = (
-        daily_volume is not None
-        and np.isclose(daily_volume, all_trade_volume, rtol=1e-6, atol=1)
-    )
-    regular_match = (
-        daily_volume is not None
-        and np.isclose(daily_volume, regular_volume, rtol=1e-6, atol=1)
-    )
-    if all_match:
-        tal_audit_summary["daily_volume_matches_all_intraday_trades"] += 1
-    elif regular_match:
-        tal_audit_summary["daily_volume_matches_regular_session_only"] += 1
+    if tal_any_count:
+        tal_audit_summary["dates_with_tal_trades_any_status"] += 1
+    if tal_valid_volume > 0:
+        tal_audit_summary["dates_with_valid_tal_trades"] += 1
+    if all_valid_match:
+        tal_audit_summary["daily_volume_matches_valid_trades"] += 1
+    elif non_canceled_unknown_match:
+        tal_audit_summary["daily_volume_matches_all_non_canceled_unknown_trades"] += 1
     else:
         tal_audit_summary["daily_volume_comparison_unresolved"] += 1
 
-    print("tal_date_audit:", {
+    print("tal_date_audit_v2:", {
         "date": tal_date,
         "daily_api_volume_qTotTran5J": daily_volume,
         "trade_history_rows": len(trade_rows),
-        "regular_session_trade_count": regular_count,
-        "regular_session_volume_before_12_45": regular_volume,
-        "tal_trade_count_12_45_to_13_00": tal_count,
-        "tal_volume_12_45_to_13_00": tal_volume,
-        "post_tal_trade_count": after_tal_count,
-        "post_tal_volume": after_tal_volume,
-        "all_intraday_trade_volume": all_trade_volume,
-        "unknown_time_or_volume_rows": unknown_time_count,
-        "daily_volume_matches_all_intraday_trades": all_match,
-        "daily_volume_matches_regular_session_only": regular_match,
-        "volume_difference_daily_minus_regular": (
-            daily_volume - regular_volume if daily_volume is not None else None
-        ),
-        "volume_difference_daily_minus_all_trades": (
-            daily_volume - all_trade_volume if daily_volume is not None else None
+        "raw_qTitTran_sum_all_statuses": raw_volume_sum,
+        "regular_session": buckets["regular"],
+        "tal_12_45_to_13_00": buckets["tal"],
+        "after_tal": buckets["after_tal"],
+        "valid_trade_volume_all_sessions": valid_total,
+        "valid_plus_unknown_volume_all_sessions": non_canceled_unknown_total,
+        "canceled_flag_value_counts": canceled_values,
+        "unknown_time_or_volume_rows": unknown_time_or_volume,
+        "daily_volume_matches_valid_trades": all_valid_match,
+        "daily_volume_matches_valid_plus_unknown_trades": non_canceled_unknown_match,
+        "daily_minus_valid_volume": (
+            daily_volume - valid_total if daily_volume is not None else None
         ),
         "trade_history_fields": sorted(trade_rows[0].keys()) if trade_rows else [],
+        "hEven_sample_min_max": (
+            min(time_values, key=lambda x: int(float(x))) if time_values else None,
+            max(time_values, key=lambda x: int(float(x))) if time_values else None,
+        ),
+        "hEven_distinct_sample": list(time_values.items())[:8],
     })
 
-print("tal_audit_summary:", tal_audit_summary)
-print("TAL audit is diagnostic only; raw daily prices and volume are unchanged.")
+print("tal_audit_summary_v2:", tal_audit_summary)
+print("TAL V2 audit is diagnostic only; raw daily prices and volume are unchanged.")
 
 history = get_daily_history(row["ins_code"], pause=0)
 
