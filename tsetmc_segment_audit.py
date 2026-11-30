@@ -382,6 +382,47 @@ def main():
         "errors": [],
     }
 
+    # Keep issuer-segment discovery independent from the trade/supervision audit.
+    # This prevents a slow identity lookup from blocking the base-symbol audit.
+    mode = os.getenv("AUDIT_MODE", "audit").strip().lower()
+    market_rows = rows_from(get("ClosingPrice/GetMarketWatch"), "marketwatch")
+    selected_rows = {
+        str(row.get("lva", "")).strip(): row
+        for row in market_rows
+        if str(row.get("lva", "")).strip() in TARGETS
+    }
+
+    if mode == "discovery":
+        discovered_rows, discovery_audit = discover_missing_related_symbols(selected_rows)
+        discovery_report = {
+            "audit_date": AUDIT_DATE,
+            "mode": "discovery",
+            "selected_marketwatch_symbols": sorted(selected_rows),
+            "discovered_related_symbols": discovered_rows,
+            "missing_symbols_after_discovery": sorted(TARGETS - set(selected_rows) - set(discovered_rows)),
+            "related_symbol_discovery": discovery_audit,
+            "finished_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        Path("tsetmc_related_symbol_discovery.json").write_text(
+            json.dumps(discovery_report, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        print(json.dumps({
+            "mode": "discovery",
+            "selected": sorted(selected_rows),
+            "discovered": sorted(discovered_rows),
+            "missing": discovery_report["missing_symbols_after_discovery"],
+            "identity_checks": len(discovery_audit.get("identity_checks", [])),
+            "errors": len(discovery_audit.get("errors", [])),
+        }, ensure_ascii=False), flush=True)
+        return
+
+    report["related_symbol_discovery"] = {
+        "status": "separate_workflow",
+        "note": "Related numbered-segment discovery runs independently; this audit never waits for it.",
+        "marketwatch_selected_symbols": sorted(selected_rows),
+    }
+
     # Market-wide supervisor feed: post-session partial non-approval notices
     # are often published as market messages rather than only on each symbol page.
     try:
@@ -405,17 +446,6 @@ def main():
             shared_supervision_lists.append((list_type, supervision_summary(payload), None))
         except Exception as exc:
             shared_supervision_lists.append((list_type, [], repr(exc)))
-
-    market_rows = rows_from(get("ClosingPrice/GetMarketWatch"), "marketwatch")
-    selected_rows = {
-        str(row.get("lva", "")).strip(): row
-        for row in market_rows
-        if str(row.get("lva", "")).strip() in TARGETS
-    }
-    discovered_rows, discovery_audit = discover_missing_related_symbols(selected_rows)
-    report["related_symbol_discovery"] = discovery_audit
-    for symbol, row in discovered_rows.items():
-        selected_rows[symbol] = row
 
     for symbol in sorted(selected_rows):
         row = selected_rows[symbol]
