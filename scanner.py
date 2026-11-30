@@ -152,7 +152,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         return result
 
 
-def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame) -> dict:
+def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None) -> dict:
     """Write top-candidate CSV and a compact JSON summary for Actions artifacts."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     display = scored.head(TOP_N).copy()
@@ -171,6 +171,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame) -> dict:
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "market_instruments": int(len(frame)),
+        "instrument_universes": universe_counts or {"common_stocks": int(len(frame))},
         "scored_symbols": int(len(scored)),
         "strong_symbols": int((scored["rating"] == "strong").sum()) if not scored.empty else 0,
         "watch_symbols": int((scored["rating"] == "watch").sum()) if not scored.empty else 0,
@@ -181,7 +182,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame) -> dict:
         "notes": [
             "Scores are based on validated daily closing history.",
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
-            "Only TSETMC yVal=300 common stocks are included; rights, funds, and other instruments are excluded.",
+            "Technical ranking currently runs only on yVal=300 common stocks.",
+            "Fund units (yVal=302) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
     }
     for _, row in display.iterrows():
@@ -209,8 +211,21 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame) -> dict:
 def main():
     print("TEHRAN STOCK MARKET — TECHNICAL SCREENER")
     print("Signals use validated daily closes; trade levels are reference estimates.")
-    market = get_market_watch()
-    print(f"Market-watch instruments received: {len(market)}")
+    all_instruments = get_market_watch(instrument_types=None)
+    if "yVal" not in all_instruments.columns:
+        raise ValueError("Instrument type metadata yVal is required to split market universes.")
+    universe_counts = {
+        "common_stocks": int((all_instruments["yVal"] == 300).sum()),
+        "rights": int((all_instruments["yVal"] == 301).sum()),
+        "fund_units": int((all_instruments["yVal"] == 302).sum()),
+        "other_instruments": int((~all_instruments["yVal"].isin([300, 301, 302])).sum()),
+    }
+    # Keep the existing, tested technical scorer restricted to common stocks.
+    # Rights and funds remain visible in universe counts for their own scorers.
+    market = all_instruments[all_instruments["yVal"] == 300].copy().reset_index(drop=True)
+    print(f"All typed market-watch instruments received: {len(all_instruments)}")
+    print("Instrument universes:", universe_counts)
+    print(f"Common stocks queued for technical scoring: {len(market)}")
 
     results = []
     total = len(market)
@@ -286,7 +301,7 @@ def main():
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
-    report = _write_reports(frame, scored)
+    report = _write_reports(frame, scored, universe_counts=universe_counts)
     summary = report["summary"]
     print("\nSCAN SUMMARY")
     print("Market instruments:", summary["market_instruments"])
