@@ -14,6 +14,12 @@ def row(symbol, score, rating="strong", coverage=100, volume="verified", plan=Tr
         "history_quality_status": "verified",
         "history_records": 250,
         "close": 100,
+        "family_scores": {
+            "trend": {"score": 80}, "momentum": {"score": 70},
+            "participation": {"score": 60}, "trend_strength": {"score": 90},
+        },
+        "fundamental_analysis": {"status": "awaiting_verified_codal_statements", "score": None},
+        "reasons": ["روند صعودی", "شتاب مثبت"],
         "trade_plan": ({
             "entry_reference": 100,
             "support_20": 95,
@@ -37,6 +43,15 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
         "watchlist_5": 5,
     }
     assert result["lists"]["ready_for_entry_review_10"][0]["symbol"] == "S0"
+    assert [x["rank"] for x in result["lists"]["top_20_stocks"]] == list(range(1, 21))
+    assert [x["rank"] for x in result["lists"]["ready_for_entry_review_10"]] == list(range(1, 11))
+    assert result["lists"]["top_20_stocks"][0]["family_scores"]["trend"] == 80
+    assert result["lists"]["top_20_stocks"][0]["fundamental_score"] is None
+    top_csv = pd.read_csv(tmp_path / "top_20_stocks.csv")
+    assert {"rank", "technical_score", "coverage_pct", "trend_score",
+            "momentum_score", "participation_score", "trend_strength_score",
+            "fundamental_score", "fundamental_status", "reason_summary"}.issubset(top_csv.columns)
+    assert top_csv["rank"].tolist() == list(range(1, 21))
     assert all(x["volume_audit_status"] == "verified"
                for x in result["lists"]["ready_for_entry_review_10"])
     ready_codes = {x["ins_code"] for x in result["lists"]["ready_for_entry_review_10"]}
