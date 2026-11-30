@@ -340,6 +340,103 @@ print("related_inscode_audit_summary:", {
     "note": "Secondary codes are not assumed to be block-trading instruments.",
 })
 
+# Compare the same recent trading dates across the primary instrument and all
+# related instrument codes. Identity/market-segment metadata is reported as
+# evidence; no related code is labeled "block" solely because of its suffix.
+print("\\n===== RELATED INSTRUMENT TRADE-HISTORY RECONCILIATION =====")
+primary_audit_item = next(
+    (item for item in related_code_audit if item.get("role") == "primary"),
+    None,
+)
+comparison_dates = [
+    str(item.get("dEven"))
+    for item in (primary_audit_item or {}).get("daily_latest_samples", [])[:3]
+    if item.get("dEven") is not None
+]
+related_trade_audit = []
+for code_item in related_code_audit:
+    identity = code_item.get("identity_sample")
+    if not isinstance(identity, dict):
+        identity = {}
+    daily_by_date = {
+        str(item.get("dEven")): item
+        for item in code_item.get("daily_latest_samples", [])
+        if item.get("dEven") is not None
+    }
+    for audit_date in comparison_dates:
+        daily_item = daily_by_date.get(audit_date)
+        result_item = {
+            "role": code_item.get("role"),
+            "insCode": code_item.get("insCode"),
+            "symbol": identity.get("lVal18AFC"),
+            "instrumentID": identity.get("instrumentID"),
+            "cIsin": identity.get("cIsin"),
+            "yMarNSC": identity.get("yMarNSC"),
+            "cgrValCot": identity.get("cgrValCot"),
+            "cgrValCotTitle": identity.get("cgrValCotTitle"),
+            "flow": identity.get("flow"),
+            "date": audit_date,
+            "daily_volume": (
+                _safe_number(daily_item.get("qTotTran5J"))
+                if daily_item else None
+            ),
+            "daily_value": (
+                _safe_number(daily_item.get("qTotCap"))
+                if daily_item else None
+            ),
+            "daily_trade_count": (
+                _safe_number(daily_item.get("zTotTran"))
+                if daily_item else None
+            ),
+            "trade_history_status": "NO_DAILY_ROW" if daily_item is None else "UNAVAILABLE",
+        }
+        if daily_item is not None:
+            try:
+                related_rows = get_trade_history(
+                    code_item["insCode"], audit_date, mode="false"
+                )
+                related_reconciliation = reconcile_trade_history(
+                    related_rows,
+                    daily_volume=result_item["daily_volume"],
+                )
+                result_item.update({
+                    "trade_history_status": "OK",
+                    "raw_trade_rows": related_reconciliation["raw_row_count"],
+                    "unique_trade_rows": related_reconciliation["unique_row_count"],
+                    "valid_trade_rows": related_reconciliation["status_row_counts"]["valid"],
+                    "canceled_trade_rows": related_reconciliation["status_row_counts"]["canceled"],
+                    "unknown_trade_rows": related_reconciliation["status_row_counts"]["unknown"],
+                    "valid_trade_volume": related_reconciliation["valid_volume"],
+                    "canceled_trade_volume": related_reconciliation["canceled_volume"],
+                    "unknown_trade_volume": related_reconciliation["unknown_volume"],
+                    "valid_volume_matches_daily": related_reconciliation["valid_volume_matches_daily"],
+                    "status_complete": related_reconciliation["status_complete"],
+                })
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                result_item["trade_history_error"] = repr(exc)
+        related_trade_audit.append(result_item)
+        print("related_instrument_trade_history_audit:", result_item)
+        time.sleep(0.12)
+
+print("related_instrument_trade_history_audit_summary:", {
+    "related_codes": len(related_code_audit),
+    "comparison_dates": comparison_dates,
+    "checks": len(related_trade_audit),
+    "history_available": sum(x.get("trade_history_status") == "OK" for x in related_trade_audit),
+    "reconciled": sum(x.get("valid_volume_matches_daily") is True for x in related_trade_audit),
+    "unreconciled": sum(
+        x.get("trade_history_status") == "OK"
+        and x.get("valid_volume_matches_daily") is False
+        for x in related_trade_audit
+    ),
+    "unavailable": sum(x.get("trade_history_status") != "OK" for x in related_trade_audit),
+    "classification_note": (
+        "Market segment and identity fields are evidence only; a related code "
+        "is not classified as block trading without corroborating TSETMC metadata "
+        "and volume/history behavior."
+    ),
+})
+
 raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)
 
 # Fetch the original API payload independently to inspect exact source fields.
