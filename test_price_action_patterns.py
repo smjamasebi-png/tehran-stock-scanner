@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from data.price_patterns import analyze_price_patterns, detect_classical_patterns, detect_elliott_candidates
+from data.fibonacci import analyze_fibonacci
 from data.price_action import analyze_price_action
 
 
@@ -60,7 +61,7 @@ class PositivePatternDetectionTests(unittest.TestCase):
         history = sample_history()
         history.loc[history.index[-1], "close"] = 112
         pivots = self.pivots([("L", 90), ("H", 110), ("L", 91)])
-        found = analyze_price_patterns.__globals__["detect_classical_patterns"](history, pivots)
+        found = detect_classical_patterns(history, pivots)
         pattern = next(item for item in found if item["name"] == "double_bottom")
         self.assertEqual(pattern["status"], "confirmed")
         self.assertEqual(pattern["trigger"], 110)
@@ -88,6 +89,36 @@ class PositivePatternDetectionTests(unittest.TestCase):
         pattern = next(item for item in found if item["name"] == "head_and_shoulders")
         self.assertEqual(pattern["status"], "forming")
 
+
+
+class FibonacciAnalysisTests(unittest.TestCase):
+    def setUp(self):
+        self.history=sample_history()
+        self.pivots=[{"index":10,"kind":"L","price":100.0},{"index":20,"kind":"H","price":150.0},{"index":28,"kind":"L","price":130.0}]
+    def test_bullish_retracement_extensions_and_time(self):
+        self.history.loc[self.history.index[-1],"close"]=130
+        r=analyze_fibonacci(self.history,self.pivots)
+        self.assertEqual(r["direction"],"bullish")
+        levels={x["ratio"]:x["level"] for x in r["retracements"]}
+        self.assertAlmostEqual(levels[0.382],130.9)
+        ext={x["ratio"]:x["level"] for x in r["extensions"]}
+        self.assertAlmostEqual(ext[1.618],210.9)
+        self.assertEqual(len(r["time_projections"]),3)
+    def test_bearish_retracement(self):
+        p=[{"index":10,"kind":"H","price":150.0},{"index":20,"kind":"L","price":100.0}]
+        self.history.loc[self.history.index[-1],"close"]=125
+        r=analyze_fibonacci(self.history,p)
+        self.assertEqual(r["direction"],"bearish")
+        levels={x["ratio"]:x["level"] for x in r["retracements"]}
+        self.assertAlmostEqual(levels[0.5],125.0)
+    def test_insufficient_pivots(self):
+        r=analyze_fibonacci(self.history,[])
+        self.assertEqual(r["status"],"insufficient_pivots")
+        self.assertEqual(r["retracements"],[])
+    def test_latest_confirmed_pivot_excludes_right_edge_window(self):
+        r=analyze_fibonacci(sample_history())
+        if r["anchors"]:
+            self.assertLess(r["anchors"]["end_index"],len(self.history)-3)
 
 class PriceActionTests(unittest.TestCase):
     def test_short_history_is_not_classified(self):
