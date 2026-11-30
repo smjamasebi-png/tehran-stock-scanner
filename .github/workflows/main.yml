@@ -12,6 +12,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Get source code
         uses: actions/checkout@v4
@@ -29,12 +30,21 @@ jobs:
           status=$(curl -L --retry 2 --retry-delay 2 --max-time 30 -sS \
             -o /tmp/marketwatch.txt \
             -w "%{http_code}" \
-            "https://cdn.tsetmc.com/api/ClosingPrice/GetAllClosingPrice")
+            "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch")
           bytes=$(wc -c < /tmp/marketwatch.txt)
           echo "TSETMC market-watch probe: HTTP ${status} | bytes ${bytes}"
-          if [ "$status" != "200" ]; then
+          if [ "${status}" != "200" ]; then
             echo "::warning title=TSETMC connectivity::Market-watch probe returned HTTP ${status}; scanner will continue so individual endpoint availability can be diagnosed."
           fi
 
       - name: Run market scanner
         run: python scanner.py
+
+      - name: Upload ranked screener reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tehran-stock-screener-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
