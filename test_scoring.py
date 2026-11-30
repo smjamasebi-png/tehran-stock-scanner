@@ -11,6 +11,7 @@ def bullish_row():
         "EMA_12": 115.0,
         "EMA_26": 108.0,
         "MACD_HIST": 2.0,
+        "ROC_12": 7.0,
         "RSI_14": 60.0,
         "ICHIMOKU_CLOUD_A_NOW": 105.0,
         "ICHIMOKU_CLOUD_B_NOW": 107.0,
@@ -23,35 +24,54 @@ def bullish_row():
         "MINUS_DI_14": 12.0,
         "volume": 1500.0,
         "VOLUME_SMA_20": 1000.0,
+        "MFI_14": 62.0,
+        "CMF_20": 0.08,
+        "OBV": 15000.0,
+        "OBV_EMA_20": 12000.0,
     }])
 
 
-def test_all_bullish_rules_score_maximum():
+def test_grouped_bullish_score_is_ready_and_bounded():
     result = score_latest_signal(bullish_row())
     assert result["ready"] is True
-    assert result["points"] == MAX_SCORE
     assert result["available_points"] == MAX_SCORE
-    assert result["score"] == 100.0
+    assert 75.0 < result["score"] < 100.0
     assert result["rating"] == "strong"
+    assert set(result["family_scores"]) == {
+        "trend", "momentum", "ichimoku", "trend_quality", "volume_confirmation"
+    }
+    assert result["scoring_method"] == "graded_decorrelated_families_v2"
 
 
-def test_bearish_directions_do_not_receive_points():
+def test_bearish_trend_quality_reduces_score_without_duplicate_penalty():
+    bullish = score_latest_signal(bullish_row())
     row = bullish_row()
     row.loc[0, "SUPERTREND_DIRECTION"] = -1
     row.loc[0, "SAR_DIRECTION"] = -1
-    result = score_latest_signal(row)
-    assert result["points"] == MAX_SCORE - 20
-    assert result["rating"] == "strong"
-    assert result["score"] == 80.0
+    bearish = score_latest_signal(row)
+    assert bearish["score"] < bullish["score"]
+    assert bearish["family_scores"]["trend"] == bullish["family_scores"]["trend"]
+    assert bearish["family_scores"]["trend_quality"] < bullish["family_scores"]["trend_quality"]
 
 
-def test_missing_indicators_are_not_counted_as_bearish():
+def test_missing_family_inputs_reduce_coverage_not_bearish_score():
     row = bullish_row()
-    row.loc[0, "ICHIMOKU_CLOUD_A_NOW"] = float("nan")
+    row.loc[0, ["ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
+                "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN"]] = float("nan")
     result = score_latest_signal(row)
     assert result["ready"] is True
-    assert "above_ichimoku_cloud" in result["unavailable"]
-    assert result["available_points"] == MAX_SCORE - 12
+    assert result["family_scores"]["ichimoku"] is None
+    assert "ichimoku" in result["unavailable"]
+    assert result["available_points"] == MAX_SCORE - 15.0
+
+
+def test_excluding_unverified_volume_removes_only_volume_expansion_component():
+    row = bullish_row()
+    included = score_latest_signal(row)
+    excluded = score_latest_signal(row, excluded_rules={"volume_expansion"})
+    assert included["ready"] is True and excluded["ready"] is True
+    assert excluded["available_points"] == included["available_points"]
+    assert excluded["family_scores"]["volume_confirmation"] < included["family_scores"]["volume_confirmation"]
 
 
 def test_insufficient_history_is_flagged():
@@ -71,9 +91,10 @@ def test_volume_average_uses_twenty_sessions():
 
 
 if __name__ == "__main__":
-    test_all_bullish_rules_score_maximum()
-    test_bearish_directions_do_not_receive_points()
-    test_missing_indicators_are_not_counted_as_bearish()
+    test_grouped_bullish_score_is_ready_and_bounded()
+    test_bearish_trend_quality_reduces_score_without_duplicate_penalty()
+    test_missing_family_inputs_reduce_coverage_not_bearish_score()
+    test_excluding_unverified_volume_removes_only_volume_expansion_component()
     test_insufficient_history_is_flagged()
     test_volume_average_uses_twenty_sessions()
-    print("All technical scoring tests passed.")
+    print("All grouped technical scoring tests passed.")
