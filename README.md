@@ -40,7 +40,7 @@ Unavailable pillars are excluded from the weighted mean and lower the reported e
 - Block-trade reconciliation is not yet verified.
 - A verified corporate-action adjusted-price feed is not yet connected. Returns around capital increases, splits and dividends can therefore be distorted.
 - Codal filing discovery and Excel table extraction do not by themselves establish comparable financial statements. Missing/unverified fundamentals remain unavailable.
-- Walk-forward results on a shortlist are subject to selection bias; costs, delisted symbols, survivorship and historical cancellation revisions must be addressed for robust research.
+- Walk-forward results on a shortlist are subject to selection bias; costs, delisted symbols, survivorship and historical cancellation revisions must be addressed for robust research. The scheduled runner currently applies a configurable 100 bps (1%) round-trip stress assumption; this is not a verified fee schedule and must be sensitivity-tested against actual commissions, taxes and slippage.
 - Scores and price levels are screening references, not automatic orders or guaranteed returns.
 
 ## Outputs
@@ -50,5 +50,5 @@ Unavailable pillars are excluded from the weighted mean and lower the reported e
 - `reports/watchlist_5.csv`
 - `reports/top_candidates.csv`
 - `reports/scan_summary.json`
-- Separate fund-only outputs and walk-forward backtest artifacts.
+- Separate fund-only outputs and walk-forward backtest artifacts, including composite-score bucket summaries (`reports/composite_score_walkforward_buckets.csv`).
 
