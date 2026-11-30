@@ -236,7 +236,7 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
 
 
 def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
-    """Scan yVal=302 funds independently with bounded parallel requests."""
+    """Scan yVal=303 investment units independently with bounded parallel requests."""
     if funds.empty:
         return pd.DataFrame(columns=["symbol", "ins_code", "ready", "score", "rating", "error"])
     results = []
@@ -435,7 +435,7 @@ def main():
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
-    print("Scanning fund units separately (yVal=302)...")
+    print("Scanning fund units separately (yVal=303)...")
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
