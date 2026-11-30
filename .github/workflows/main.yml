@@ -53,6 +53,10 @@ jobs:
         timeout-minutes: 75
         run: python scanner.py
 
+      - name: Run walk-forward backtest on stock and fund shortlists
+        timeout-minutes: 45
+        run: python run_backtest.py --max-per-universe 5 --lookback 250 --cost-bps 0
+
       - name: Upload ranked screener reports
         if: always()
         uses: actions/upload-artifact@v4
