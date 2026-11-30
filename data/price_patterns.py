@@ -1,0 +1,213 @@
+"""Heuristic Elliott-wave and classical-pattern screening.
+
+These are candidate detectors, not a substitute for chart review. All pivots
+use confirmed local extrema; outputs include a status and confidence so that
+an unconfirmed pattern is never presented as a completed signal.
+"""
+from __future__ import annotations
+
+import math
+import numpy as np
+import pandas as pd
+
+
+def _pivots(history: pd.DataFrame, window: int = 3) -> list[dict]:
+    data = history.reset_index(drop=True)
+    highs = pd.to_numeric(data["high"], errors="coerce")
+    lows = pd.to_numeric(data["low"], errors="coerce")
+    found = []
+    for i in range(window, len(data) - window):
+        h, lo = highs.iloc[i], lows.iloc[i]
+        if not (math.isfinite(float(h)) and math.isfinite(float(lo))):
+            continue
+        is_high = h >= highs.iloc[i-window:i+window+1].max()
+        is_low = lo <= lows.iloc[i-window:i+window+1].min()
+        if is_high and is_low:
+            continue
+        if is_high:
+            found.append({"index": i, "kind": "H", "price": float(h)})
+        elif is_low:
+            found.append({"index": i, "kind": "L", "price": float(lo)})
+    # Consecutive pivots of the same kind collapse to the more extreme one.
+    result = []
+    for pivot in found:
+        if result and result[-1]["kind"] == pivot["kind"]:
+            better = (pivot["price"] > result[-1]["price"] if pivot["kind"] == "H"
+                      else pivot["price"] < result[-1]["price"])
+            if better:
+                result[-1] = pivot
+        else:
+            result.append(pivot)
+    return result
+
+
+def _line_slope(points: list[dict]) -> float:
+    if len(points) < 2:
+        return 0.0
+    x = np.array([p["index"] for p in points], dtype=float)
+    y = np.array([p["price"] for p in points], dtype=float)
+    return float(np.polyfit(x, y, 1)[0])
+
+
+def _pattern(name: str, direction: str, status: str, confidence: float,
+             pivots: list[dict], trigger: float | None = None,
+             invalidation: float | None = None, note: str = "") -> dict:
+    return {
+        "name": name, "direction": direction, "status": status,
+        "confidence": round(max(0.0, min(1.0, confidence)), 2),
+        "trigger": round(trigger, 4) if trigger is not None else None,
+        "invalidation": round(invalidation, 4) if invalidation is not None else None,
+        "pivot_indices": [p["index"] for p in pivots],
+        "note": note,
+    }
+
+
+def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list[dict]:
+    """Identify plausible five-swing impulse counts; never force a wave label."""
+    found = []
+    if len(pivots) < 6:
+        return found
+    p = pivots[-6:]
+    prices = [x["price"] for x in p]
+    kinds = "".join(x["kind"] for x in p)
+    close = float(pd.to_numeric(history["close"], errors="coerce").iloc[-1])
+    if kinds == "LHLHLH":
+        l0, h1, l2, h3, l4, h5 = prices
+        w1, w3, w5 = h1-l0, h3-l2, h5-l4
+        valid = (w1 > 0 and w3 > 0 and w5 > 0 and l2 > l0
+                 and l4 > h1 and h3 > h1 and w3 >= min(w1, w5))
+        if valid:
+            confidence = 0.55 + 0.1 * (l4 > l2) + 0.1 * (h5 > h3)
+            status = "confirmed_candidate" if close >= h5 else "forming"
+            found.append(_pattern(
+                "bullish_elliott_impulse_1_to_5", "bullish", status,
+                confidence, p, trigger=h5, invalidation=l4,
+                note="Heuristic 5-swing count; wave labels remain subjective."
+            ))
+    elif kinds == "HLHLHL":
+        h0, l1, h2, l3, h4, l5 = prices
+        w1, w3, w5 = h0-l1, h2-l3, h4-l5
+        valid = (w1 > 0 and w3 > 0 and w5 > 0 and h2 < h0
+                 and h4 < l1 and l3 < l1 and w3 >= min(w1, w5))
+        if valid:
+            confidence = 0.55 + 0.1 * (h4 < h2) + 0.1 * (l5 < l3)
+            status = "confirmed_candidate" if close <= l5 else "forming"
+            found.append(_pattern(
+                "bearish_elliott_impulse_1_to_5", "bearish", status,
+                confidence, p, trigger=l5, invalidation=h4,
+                note="Heuristic 5-swing count; wave labels remain subjective."
+            ))
+    return found
+
+
+def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list[dict]:
+    found = []
+    if not pivots:
+        return found
+    close = float(pd.to_numeric(history["close"], errors="coerce").iloc[-1])
+    recent = pivots[-7:]
+
+    # Head-and-shoulders / inverse head-and-shoulders.
+    if len(recent) >= 5:
+        p = recent[-5:]
+        kinds = "".join(x["kind"] for x in p)
+        vals = [x["price"] for x in p]
+        if kinds == "HLHLH":
+            left, neck1, head, neck2, right = vals
+            shoulders = abs(left-right) / max(left, right, 1e-9)
+            neck = (neck1+neck2)/2
+            if head > max(left, right) and shoulders <= 0.08 and abs(neck1-neck2)/max(neck,1e-9) <= 0.08:
+                found.append(_pattern(
+                    "head_and_shoulders", "bearish",
+                    "confirmed" if close < neck else "forming",
+                    0.72 if close < neck else 0.60, p, trigger=neck,
+                    invalidation=head, note="Neckline break confirms the bearish pattern."
+                ))
+        elif kinds == "LHLHL":
+            left, neck1, head, neck2, right = vals
+            shoulders = abs(left-right) / max(left, right, 1e-9)
+            neck = (neck1+neck2)/2
+            if head < min(left, right) and shoulders <= 0.08 and abs(neck1-neck2)/max(neck,1e-9) <= 0.08:
+                found.append(_pattern(
+                    "inverse_head_and_shoulders", "bullish",
+                    "confirmed" if close > neck else "forming",
+                    0.72 if close > neck else 0.60, p, trigger=neck,
+                    invalidation=head, note="Neckline break confirms the bullish pattern."
+                ))
+
+    # Double top / bottom from the latest same-side pivots and intervening pivot.
+    if len(recent) >= 3:
+        p = recent[-3:]
+        a, mid, b = p
+        if a["kind"] == b["kind"] == "H" and mid["kind"] == "L":
+            similarity = abs(a["price"]-b["price"]) / max(a["price"], b["price"], 1e-9)
+            if similarity <= 0.035:
+                found.append(_pattern(
+                    "double_top", "bearish",
+                    "confirmed" if close < mid["price"] else "forming",
+                    0.75 if close < mid["price"] else 0.58, p,
+                    trigger=mid["price"], invalidation=max(a["price"],b["price"]),
+                    note="A close below the intervening trough confirms the pattern."
+                ))
+        if a["kind"] == b["kind"] == "L" and mid["kind"] == "H":
+            similarity = abs(a["price"]-b["price"]) / max(a["price"], b["price"], 1e-9)
+            if similarity <= 0.035:
+                found.append(_pattern(
+                    "double_bottom", "bullish",
+                    "confirmed" if close > mid["price"] else "forming",
+                    0.75 if close > mid["price"] else 0.58, p,
+                    trigger=mid["price"], invalidation=min(a["price"],b["price"]),
+                    note="A close above the intervening peak confirms the pattern."
+                ))
+
+    # Triangles and wedges: regression on at least three recent highs/lows.
+    highs = [x for x in recent if x["kind"] == "H"][-3:]
+    lows = [x for x in recent if x["kind"] == "L"][-3:]
+    if len(highs) == 3 and len(lows) == 3:
+        hs, ls = _line_slope(highs), _line_slope(lows)
+        scale = max(abs(close), 1e-9)
+        hspan = (max(x["price"] for x in highs)-min(x["price"] for x in highs))/scale
+        lspan = (max(x["price"] for x in lows)-min(x["price"] for x in lows))/scale
+        p = sorted(highs+lows, key=lambda x:x["index"])
+        upper_now = highs[-1]["price"] + hs * (len(history)-1-highs[-1]["index"])
+        lower_now = lows[-1]["price"] + ls * (len(history)-1-lows[-1]["index"])
+        if hs < 0 < ls and hspan > 0.005 and lspan > 0.005:
+            name, direction = "symmetrical_triangle", "neutral"
+        elif abs(hs) <= scale*0.00015 and ls > 0 and lspan > 0.005:
+            name, direction = "ascending_triangle", "bullish"
+        elif abs(ls) <= scale*0.00015 and hs < 0 and hspan > 0.005:
+            name, direction = "descending_triangle", "bearish"
+        elif hs < 0 and ls < 0 and abs(hs) > abs(ls):
+            name, direction = "falling_wedge", "bullish"
+        elif hs > 0 and ls > 0 and abs(ls) > abs(hs):
+            name, direction = "rising_wedge", "bearish"
+        else:
+            name = direction = None
+        if name:
+            status = "confirmed" if close > upper_now else ("breakdown" if close < lower_now else "forming")
+            found.append(_pattern(
+                name, direction, status, 0.60 if status == "forming" else 0.72,
+                p, trigger=upper_now if direction != "bearish" else lower_now,
+                invalidation=lower_now if direction != "bearish" else upper_now,
+                note="Trendlines are regression estimates through confirmed swing pivots."
+            ))
+    return found
+
+
+def analyze_price_patterns(history: pd.DataFrame, window: int = 3) -> dict:
+    """Return candidate Elliott and classical structures from validated OHLC data."""
+    if history is None or history.empty or len(history) < 40:
+        return {"status": "insufficient_history", "pivot_count": 0,
+                "elliott": [], "classical": []}
+    required = {"high", "low", "close"}
+    if not required.issubset(history.columns):
+        return {"status": "missing_ohlc", "pivot_count": 0,
+                "elliott": [], "classical": []}
+    pivots = _pivots(history, window=window)
+    return {
+        "status": "analyzed" if len(pivots) >= 6 else "insufficient_pivots",
+        "pivot_count": len(pivots),
+        "elliott": detect_elliott_candidates(history, pivots),
+        "classical": detect_classical_patterns(history, pivots),
+        "method": "confirmed_local_extrema_heuristic",
+    }
