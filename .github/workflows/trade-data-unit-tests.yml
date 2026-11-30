@@ -1,0 +1,25 @@
+name: Trade Data Unit Tests
+
+on:
+  pull_request:
+    paths:
+      - "data/trade_data.py"
+      - "tests/**"
+      - ".github/workflows/trade-data-unit-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trade-data-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
