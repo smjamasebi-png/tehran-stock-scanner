@@ -26,6 +26,7 @@ from data.divergence import analyze_divergences
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.codal_data import enrich_shortlist_with_codal
+from data.candidate_lists import build_candidate_lists
 
 
 MIN_HISTORY = 60
@@ -616,6 +617,10 @@ def main():
     report["summary"]["codal_ingestion"] = codal_ingestion
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
+    candidate_lists = build_candidate_lists(scored, REPORT_DIR)
+    report["summary"]["candidate_lists"] = candidate_lists
+    (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
+    print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
     summary = report["summary"]
     print("\nSCAN SUMMARY")
     print("Market instruments:", summary["market_instruments"])
