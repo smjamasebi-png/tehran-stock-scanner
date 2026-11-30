@@ -312,8 +312,8 @@ def main():
     print("Errors:", summary["errors"])
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
-    print("\nUniverse: common stocks only (TSETMC yVal=300).")
-    print("Rights, funds, bonds, derivatives, and other instrument types are excluded.")
+    print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | fund units=yVal 302.")
+    print("This release scores common stocks; dedicated fund and rights scoring are next.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
 
