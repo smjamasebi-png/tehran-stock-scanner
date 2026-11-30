@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import scanner
 
-from scanner import build_trade_plan, prepare_valid_history, _write_reports
+from scanner import build_trade_plan, prepare_valid_history, _write_reports, count_instrument_universes
 
 
 def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
@@ -96,10 +96,23 @@ def test_write_reports_preserves_structured_json_candidates():
             scanner.REPORT_DIR = original_report_dir
 
 
+def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
+    instruments = pd.DataFrame({"yVal": [300, 300, 301, 302, 303, 303, 310]})
+    counts = count_instrument_universes(instruments)
+    assert counts == {
+        "common_stocks": 2,
+        "rights": 1,
+        "facility_rights": 1,
+        "fund_units": 2,
+        "other_instruments": 1,
+    }
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
     test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets()
     test_trade_plan_requires_sufficient_history_and_atr()
     test_write_reports_preserves_structured_json_candidates()
+    test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds()
     print("All scanner pipeline tests passed.")
