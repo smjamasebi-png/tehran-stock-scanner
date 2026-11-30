@@ -17,6 +17,7 @@ from data.market_data import get_market_watch, get_daily_history, get_trade_hist
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
+from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth
 from data.price_patterns import analyze_price_patterns
 from data.price_action import analyze_price_action
 from data.fibonacci import analyze_fibonacci
@@ -145,6 +146,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         "price_action": None,
         "fibonacci": None,
         "divergences": None,
+        "advanced_analysis": None,
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -168,6 +170,12 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         result["price_action"] = analyze_price_action(history)
         result["fibonacci"] = analyze_fibonacci(history)
         result["divergences"] = analyze_divergences(history, indicators)
+        result["advanced_analysis"] = {
+            "multi_timeframe": multi_timeframe_trend(history),
+            "volume_profile": volume_profile(history),
+            "risk": risk_diagnostics(history),
+            "relative_strength": {"status": "benchmark_unavailable", "note": "No verified benchmark history mapping is configured yet."},
+        }
         signal = score_latest_signal(indicators)
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
@@ -345,7 +353,7 @@ def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
                 print(f"Fund progress: {completed}/{total}", flush=True)
     return pd.DataFrame(results)
 
-def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None) -> dict:
+def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None, market_context: dict | None = None) -> dict:
     """Write top-candidate CSV and a compact JSON summary for Actions artifacts."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     # Keep an untouched copy for JSON: the CSV view below stringifies
@@ -361,7 +369,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "codal"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "codal"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -381,6 +389,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         "errors": int((frame["rating"] == "error").sum()),
         "top_n": int(min(TOP_N, len(display))),
         "candidates": [],
+        "market_context": market_context or {"status": "not_available"},
         "notes": [
             "Scores are based on validated daily closing history.",
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
@@ -412,6 +421,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "price_action": row.get("price_action"),
             "fibonacci": row.get("fibonacci"),
             "divergences": row.get("divergences"),
+            "advanced_analysis": row.get("advanced_analysis"),
             "codal": row.get("codal"),
         }
         summary["candidates"].append(item)
@@ -549,7 +559,7 @@ def main():
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
-    report = _write_reports(frame, scored, universe_counts=universe_counts)
+    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context=market_breadth(all_instruments))
     report["summary"]["codal_ingestion"] = codal_ingestion
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
