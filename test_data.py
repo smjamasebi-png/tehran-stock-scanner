@@ -1204,25 +1204,64 @@ CANCEL_AUDIT_START_DATE = "20251111"
 CANCEL_AUDIT_SYMBOL_LIMIT = 12
 CANCEL_AUDIT_DAYS_PER_SYMBOL = 3
 
-audit_market = market.copy()
-audit_market["volume"] = pd.to_numeric(
-    audit_market["volume"], errors="coerce"
-).fillna(0)
-audit_market = audit_market[audit_market["volume"] > 0].sort_values(
-    ["value", "volume"], ascending=False
-)
-
-# Include the already-investigated symbol even if it is outside the top-volume sample.
+# The regular market-watch snapshot can be sparse (in this run it contained
+# only خودرو), so resolve a controlled list of common cash-equity symbols
+# through TSETMC instrument search instead of assuming market-watch is complete.
+CANCEL_AUDIT_SYMBOLS = [
+    "خودرو", "وبملت", "فملی", "شستا", "وتجارت", "خساپا",
+    "ذوب", "فولاد", "شبندر", "خگستر", "شپنا", "پارس",
+]
 audit_instruments = []
 seen_ins_codes = set()
-for _, candidate in audit_market.iterrows():
-    code = str(candidate["ins_code"])
-    if code not in seen_ins_codes and len(audit_instruments) < CANCEL_AUDIT_SYMBOL_LIMIT:
-        audit_instruments.append(candidate)
-        seen_ins_codes.add(code)
 
+for requested_symbol in CANCEL_AUDIT_SYMBOLS[:CANCEL_AUDIT_SYMBOL_LIMIT]:
+    search_url = (
+        "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"
+        + requests.utils.quote(requested_symbol)
+    )
+    try:
+        search_response = requests.get(
+            search_url,
+            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            timeout=(8, 20),
+        )
+        search_response.raise_for_status()
+        search_rows = search_response.json().get("instrumentSearch", [])
+        exact_matches = [
+            item for item in search_rows
+            if str(item.get("lVal18AFC", "")).strip() == requested_symbol
+            and str(item.get("flow", "")) in ("1", "2")
+        ]
+        if not exact_matches:
+            print("cancel_audit_symbol_not_found:", requested_symbol)
+            continue
+
+        # Prefer the main instrument code and retain only one exact symbol.
+        candidate = exact_matches[0]
+        code = str(candidate.get("insCode") or "")
+        if not code or code in seen_ins_codes:
+            continue
+        audit_instruments.append({
+            "symbol": requested_symbol,
+            "ins_code": code,
+        })
+        seen_ins_codes.add(code)
+        print("cancel_audit_symbol_resolved:", {
+            "symbol": requested_symbol,
+            "insCode": code,
+            "flow": candidate.get("flow"),
+            "flowTitle": candidate.get("flowTitle"),
+        })
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        print("cancel_audit_symbol_search_failed:", requested_symbol, repr(exc))
+    time.sleep(0.1)
+
+# Always retain the originally investigated instrument if search did not resolve it.
 if str(row["ins_code"]) not in seen_ins_codes:
-    audit_instruments.append(row)
+    audit_instruments.append({
+        "symbol": str(row["symbol"]),
+        "ins_code": str(row["ins_code"]),
+    })
     seen_ins_codes.add(str(row["ins_code"]))
 
 cancel_audit_summary = {
