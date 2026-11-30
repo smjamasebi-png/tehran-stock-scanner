@@ -72,7 +72,7 @@ def check_history(df):
         ("negative_volume_records", "Negative volume records found."),
         ("invalid_prices", "Missing, non-numeric, or non-positive prices found."),
         ("invalid_ohlc", "Inconsistent high/low/last values found."),
-        ("close_outside_range", "Closing price outside daily high-low range found.")
+        ("close_outside_range", "Official closing price outside intraday high-low range; retained as a diagnostic.")
     ]
     for key, message in warning_map:
         if report[key] > 0:
@@ -84,7 +84,8 @@ def check_history(df):
         and report["negative_volume_records"] == 0
         and report["invalid_prices"] == 0
         and report["invalid_ohlc"] == 0
-        and report["close_outside_range"] == 0
+        # close_outside_range remains a diagnostic only: pClosing is the
+        # official close and is not guaranteed to be an intraday trade price.
     )
     return report
 
