@@ -142,3 +142,28 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
         time.sleep(pause)
 
     return df
+
+
+def get_trade_history(ins_code, date, mode="false"):
+    """Fetch raw TSETMC trade details for one instrument and trading date.
+
+    The endpoint mode is explicit because true/false produce different row
+    granularities. Callers must reconcile the returned rows before using them.
+    """
+    normalized_mode = str(mode).strip().lower()
+    if normalized_mode not in {"true", "false"}:
+        raise ValueError("mode must be 'true' or 'false'")
+    date_text = str(date).strip()
+    if not date_text.isdigit():
+        raise ValueError("date must contain only digits (YYYYMMDD)")
+    url = (
+        f"{BASE_URL}/Trade/GetTradeHistory/"
+        f"{ins_code}/{date_text}/{normalized_mode}"
+    )
+    response = requests.get(url, headers=HEADERS, timeout=(8, 20))
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("tradeHistory", [])
+    if not isinstance(rows, list):
+        raise ValueError("tradeHistory is not a list")
+    return rows
