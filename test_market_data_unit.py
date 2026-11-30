@@ -488,7 +488,26 @@ def test_market_watch_filters_common_stocks_only():
         )
     if int(result.iloc[0]["yVal"]) != 300:
         raise AssertionError("Instrument type metadata was not preserved.")
-    print("Market-watch common-stock-only filter: PASSED")
+
+    with patch(
+        "data.market_data.requests.get",
+        return_value=FakeResponse({"marketwatch": rows}),
+    ):
+        all_types = get_market_watch(instrument_types=None)
+    if set(all_types["yVal"].astype(int).tolist()) != {300, 301, 302}:
+        raise AssertionError("All-instrument mode did not preserve all three universes.")
+
+    with patch(
+        "data.market_data.requests.get",
+        return_value=FakeResponse({"marketwatch": rows}),
+    ):
+        selected = get_market_watch(instrument_types=(301, 302))
+    if set(selected["yVal"].astype(int).tolist()) != {301, 302}:
+        raise AssertionError("Explicit multi-universe selection failed.")
+
+    print("Market-watch default common-stock universe: PASSED")
+    print("Market-watch all-instrument preservation: PASSED")
+    print("Market-watch explicit multi-universe selection: PASSED")
 
 
 def test_market_watch_fails_closed_without_type_metadata():
