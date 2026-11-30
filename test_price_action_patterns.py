@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from data.price_patterns import analyze_price_patterns
+from data.price_patterns import (\n    analyze_price_patterns, detect_classical_patterns, detect_elliott_candidates,\n)
 from data.price_action import analyze_price_action
 
 
@@ -51,7 +51,7 @@ class PositivePatternDetectionTests(unittest.TestCase):
             ("H", 110), ("L", 100), ("H", 120),
             ("L", 101), ("H", 111),
         ])
-        found = analyze_price_patterns.__globals__["detect_classical_patterns"](history, pivots)
+        found = detect_classical_patterns(history, pivots)
         pattern = next(item for item in found if item["name"] == "head_and_shoulders")
         self.assertEqual(pattern["status"], "confirmed")
         self.assertAlmostEqual(pattern["trigger"], 100.5)
@@ -72,7 +72,7 @@ class PositivePatternDetectionTests(unittest.TestCase):
             ("L", 100), ("H", 120), ("L", 110),
             ("H", 140), ("L", 125), ("H", 150),
         ])
-        found = analyze_price_patterns.__globals__["detect_elliott_candidates"](history, pivots)
+        found = detect_elliott_candidates(history, pivots)
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["direction"], "bullish")
         self.assertEqual(found[0]["status"], "confirmed_candidate")
