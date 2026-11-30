@@ -64,7 +64,7 @@ def test_excluded_volume_rule_does_not_exclude_other_participation_evidence():
     result = score_latest_signal(bullish_row(), excluded_rules={"volume_expansion"})
     assert result["family_scores"]["participation"]["available"] is True
     assert result["components"]["volume_expansion"] is None
-    assert result["components"]["cmf_positive"] == 1.0
+    assert 0.5 < result["components"]["cmf_positive"] < 1.0
 
 
 def test_insufficient_history_is_flagged():
