@@ -50,3 +50,6 @@ jobs:
 
       - name: Run backtest runner tests
         run: python test_backtest_runner.py
+
+      - name: Run three-list candidate report tests
+        run: python test_candidate_lists.py
