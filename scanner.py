@@ -147,6 +147,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
     result = {
         "symbol": symbol or ins_code,
         "ins_code": ins_code,
+        "industry_code": str(symbol_row.get("csv", "")).strip(),
         "score": None,
         "rating": "error",
         "date": None,
@@ -601,7 +602,11 @@ def main():
         validate_trade_volume(results[index])
     codal_ingestion = enrich_shortlist_with_codal(results, limit=TOP_N)
     print("CODAL DISCLOSURE DISCOVERY:", json.dumps(codal_ingestion, ensure_ascii=False), flush=True)
+    breadth_snapshot = market_breadth(market)
     for item in results:
+        advanced = item.get("advanced_analysis")
+        if isinstance(advanced, dict):
+            advanced["market_breadth"] = breadth_snapshot
         item.update(calculate_composite_score(item))
         item.pop("_indicators", None)
 
