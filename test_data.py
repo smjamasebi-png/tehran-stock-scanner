@@ -152,6 +152,53 @@ row = matches.iloc[0]
 print("Symbol:", row["symbol"])
 print("Code:", row["ins_code"])
 
+# Discover related TSETMC instruments (including any separately listed
+# block-trading instrument) before attempting a block-volume comparison.
+print("\\n===== BLOCK TRADE RELATED-INSTRUMENT DISCOVERY =====")
+related_search_status = "UNAVAILABLE"
+related_instruments = []
+related_search_url = (
+    "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"
+    + requests.utils.quote("خودرو")
+)
+try:
+    related_response = requests.get(
+        related_search_url,
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+        timeout=(8, 20),
+    )
+    related_response.raise_for_status()
+    related_payload = related_response.json()
+    related_instruments = related_payload.get("instrumentSearch", [])
+    related_search_status = "OK"
+except Exception as exc:
+    print("Related instrument search failed:", repr(exc))
+
+for related_item in related_instruments:
+    name = str(related_item.get("lVal30") or "")
+    symbol = str(related_item.get("lVal18AFC") or "")
+    if "خودرو" in name or "خودرو" in symbol:
+        print("related_instrument_candidate:", {
+            "symbol": symbol,
+            "name": name,
+            "insCode": related_item.get("insCode"),
+            "insCode2": related_item.get("insCode2"),
+            "insCode3": related_item.get("insCode3"),
+            "insCode4": related_item.get("insCode4"),
+            "flow": related_item.get("flow"),
+            "flowTitle": related_item.get("flowTitle"),
+            "cgrValCot": related_item.get("cgrValCot"),
+            "cgrValCotTitle": related_item.get("cgrValCotTitle"),
+        })
+
+print("block_trade_related_instrument_discovery:", {
+    "status": related_search_status,
+    "candidate_count": len(related_instruments),
+    "response_fields": (
+        sorted(related_instruments[0].keys()) if related_instruments else []
+    ),
+})
+
 raw_history = get_daily_history(row["ins_code"], pause=0, preserve_invalid=True)
 
 # Fetch the original API payload independently to inspect exact source fields.
