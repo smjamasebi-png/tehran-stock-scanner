@@ -78,7 +78,7 @@ def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list
                  and l4 > h1 and h3 > h1 and w3 >= min(w1, w5))
         if valid:
             confidence = 0.55 + 0.1 * (l4 > l2) + 0.1 * (h5 > h3)
-            status = "confirmed_candidate" if close >= h5 else "forming"
+            status = "invalidated" if close < l0 else ("confirmed_candidate" if close >= h5 else "forming")
             found.append(_pattern(
                 "bullish_elliott_impulse_1_to_5", "bullish", status,
                 confidence, p, trigger=h5, invalidation=l4,
@@ -91,7 +91,7 @@ def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list
                  and h4 < l1 and l3 < l1 and w3 >= min(w1, w5))
         if valid:
             confidence = 0.55 + 0.1 * (h4 < h2) + 0.1 * (l5 < l3)
-            status = "confirmed_candidate" if close <= l5 else "forming"
+            status = "invalidated" if close > h0 else ("confirmed_candidate" if close <= l5 else "forming")
             found.append(_pattern(
                 "bearish_elliott_impulse_1_to_5", "bearish", status,
                 confidence, p, trigger=l5, invalidation=h4,
@@ -119,7 +119,7 @@ def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list
             if head > max(left, right) and shoulders <= 0.08 and abs(neck1-neck2)/max(neck,1e-9) <= 0.08:
                 found.append(_pattern(
                     "head_and_shoulders", "bearish",
-                    "confirmed" if close < neck else "forming",
+                    "invalidated" if close > head else ("confirmed" if close < neck else "forming"),
                     0.72 if close < neck else 0.60, p, trigger=neck,
                     invalidation=head, note="Neckline break confirms the bearish pattern."
                 ))
@@ -130,7 +130,7 @@ def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list
             if head < min(left, right) and shoulders <= 0.08 and abs(neck1-neck2)/max(neck,1e-9) <= 0.08:
                 found.append(_pattern(
                     "inverse_head_and_shoulders", "bullish",
-                    "confirmed" if close > neck else "forming",
+                    "invalidated" if close < head else ("confirmed" if close > neck else "forming"),
                     0.72 if close > neck else 0.60, p, trigger=neck,
                     invalidation=head, note="Neckline break confirms the bullish pattern."
                 ))
@@ -144,7 +144,7 @@ def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list
             if similarity <= 0.035:
                 found.append(_pattern(
                     "double_top", "bearish",
-                    "confirmed" if close < mid["price"] else "forming",
+                    "invalidated" if close > max(a["price"],b["price"]) else ("confirmed" if close < mid["price"] else "forming"),
                     0.75 if close < mid["price"] else 0.58, p,
                     trigger=mid["price"], invalidation=max(a["price"],b["price"]),
                     note="A close below the intervening trough confirms the pattern."
@@ -154,7 +154,7 @@ def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list
             if similarity <= 0.035:
                 found.append(_pattern(
                     "double_bottom", "bullish",
-                    "confirmed" if close > mid["price"] else "forming",
+                    "invalidated" if close < min(a["price"],b["price"]) else ("confirmed" if close > mid["price"] else "forming"),
                     0.75 if close > mid["price"] else 0.58, p,
                     trigger=mid["price"], invalidation=min(a["price"],b["price"]),
                     note="A close above the intervening peak confirms the pattern."
