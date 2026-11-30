@@ -1,0 +1,195 @@
+"""Run the walk-forward backtest on the latest independent scanner shortlists.
+
+The initial production integration intentionally starts with a bounded sample
+(top N stocks and top N funds) so the first live run can validate data coverage,
+runtime and report quality before expanding to the whole market.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from data.backtest import run_walk_forward_backtest
+from data.market_data import get_daily_history
+
+REPORT_DIR = Path("reports")
+DEFAULT_MAX_PER_UNIVERSE = 5
+DEFAULT_LOOKBACK = 250
+
+
+def _select_universe(path: Path, limit: int) -> list[dict]:
+    if not path.exists():
+        return []
+    frame = pd.read_csv(path, dtype={"symbol": "string", "ins_code": "string"})
+    required = {"symbol", "ins_code"}
+    if not required.issubset(frame.columns):
+        raise ValueError(f"{path} must contain columns {sorted(required)}")
+    if limit > 0:
+        frame = frame.head(limit)
+    rows = []
+    seen = set()
+    for _, row in frame.iterrows():
+        code = str(row.get("ins_code", "")).strip()
+        symbol = str(row.get("symbol", code)).strip()
+        if not code or code.lower() == "nan" or code in seen:
+            continue
+        seen.add(code)
+        rows.append({"symbol": symbol, "ins_code": code})
+    return rows
+
+
+def _json_safe(value):
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if hasattr(value, "item"):
+        try:
+            return value.item()
+        except (ValueError, TypeError):
+            pass
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
+                        lookback: int = DEFAULT_LOOKBACK,
+                        round_trip_cost_bps: float = 0.0) -> dict:
+    if max_per_universe < 0:
+        raise ValueError("max_per_universe must be zero (all shortlist rows) or positive")
+    if lookback < 61:
+        raise ValueError("lookback must be at least 61 sessions")
+    if not math.isfinite(float(round_trip_cost_bps)) or round_trip_cost_bps < 0:
+        raise ValueError("round_trip_cost_bps must be finite and non-negative")
+
+    universes = {
+        "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
+        "fund": _select_universe(REPORT_DIR / "fund_candidates.csv", max_per_universe),
+    }
+    all_trades, all_summaries, audits, errors = [], [], [], []
+    total = sum(len(items) for items in universes.values())
+    processed = 0
+    started = time.perf_counter()
+
+    for instrument_type, items in universes.items():
+        print(f"Backtesting {instrument_type} shortlist: {len(items)} instruments", flush=True)
+        for item in items:
+            processed += 1
+            try:
+                history = get_daily_history(item["ins_code"], pause=0, preserve_invalid=True)
+                if history.empty:
+                    result = {
+                        "status": "missing_history", "trades": [], "summary": [],
+                        "audit": {"input_rows": 0, "usable_rows": 0},
+                    }
+                else:
+                    history = history.tail(lookback).reset_index(drop=True)
+                    result = run_walk_forward_backtest(
+                        history,
+                        instrument_type=instrument_type,
+                        round_trip_cost_bps=round_trip_cost_bps,
+                    )
+                for trade in result.get("trades", []):
+                    trade["symbol"] = item["symbol"]
+                    trade["ins_code"] = item["ins_code"]
+                for summary in result.get("summary", []):
+                    summary["symbol"] = item["symbol"]
+                    summary["ins_code"] = item["ins_code"]
+                all_trades.extend(result.get("trades", []))
+                all_summaries.extend(result.get("summary", []))
+                audits.append({
+                    "instrument_type": instrument_type,
+                    **item,
+                    "status": result.get("status"),
+                    **result.get("audit", {}),
+                })
+                print(
+                    f"Backtest progress: {processed}/{total} | {instrument_type} "
+                    f"{item['symbol']} | status={result.get('status')} | "
+                    f"trades={len(result.get('trades', []))}",
+                    flush=True,
+                )
+            except Exception as exc:
+                errors.append({
+                    "instrument_type": instrument_type, **item,
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+                print(f"Backtest error for {item['symbol']}: {errors[-1]['error']}", flush=True)
+
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    trades_path = REPORT_DIR / "backtest_trades.csv"
+    summary_path = REPORT_DIR / "backtest_summary.csv"
+    audit_path = REPORT_DIR / "backtest_audit.json"
+    pd.DataFrame(all_trades).to_csv(trades_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(all_summaries).to_csv(summary_path, index=False, encoding="utf-8-sig")
+
+    report = {
+        "status": "completed",
+        "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
+        "selection": {
+            "source": "latest scanner shortlist artifacts",
+            "max_per_universe": max_per_universe,
+            "stock_instruments": len(universes["stock"]),
+            "fund_instruments": len(universes["fund"]),
+            "lookback_sessions": lookback,
+            "round_trip_cost_bps": float(round_trip_cost_bps),
+            "horizons_sessions": [5, 10, 20],
+            "entry": "next session open",
+            "exit": "close after N holding sessions",
+        },
+        "processed_instruments": processed,
+        "error_count": len(errors),
+        "trade_count": len(all_trades),
+        "summary_rows": len(all_summaries),
+        "audits": audits,
+        "errors": errors,
+        "interpretation_warnings": [
+            "This first integration tests the latest technical-stock and fund shortlists, not the full market universe.",
+            "Shortlist selection introduces selection bias; these results must not be presented as an unbiased market-wide strategy backtest.",
+            "TSETMC historical daily bars do not independently prove that all canceled trades were removed from every historical session.",
+            "Block trades are not merged into regular-session volume; historical block/cancellation reconciliation remains a separate data-quality task.",
+            "Corporate-action adjustment status is not yet verified; returns around splits, capital increases and dividends may be distorted.",
+            "A zero transaction-cost run is gross research only; configure realistic round-trip costs before interpreting net returns.",
+            "Elliott detections are heuristic candidates, not definitive wave counts.",
+        ],
+        "files": {
+            "trades_csv": str(trades_path),
+            "summary_csv": str(summary_path),
+        },
+        "elapsed_seconds": round(time.perf_counter() - started, 2),
+    }
+    audit_path.write_text(
+        json.dumps(_json_safe(report), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print(json.dumps({
+        "status": report["status"],
+        "processed_instruments": processed,
+        "trade_count": len(all_trades),
+        "summary_rows": len(all_summaries),
+        "errors": len(errors),
+        "files": report["files"],
+    }, ensure_ascii=False), flush=True)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-per-universe", type=int, default=DEFAULT_MAX_PER_UNIVERSE,
+                        help="Top N per universe; 0 means every row in the shortlist CSV.")
+    parser.add_argument("--lookback", type=int, default=DEFAULT_LOOKBACK,
+                        help="Maximum daily bars per instrument.")
+    parser.add_argument("--cost-bps", type=float, default=0.0,
+                        help="Round-trip trading cost in basis points; 100 bps = 1%%.")
+    args = parser.parse_args()
+    run_market_backtest(args.max_per_universe, args.lookback, args.cost_bps)
+
+
+if __name__ == "__main__":
+    main()
