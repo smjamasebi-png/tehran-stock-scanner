@@ -13,6 +13,11 @@ on:
     - cron: '0 13 * * 6,0-3'
       timezone: Asia/Tehran
 
+# Avoid duplicate full-market scans competing for TSETMC requests.
+concurrency:
+  group: tehran-stock-scanner-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
