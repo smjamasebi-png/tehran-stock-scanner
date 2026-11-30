@@ -1,5 +1,8 @@
 import json
+import tempfile
+from pathlib import Path
 import pandas as pd
+import scanner
 
 from scanner import build_trade_plan, prepare_valid_history, _write_reports
 
@@ -59,21 +62,26 @@ def test_trade_plan_requires_sufficient_history_and_atr():
     assert build_trade_plan(rows) is None
 
 
-def test_write_reports_preserves_structured_json_candidates(tmp_path, monkeypatch):
-    monkeypatch.setattr("scanner.REPORT_DIR", tmp_path)
-    plan = {"entry_reference": 100.0, "stop_loss_reference": 95.0}
-    frame = pd.DataFrame([{
-        "symbol": "TEST", "ins_code": "123", "score": 88.0,
-        "rating": "strong", "date": 20261130, "close": 100.0,
-        "points": 88, "available_points": 100,
-        "reasons": ["روند صعودی"], "error": None,
-        "trade_plan": plan,
-    }])
-    _write_reports(frame, frame.copy(), universe_counts={"common_stocks": 1})
-    summary = json.loads((tmp_path / "scan_summary.json").read_text(encoding="utf-8"))
-    candidate = summary["candidates"][0]
-    assert candidate["reasons"] == ["روند صعودی"]
-    assert candidate["trade_plan"] == plan
+def test_write_reports_preserves_structured_json_candidates():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        original_report_dir = scanner.REPORT_DIR
+        scanner.REPORT_DIR = Path(temp_dir)
+        try:
+            plan = {"entry_reference": 100.0, "stop_loss_reference": 95.0}
+            frame = pd.DataFrame([{
+                "symbol": "TEST", "ins_code": "123", "score": 88.0,
+                "rating": "strong", "date": 20261130, "close": 100.0,
+                "points": 88, "available_points": 100,
+                "reasons": ["روند صعودی"], "error": None,
+                "trade_plan": plan,
+            }])
+            _write_reports(frame, frame.copy(), universe_counts={"common_stocks": 1})
+            summary = json.loads((Path(temp_dir) / "scan_summary.json").read_text(encoding="utf-8"))
+            candidate = summary["candidates"][0]
+            assert candidate["reasons"] == ["روند صعودی"]
+            assert candidate["trade_plan"] == plan
+        finally:
+            scanner.REPORT_DIR = original_report_dir
 
 
 if __name__ == "__main__":
@@ -81,5 +89,5 @@ if __name__ == "__main__":
     test_empty_history_returns_empty_result()
     test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets()
     test_trade_plan_requires_sufficient_history_and_atr()
-    # The report test is exercised by pytest in CI (tmp_path/monkeypatch fixtures).
+    test_write_reports_preserves_structured_json_candidates()
     print("All scanner pipeline tests passed.")
