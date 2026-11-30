@@ -1,6 +1,7 @@
 import unittest
 import pandas as pd
 import numpy as np
+from unittest.mock import patch
 
 from data.backtest import run_walk_forward_backtest
 
@@ -51,14 +52,21 @@ class WalkForwardBacktestTests(unittest.TestCase):
 
     def test_next_session_open_and_horizon_exit_are_used(self):
         frame = synthetic_history(100)
-        result = run_walk_forward_backtest(frame, min_history=60, horizons=(5,))
-        for trade in result["trades"]:
-            signal_position = frame.index[frame["date"] == trade["signal_date"]][0]
-            entry_position = signal_position + 1
-            exit_position = entry_position + 4
-            self.assertEqual(trade["entry_date"], int(frame.iloc[entry_position]["date"]))
-            self.assertEqual(trade["exit_date"], int(frame.iloc[exit_position]["date"]))
-            self.assertEqual(trade["entry_open"], float(frame.iloc[entry_position]["open"]))
+        fixed_signal = [{
+            "name": "test_pattern", "direction": "bullish",
+            "status": "confirmed", "source": "classical",
+            "pivot_indices": [5, 10, 15], "confidence": 0.8,
+        }]
+        with patch("data.backtest._collect_confirmed_signals", return_value=fixed_signal):
+            result = run_walk_forward_backtest(frame, min_history=60, horizons=(5,))
+        self.assertEqual(len(result["trades"]), 1)
+        trade = result["trades"][0]
+        signal_position = frame.index[frame["date"] == trade["signal_date"]][0]
+        entry_position = signal_position + 1
+        exit_position = entry_position + 4
+        self.assertEqual(trade["entry_date"], int(frame.iloc[entry_position]["date"]))
+        self.assertEqual(trade["exit_date"], int(frame.iloc[exit_position]["date"]))
+        self.assertEqual(trade["entry_open"], float(frame.iloc[entry_position]["open"]))
 
     def test_rejects_unknown_instrument_type_and_bad_cost(self):
         frame = synthetic_history(100)
