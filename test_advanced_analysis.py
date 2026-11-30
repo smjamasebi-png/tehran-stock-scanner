@@ -34,7 +34,7 @@ def test_volume_profile_is_explicitly_approximate_and_ordered():
 
 def test_relative_strength_requires_explicit_benchmark_and_compares_aligned_dates():
     stock = history(drift=0.8)
-    benchmark = history(drift=0.2)
+    benchmark = history(drift=0.2)[["date", "close"]]
     result = relative_strength(stock, benchmark, windows=(20, 60))
     assert result["status"] == "ok"
     assert result["windows"]["20"]["excess_return_pct"] > 0
@@ -55,3 +55,13 @@ def test_risk_diagnostics_are_finite_and_labeled():
     assert result["status"] == "ok"
     assert result["annualized_volatility_pct"] >= 0
     assert result["atr14_pct"] > 0
+
+
+def test_market_breadth_reports_industry_sector_groups():
+    frame = pd.DataFrame({
+        "close": [11, 9, 10, 12], "previous_close": [10, 10, 10, 10],
+        "csv": ["27", "27", "28", "28"],
+    })
+    result = market_breadth(frame)
+    assert result["sector_breadth"]["27"]["advancers"] == 1
+    assert result["sector_breadth"]["28"]["advancers"] == 2
