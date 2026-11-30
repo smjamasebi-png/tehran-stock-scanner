@@ -56,6 +56,12 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
                for x in result["lists"]["ready_for_entry_review_10"])
     assert "pullback_entry_low" in top_csv.columns
     assert "breakout_trigger" in top_csv.columns
+    assert "pullback_reward_risk_target_1" in top_csv.columns
+    assert "breakout_reward_risk_target_2" in top_csv.columns
+    assert "history_years_available" in top_csv.columns
+    assert "history_5y_score" in top_csv.columns
+    assert "corporate_actions_status" in top_csv.columns
+    assert "corporate_action_feed_status" in top_csv.columns
     ready_codes = {x["ins_code"] for x in result["lists"]["ready_for_entry_review_10"]}
     watch_codes = {x["ins_code"] for x in result["lists"]["watchlist_5"]}
     assert ready_codes.isdisjoint(watch_codes)
