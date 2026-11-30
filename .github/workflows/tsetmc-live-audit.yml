@@ -1,29 +1,27 @@
-name: TSETMC Live Data Audit
+name: TSETMC Live Data Audit (Batched)
 
 on:
   push:
     branches:
-      - diagnostic/tsetmc-live-audit
+      - diagnostic/tsetmc-live-audit-batched
     paths:
       - .github/workflows/tsetmc-live-audit.yml
-      - test_data.py
+      - tsetmc_live_audit_batch.py
       - data/market_data.py
       - data/trade_history.py
-      - data/data_quality.py
-      - data/indicators.py
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tsetmc-live-audit
+  group: tsetmc-live-audit-batched
   cancel-in-progress: false
 
 jobs:
-  live-audit:
+  live-audit-batch:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
@@ -36,7 +34,16 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run live TSETMC diagnostics
+      - name: Run bounded TSETMC audit batch
         env:
           PYTHONUNBUFFERED: '1'
-        run: python test_data.py
+        run: python tsetmc_live_audit_batch.py
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsetmc-live-audit-batch
+          path: tsetmc_live_audit.json
+          if-no-files-found: ignore
+          retention-days: 7
