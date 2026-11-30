@@ -42,3 +42,6 @@ jobs:
 
       - name: Run Elliott, classical pattern and price action tests
         run: python test_price_action_patterns.py
+
+      - name: Run Codal disclosure ingestion tests
+        run: python test_codal_data.py
