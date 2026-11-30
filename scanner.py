@@ -264,7 +264,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         "strong_symbols": int((scored["rating"] == "strong").sum()) if not scored.empty else 0,
         "watch_symbols": int((scored["rating"] == "watch").sum()) if not scored.empty else 0,
         "insufficient_history": int((frame["rating"] == "insufficient_history").sum()),
-        "errors": int(frame["error"].notna().sum()),
+        "errors": int((frame["rating"] == "error").sum()),
         "top_n": int(min(TOP_N, len(display))),
         "candidates": [],
         "notes": [
