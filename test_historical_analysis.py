@@ -51,3 +51,29 @@ def test_horizon_report_shows_real_record_coverage_without_inventing_years():
     assert result["horizons"]["3m"]["records"] < result["horizons"]["1y"]["records"]
     assert result["horizons"]["5y"]["records"] == 900
     assert result["horizons"]["5y"]["available"] is False
+
+
+
+def test_tsetmc_price_adjustment_and_share_change_events_are_combined_once():
+    frame = pd.DataFrame([
+        {"date": 20250101, "close": 1000, "price_yesterday": np.nan},
+        {"date": 20250102, "close": 900, "price_yesterday": 900},
+        {"date": 20250103, "close": 450, "price_yesterday": 450},
+        {"date": 20250104, "close": 460, "price_yesterday": 450},
+    ])
+    events = {
+        "price_adjustments": [{
+            "dEven": 20250102, "pClosing": 900, "pClosingNotAdjusted": 1000,
+        }],
+        "share_changes": [
+            {"dEven": 20250103, "numberOfShareOld": 1000000, "numberOfShareNew": 2000000},
+            {"dEven": 20250103, "numberOfShareOld": 1000000, "numberOfShareNew": 2000000},
+        ],
+    }
+    adjusted, audit = apply_inferred_price_adjustments(frame, events)
+    assert adjusted["close"].tolist() == [450, 450, 450, 460]
+    assert audit["price_adjustment_events"] == 1
+    assert audit["share_change_events"] == 1
+    assert audit["inferred_reference_breaks"] == 0
+    assert audit["event_count"] == 2
+    assert audit["status"] == "tsetmc_events_applied_source_unverified"
