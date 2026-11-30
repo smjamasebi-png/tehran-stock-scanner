@@ -1,0 +1,13 @@
+{
+  "audit_date": "20261129",
+  "mode": "discovery",
+  "selected_marketwatch_symbols": ["خودرو", "خودرو2", "خودرو3", "شستا", "شستا3"],
+  "discovered_related_symbols": {
+    "خودرو4": {"lva": "خودرو4", "insCode": "5395621754041380", "cgrValCot": "B1", "flow": 0},
+    "شستا2": {"lva": "شستا2", "insCode": "4585123877892473", "cgrValCot": "O1", "flow": 0},
+    "شستا4": {"lva": "شستا4", "insCode": "43958695071423615", "cgrValCot": "B1", "flow": 0}
+  },
+  "missing_symbols_after_discovery": [],
+  "source_run_id": 46445811255,
+  "source_artifact_id": 15391288225
+}
