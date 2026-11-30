@@ -20,6 +20,7 @@ from data.indicators import calculate_indicators
 from data.price_patterns import analyze_price_patterns
 from data.price_action import analyze_price_action
 from data.fibonacci import analyze_fibonacci
+from data.divergence import analyze_divergences
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.codal_data import enrich_shortlist_with_codal
@@ -143,6 +144,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         "price_patterns": None,
         "price_action": None,
         "fibonacci": None,
+        "divergences": None,
     }
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
@@ -165,6 +167,7 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
         result["price_patterns"] = analyze_price_patterns(history)
         result["price_action"] = analyze_price_action(history)
         result["fibonacci"] = analyze_fibonacci(history)
+        result["divergences"] = analyze_divergences(history, indicators)
         signal = score_latest_signal(indicators)
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
@@ -358,7 +361,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "codal"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "codal"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -408,6 +411,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "price_patterns": row.get("price_patterns"),
             "price_action": row.get("price_action"),
             "fibonacci": row.get("fibonacci"),
+            "divergences": row.get("divergences"),
             "codal": row.get("codal"),
         }
         summary["candidates"].append(item)
