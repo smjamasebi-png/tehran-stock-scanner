@@ -145,8 +145,8 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
             )),
             ("chaikin_money_flow", _graded_signed(v["CMF_20"], 0.15)),
             ("obv_trend", (
-                100.0 if v["OBV"] > v["OBV_EMA_20"] else
-                0.0 if v["OBV"] < v["OBV_EMA_20"] else
+                100.0 if v["OBV"] is not None and v["OBV_EMA_20"] is not None and v["OBV"] > v["OBV_EMA_20"] else
+                0.0 if v["OBV"] is not None and v["OBV_EMA_20"] is not None and v["OBV"] < v["OBV_EMA_20"] else
                 50.0 if v["OBV"] is not None and v["OBV_EMA_20"] is not None else None
             )),
         ],
