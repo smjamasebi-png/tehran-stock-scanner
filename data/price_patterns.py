@@ -184,7 +184,12 @@ def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list
         else:
             name = direction = None
         if name:
-            status = "confirmed" if close > upper_now else ("breakdown" if close < lower_now else "forming")
+            if direction == "bullish":
+                status = "confirmed" if close > upper_now else ("invalidated" if close < lower_now else "forming")
+            elif direction == "bearish":
+                status = "confirmed" if close < lower_now else ("invalidated" if close > upper_now else "forming")
+            else:
+                status = "confirmed" if (close > upper_now or close < lower_now) else "forming"
             found.append(_pattern(
                 name, direction, status, 0.60 if status == "forming" else 0.72,
                 p, trigger=upper_now if direction != "bearish" else lower_now,
