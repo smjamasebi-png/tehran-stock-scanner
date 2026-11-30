@@ -1,11 +1,15 @@
 """Multi-symbol Tehran market technical screener.
 
-Signals are calculated only from validated daily history (close-based).
-This is a screening aid, not an automatic order or investment recommendation.
+Scores use validated daily history. Trade levels are mechanical chart references,
+not personalized advice or automatic orders.
 """
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime, timezone
+from pathlib import Path
+
 import pandas as pd
 
 from data.market_data import get_market_watch, get_daily_history
@@ -17,15 +21,11 @@ from data.scoring import add_volume_average, score_latest_signal
 MIN_HISTORY = 60
 REQUEST_PAUSE = 0.2
 TOP_N = 20
+REPORT_DIR = Path("reports")
 
 
 def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Audit, deduplicate, and retain usable daily OHLCV rows.
-
-    Duplicate dates are reconciled with the existing keep-last policy.
-    Rows with missing/non-positive OHLCV or inconsistent ranges are excluded.
-    A zero-volume session is not used as a price/volume signal.
-    """
+    """Audit, deduplicate, and retain usable daily OHLCV rows."""
     audit = check_history(raw)
     history = prepare_history(raw)
     if history.empty:
@@ -50,6 +50,49 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     audit["usable_records"] = len(cleaned)
     audit["excluded_records_after_validation"] = len(history) - len(cleaned)
     return cleaned, audit
+
+
+def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
+    """Build transparent support/resistance and ATR-based risk references.
+
+    Support/resistance use the 20 sessions BEFORE the latest session, avoiding
+    accidental inclusion of today's range. Stop is below support and targets
+    are 2R/3R. These are reference levels, not execution instructions.
+    """
+    if indicators is None or len(indicators) < 21:
+        return None
+
+    latest = indicators.iloc[-1]
+    prior = indicators.iloc[-21:-1]
+    close = pd.to_numeric(pd.Series([latest.get("close")]), errors="coerce").iloc[0]
+    atr = pd.to_numeric(pd.Series([latest.get("ATR_14")]), errors="coerce").iloc[0]
+    lows = pd.to_numeric(prior.get("low"), errors="coerce")
+    highs = pd.to_numeric(prior.get("high"), errors="coerce")
+
+    if pd.isna(close) or pd.isna(atr) or close <= 0 or atr <= 0:
+        return None
+    if lows.isna().any() or highs.isna().any():
+        return None
+
+    support = float(lows.min())
+    resistance = float(highs.max())
+    stop = min(support - 0.5 * float(atr), float(close) - 1.5 * float(atr))
+    risk = float(close) - stop
+    if risk <= 0:
+        return None
+
+    return {
+        "entry_reference": round(float(close), 4),
+        "support_20": round(support, 4),
+        "resistance_20": round(resistance, 4),
+        "stop_loss_reference": round(stop, 4),
+        "target_1_2R": round(float(close) + 2 * risk, 4),
+        "target_2_3R": round(float(close) + 3 * risk, 4),
+        "risk_per_share": round(risk, 4),
+        "distance_to_resistance_pct": round(
+            (resistance / float(close) - 1) * 100, 2
+        ),
+    }
 
 
 def analyze_symbol(symbol_row: pd.Series) -> dict:
@@ -82,11 +125,11 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
             )
             return result
 
-        indicators = calculate_indicators(history)
-        indicators = add_volume_average(indicators)
+        indicators = add_volume_average(calculate_indicators(history))
         signal = score_latest_signal(indicators)
-
         latest = indicators.iloc[-1]
+        plan = build_trade_plan(indicators)
+
         result.update({
             "date": int(latest["date"]),
             "close": float(latest["close"]),
@@ -96,26 +139,82 @@ def analyze_symbol(symbol_row: pd.Series) -> dict:
             "available_points": signal["available_points"],
             "reasons": signal["reasons"],
             "unavailable": signal["unavailable"],
+            "trade_plan": plan,
         })
         if not signal["ready"]:
             result["error"] = "Insufficient indicator coverage for a reliable score."
+        elif plan is None:
+            result["plan_note"] = "Not enough valid ATR/support data for levels."
         return result
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         return result
 
 
+def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame) -> dict:
+    """Write top-candidate CSV and a compact JSON summary for Actions artifacts."""
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    display = scored.head(TOP_N).copy()
+
+    if not display.empty:
+        display["reasons"] = display["reasons"].apply(
+            lambda values: " | ".join(values) if isinstance(values, list) else ""
+        )
+        display["trade_plan"] = display["trade_plan"].apply(
+            lambda value: json.dumps(value, ensure_ascii=False)
+            if isinstance(value, dict) else ""
+        )
+    csv_path = REPORT_DIR / "top_candidates.csv"
+    display.to_csv(csv_path, index=False, encoding="utf-8-sig")
+
+    summary = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "market_instruments": int(len(frame)),
+        "scored_symbols": int(len(scored)),
+        "strong_symbols": int((scored["rating"] == "strong").sum()) if not scored.empty else 0,
+        "watch_symbols": int((scored["rating"] == "watch").sum()) if not scored.empty else 0,
+        "insufficient_history": int((frame["rating"] == "insufficient_history").sum()),
+        "errors": int(frame["error"].notna().sum()),
+        "top_n": int(min(TOP_N, len(display))),
+        "candidates": [],
+        "notes": [
+            "Scores are based on validated daily closing history.",
+            "Entry, support, resistance, stop and targets are mechanical references, not orders.",
+            "Instrument type filtering is not applied until verified metadata is available.",
+        ],
+    }
+    for _, row in display.iterrows():
+        item = {
+            "symbol": str(row["symbol"]),
+            "date": int(row["date"]),
+            "close": float(row["close"]),
+            "score": float(row["score"]),
+            "rating": str(row["rating"]),
+            "points": int(row["points"]),
+            "available_points": int(row["available_points"]),
+            "reasons": row["reasons"] if isinstance(row["reasons"], list) else [],
+            "trade_plan": row["trade_plan"] if isinstance(row["trade_plan"], dict) else None,
+        }
+        summary["candidates"].append(item)
+
+    json_path = REPORT_DIR / "scan_summary.json"
+    json_path.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {"csv": str(csv_path), "json": str(json_path), "summary": summary}
+
+
 def main():
     print("TEHRAN STOCK MARKET — TECHNICAL SCREENER")
-    print("Signals use the latest validated daily close; no intraday last price.")
+    print("Signals use validated daily closes; trade levels are reference estimates.")
     market = get_market_watch()
     print(f"Market-watch instruments received: {len(market)}")
 
     results = []
     total = len(market)
     for index, (_, row) in enumerate(market.iterrows(), start=1):
-        item = analyze_symbol(row)
-        results.append(item)
+        results.append(analyze_symbol(row))
         if index % 25 == 0 or index == total:
             print(f"Progress: {index}/{total}")
         if REQUEST_PAUSE:
@@ -129,26 +228,41 @@ def main():
     scored = frame[frame["score"].notna()].sort_values(
         ["score", "available_points"], ascending=[False, False]
     )
+    display = scored.head(TOP_N)
+
     print("\nTOP TECHNICAL CANDIDATES")
-    if scored.empty:
+    if display.empty:
         print("No symbols had sufficient validated data for scoring.")
     else:
-        display = scored.head(TOP_N)
-        print(display[[
+        columns = [
             "symbol", "date", "close", "score", "rating",
-            "points", "available_points"
-        ]].to_string(index=False))
-        print("\nSIGNAL REASONS")
+            "points", "available_points",
+        ]
+        print(display[columns].to_string(index=False))
+        print("\nTRADE-LEVEL REFERENCES")
         for _, item in display.iterrows():
-            print(f"{item['symbol']} ({item['score']}/100): " +
-                  "، ".join(item["reasons"]))
+            plan = item.get("trade_plan")
+            if isinstance(plan, dict):
+                print(
+                    f"{item['symbol']}: entry-ref={plan['entry_reference']} | "
+                    f"support={plan['support_20']} | resistance={plan['resistance_20']} | "
+                    f"stop-ref={plan['stop_loss_reference']} | "
+                    f"T1={plan['target_1_2R']} | T2={plan['target_2_3R']}"
+                )
+            print(f"  Reasons: {'، '.join(item['reasons'])}")
 
+    report = _write_reports(frame, scored)
+    summary = report["summary"]
     print("\nSCAN SUMMARY")
-    print("Market instruments:", len(frame))
-    print("Scored symbols:", len(scored))
-    print("Insufficient history:", int((frame["rating"] == "insufficient_history").sum()))
-    print("Errors:", int(frame["error"].notna().sum()))
-    print("\nNote: market-watch can include funds, rights, and other instruments.")
+    print("Market instruments:", summary["market_instruments"])
+    print("Scored symbols:", summary["scored_symbols"])
+    print("Strong:", summary["strong_symbols"])
+    print("Watch:", summary["watch_symbols"])
+    print("Insufficient history:", summary["insufficient_history"])
+    print("Errors:", summary["errors"])
+    print("CSV report:", report["csv"])
+    print("JSON report:", report["json"])
+    print("\nNote: market-watch may include funds, rights, and other instruments.")
     print("Instrument-type filtering requires verified TSETMC instrument metadata.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
