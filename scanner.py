@@ -39,7 +39,7 @@ BENCHMARK_INSTRUMENTS = {
     "tedpix": "32097828820363860",
     "equal_weighted": "67130298613737946",
 }
-SCAN_WORKERS = 8  # Bounded parallelism; daily endpoint calls have a 15s read timeout.
+SCAN_WORKERS = 4  # Conservative bounded parallelism after native-library crash under 8 workers.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
