@@ -85,6 +85,8 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
             elif status == "empty_metadata":
                 audit["exact_ins_code_matches"] += 1
                 audit["empty_metadata"] += 1
+                audit["metadata_titles_unavailable"] += 1
+                audit["metadata_titles_unavailable_symbols"].append(symbol)
             elif status == "no_exact_match":
                 audit["no_exact_match"] += 1
             else:
