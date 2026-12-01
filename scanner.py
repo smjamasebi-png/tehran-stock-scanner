@@ -137,6 +137,7 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     pullback_risk = pullback_mid - pullback_stop if pullback_available else None
     p_t1 = pullback_mid + 2 * pullback_risk if pullback_available else None
     p_t2 = pullback_mid + 3 * pullback_risk if pullback_available else None
+    p_t3 = pullback_mid + 4 * pullback_risk if pullback_available else None
 
     breakout_trigger = resistance + 0.2 * float(atr)
     breakout_retest_low = resistance - 0.15 * float(atr)
@@ -144,6 +145,7 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     breakout_stop = resistance - 0.8 * float(atr)
     breakout_risk = breakout_trigger - breakout_stop
     b_t1, b_t2 = breakout_trigger + 2 * breakout_risk, breakout_trigger + 3 * breakout_risk
+    b_t3 = breakout_trigger + 4 * breakout_risk
     exit_buffer = 0.2 * float(atr)
 
     return {
@@ -153,6 +155,16 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
         "stop_loss_reference": round(legacy_stop, 4),
         "target_1_2R": round(float(close) + 2 * legacy_risk, 4),
         "target_2_3R": round(float(close) + 3 * legacy_risk, 4),
+        "target_3_4R": round(float(close) + 4 * legacy_risk, 4),
+        "reward_risk_target_3": 4.0,
+        "exit_management": {
+            "target_1": {"price": round(float(close) + 2 * legacy_risk, 4), "position_pct": 40},
+            "target_2": {"price": round(float(close) + 3 * legacy_risk, 4), "position_pct": 30},
+            "target_3": {"price": round(float(close) + 4 * legacy_risk, 4), "position_pct": 30},
+            "after_target_1": "raise_stop_to_entry_after_partial_fill",
+            "after_target_2": "trail_remaining_position_by_2_ATR_or_last_confirmed_swing_low",
+            "execution_note": "Illustrative staged plan; adjust for liquidity, price limits and actual fills.",
+        },
         "risk_per_share": round(legacy_risk, 4),
         "legacy_reward_risk_target_1": round((float(close) + 2 * legacy_risk - float(close)) / legacy_risk, 4),
         "legacy_reward_risk_target_2": round((float(close) + 3 * legacy_risk - float(close)) / legacy_risk, 4),
@@ -166,6 +178,8 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
         "pullback_target_1_zone_low": round(p_t1 - exit_buffer, 4) if pullback_available else None,
         "pullback_target_1_zone_high": round(p_t1 + exit_buffer, 4) if pullback_available else None,
         "pullback_target_2": round(p_t2, 4) if pullback_available else None,
+        "pullback_target_3": round(p_t3, 4) if pullback_available else None,
+        "pullback_reward_risk_target_3": 4.0 if pullback_available else None,
         "pullback_target_2_zone_low": round(p_t2 - exit_buffer, 4) if pullback_available else None,
         "pullback_target_2_zone_high": round(p_t2 + exit_buffer, 4) if pullback_available else None,
         "pullback_risk_per_share": round(pullback_risk, 4) if pullback_available else None,
@@ -183,6 +197,8 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
         "breakout_target_1_zone_low": round(b_t1 - exit_buffer, 4),
         "breakout_target_1_zone_high": round(b_t1 + exit_buffer, 4),
         "breakout_target_2": round(b_t2, 4),
+        "breakout_target_3": round(b_t3, 4),
+        "breakout_reward_risk_target_3": 4.0,
         "breakout_target_2_zone_low": round(b_t2 - exit_buffer, 4),
         "breakout_target_2_zone_high": round(b_t2 + exit_buffer, 4),
         "method": "prior_20_session_support_resistance_atr14_zones_v2",
@@ -753,7 +769,9 @@ def main():
                 print(
                     f"  Reference risk: stop={plan.get('stop_loss_reference')} | "
                     f"T1={plan.get('target_1_2R')} (R/R={plan.get('legacy_reward_risk_target_1')}) | "
-                    f"T2={plan.get('target_2_3R')} (R/R={plan.get('legacy_reward_risk_target_2')})"
+                    f"T2={plan.get('target_2_3R')} (R/R={plan.get('legacy_reward_risk_target_2')}) | "
+                    f"T3={plan.get('target_3_4R')} (R/R={plan.get('reward_risk_target_3')}) | "
+                    "exit split=40/30/30"
                 )
                 if plan.get("pullback_entry_status") == "available":
                     print(
