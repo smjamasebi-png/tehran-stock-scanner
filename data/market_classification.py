@@ -35,6 +35,7 @@ def classify_market3_instruments(instruments: pd.DataFrame):
             "common_stock_count": 0, "regular_count": 0, "confirmed_tal_count": 0,
             "unresolved_suffix3_count": 0, "confirmed_tal_symbols": [],
             "unresolved_suffix3_symbols": [], "unrecognized_market_group_codes": [],
+            "unrecognized_market_group_code_symbols": {},
             "classification_method": "explicit_metadata_and_verified_override",
         }
 
