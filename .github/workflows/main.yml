@@ -53,10 +53,16 @@ jobs:
 
       - name: Test TSETMC connection
         run: |
-          status=$(curl -L --retry 2 --retry-delay 2 --max-time 30 -sS \
+          status="000"
+          if status=$(curl -L --retry 1 --retry-delay 2 --connect-timeout 8 --max-time 12 -sS \
             -o /tmp/marketwatch.txt \
             -w "%{http_code}" \
-            "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch")
+            "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"); then
+            :
+          else
+            status="000"
+            : > /tmp/marketwatch.txt
+          fi
           bytes=$(wc -c < /tmp/marketwatch.txt)
           echo "TSETMC market-watch probe: HTTP ${status} | bytes ${bytes}"
           if [ "${status}" != "200" ]; then
