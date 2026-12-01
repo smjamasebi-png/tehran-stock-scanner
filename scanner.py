@@ -27,6 +27,9 @@ from data.fibonacci import analyze_fibonacci
 from data.divergence import analyze_divergences
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
+from data.fund_universe import build_target_fund_universe
+from data.trade_horizon_ranking import build_trade_horizon_rankings
+from data.market_classification import classify_market3_instruments
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
@@ -48,37 +51,21 @@ FUND_UNIT_YVAL = 303
 REPORT_DIR = Path("reports")
 
 
-def split_tal_instruments(instruments: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Separate TSETMC market-3 TAL rows from ordinary common-stock instruments.
-
-    The current TSETMC convention identifies TAL instruments with a trailing
-    market digit 3 (e.g. کاذر3). These are separate trading instruments and
-    must not be mixed into ordinary continuous-market price/volume analysis.
-    The original rows are returned unchanged in the second frame for audit.
-    """
-    if instruments is None or instruments.empty or "symbol" not in instruments.columns:
-        empty = instruments.iloc[0:0].copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame()
-        return (instruments.copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame(), empty)
-    symbols = instruments["symbol"].fillna("").astype(str).str.strip()
-    tal_mask = symbols.str[-1].isin(["3", "۳", "٣"])
-    return instruments.loc[~tal_mask].copy(), instruments.loc[tal_mask].copy()
+def split_tal_instruments(instruments: pd.DataFrame):
+    """Split regular, explicitly confirmed TAL, and unresolved market-3 rows."""
+    return classify_market3_instruments(instruments)
 
 
 def count_instrument_universes(instruments: pd.DataFrame) -> dict:
-    """Count asset types and separately identify current market-3 TAL rows."""
+    """Count instrument families without assuming every suffix-3 row is TAL."""
     yval = pd.to_numeric(instruments["yVal"], errors="coerce")
-    common_mask = yval == COMMON_STOCK_YVAL
-    symbols = (
-        instruments["symbol"].fillna("").astype(str).str.strip()
-        if "symbol" in instruments.columns
-        else pd.Series("", index=instruments.index, dtype="object")
-    )
-    tal_mask = symbols.str[-1].isin(["3", "۳", "٣"])
-    tal_common = common_mask & tal_mask
+    common = instruments.loc[yval == COMMON_STOCK_YVAL].copy()
+    regular, tal, unresolved, _ = classify_market3_instruments(common)
     return {
-        "common_stocks": int(common_mask.sum()),
-        "regular_common_stocks": int((common_mask & ~tal_mask).sum()),
-        "tal_market_instruments": int(tal_common.sum()),
+        "common_stocks": int(len(common)),
+        "regular_common_stocks": int(len(regular)),
+        "tal_market_instruments": int(len(tal)),
+        "unresolved_suffix3_common_stocks": int(len(unresolved)),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
         "fund_units": int((yval == FUND_UNIT_YVAL).sum()),
@@ -812,16 +799,26 @@ def main():
     common_stock_universe = all_instruments[
         all_instruments["yVal"] == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
-    market, tal_market = split_tal_instruments(common_stock_universe)
+    market, tal_market, unresolved_market3, market3_audit = split_tal_instruments(common_stock_universe)
     market = market.reset_index(drop=True)
     tal_market = tal_market.reset_index(drop=True)
+    unresolved_market3 = unresolved_market3.reset_index(drop=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    market.to_csv(REPORT_DIR / "regular_common_stocks.csv", index=False, encoding="utf-8-sig")
+    tal_market.to_csv(REPORT_DIR / "confirmed_tal_instruments.csv", index=False, encoding="utf-8-sig")
+    unresolved_market3.to_csv(REPORT_DIR / "unclassified_suffix3_instruments.csv", index=False, encoding="utf-8-sig")
+    (REPORT_DIR / "market3_classification_audit.json").write_text(
+        json.dumps(market3_audit, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
-    funds, fund_universe_filter = filter_target_funds(all_funds)
+    funds, fund_universe_filter = build_target_fund_universe(all_instruments)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
-    print("Instrument universes:", universe_counts)
-    print(f"Common stocks queued for technical scoring (excluding TAL): {len(market)}")
-    print(f"TAL market-3 instruments isolated from regular scoring: {len(tal_market)}")
-    print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
+    print("Instrument universes:", json.dumps(universe_counts, ensure_ascii=False), flush=True)
+    print(f"Regular common stocks queued for technical scoring: {len(market)}")
+    print(f"Confirmed TAL instruments isolated from regular scoring: {len(tal_market)}")
+    print(f"Unclassified suffix-3 instruments excluded pending metadata: {len(unresolved_market3)}")
+    print("MARKET3_CLASSIFICATION_AUDIT:", json.dumps(market3_audit, ensure_ascii=False), flush=True)
+    print("FIXED_FUND_UNIVERSE_STATUS:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
     # Fetch benchmark histories once per run, not once per stock. Index volume may
@@ -1099,10 +1096,41 @@ def main():
 
     report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": breadth_snapshot, "market_regime": breadth_snapshot.get("market_regime"), "benchmarks": benchmark_status, "investor_flow": investor_flow_status})
     report["summary"]["codal_ingestion"] = codal_ingestion
+    report["summary"]["fund_universe_filter"] = fund_universe_filter
+    report["summary"]["market3_classification"] = {
+        key: value for key, value in market3_audit.items()
+        if key not in {"confirmed_tal_symbols", "unresolved_suffix3_symbols"}
+    }
+    report["summary"]["marketwatch_source"] = (
+        str(all_instruments["marketwatch_source"].dropna().iloc[0])
+        if "marketwatch_source" in all_instruments and all_instruments["marketwatch_source"].notna().any()
+        else "unknown"
+    )
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     candidate_lists = build_candidate_lists(scored, REPORT_DIR)
     report["summary"]["candidate_lists"] = candidate_lists
+
+    # Independent rankings for the requested 1-2 week and 3-6 month horizons.
+    # Attached daily trade plans remain references, not horizon-optimized plans.
+    trade_horizon_report = build_trade_horizon_rankings(scored, chart_history_cache, REPORT_DIR)
+    report["summary"]["trade_horizon_rankings"] = {
+        "summary_json": trade_horizon_report["summary_json"],
+        "rankings": {
+            key: {
+                "label": value["label"],
+                "eligible_symbols": value["eligible_symbols"],
+                "top_n": value["top_n"],
+                "csv": value["csv"],
+                "calibration": value["calibration"],
+                "trade_plan_note": value["trade_plan_note"],
+            }
+            for key, value in trade_horizon_report["rankings"].items()
+        },
+    }
+    print("INDEPENDENT TRADE-HORIZON RANKINGS:", json.dumps(
+        report["summary"]["trade_horizon_rankings"], ensure_ascii=False
+    ), flush=True)
 
     # Render charts for the union of the top-20 list and the independent
     # ready-for-entry-review list (which can include names outside top 20).
