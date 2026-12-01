@@ -166,6 +166,7 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizo
     symbol = str(candidate.get("symbol", ""))
     score = candidate.get("score")
     fig.suptitle(f"{symbol} | گزارش تکنیکال چندافقی | قیمت پایانی {_fmt(close.iloc[-1], 0)} | امتیاز تکنیکال {_fmt(score)} از ۱۰۰", fontsize=15)
+    fig.text(0.5, 0.005, "توجه: تعدیل تاریخچه بلندمدت هنوز تأیید مستقل نشده است؛ نمودار ۲۰ ساله صرفاً تشخیصی است.", ha="center", fontsize=9)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
@@ -183,6 +184,10 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
     classical = patterns.get("classical") or []
     structure = (pa.get("market_structure") or {})
     events = structure.get("events") or []
+    family_scores = _obj(candidate.get("family_scores"))
+    family_text = "، ".join(f"{name}={_fmt((value or {}).get('score'))}" for name, value in family_scores.items()) or "جزئیات خانواده امتیاز در دسترس نیست"
+    history_horizons = _obj(candidate.get("history_horizons"))
+    adjustment_status = history_horizons.get("adjustment_status", "not_verified")
     confirmed = [x for x in classical if x.get("status") == "confirmed"]
     active_elliott = [x for x in elliott if x.get("status") in {"forming", "confirmed_candidate"}]
     fib_levels = fib.get("retracements") or []
@@ -216,7 +221,9 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال {_fmt(candidate.get('signal_quality_score'))} از ۱۰۰ "
         f"(غیرکالیبره و نه احتمال موفقیت) ارزیابی شده است. ساختار پرایس‌اکشن {structure.get('trend','نامشخص')} است؛ "
         f"رویدادها: {pa_text}. الگوهای کلاسیک: {classical_text}. موج‌شماری الیوت: {wave_text}. "
-        f"سطوح فیبوناچی اصلاحی: {fib_text}. امتیازهای تشخیصی تایم‌فریم: {horizon_text}. "
+        f"سطوح فیبوناچی اصلاحی: {fib_text}. اجزای امتیاز تکنیکال (روند/مومنتوم/مشارکت/قدرت روند): {family_text}. " +
+        f"امتیاز ترکیبی {_fmt(candidate.get('composite_score'))} با پوشش {_fmt(candidate.get('composite_coverage_pct'))}٪. " +
+        f"امتیازهای تشخیصی تایم‌فریم: {horizon_text}. وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. {fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
         f"این سناریو مشروط است؛ قبل از سفارش باید اعتبار معاملات عادی، نقدشوندگی، صف، ابطال و تعدیل قیمت بررسی شود."
     )
