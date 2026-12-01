@@ -98,6 +98,7 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
         return {str(k): int(v) for k, v in values.value_counts(dropna=False).sort_index().items()}
     return {
         "common_stocks": int(common_mask.sum()),
+        "scored_common_stocks_after_confirmed_tal_exclusion": int((common_mask & ~confirmed_tal_mask).sum()),
         "common_stocks_without_suffix3": int((common_mask & ~suffix3_mask).sum()),
         "suffix3_candidates_observed": int((common_mask & suffix3_mask).sum()),
         "suffix3_candidates_retained": int((common_mask & suffix3_mask & ~confirmed_tal_mask).sum()),
@@ -843,12 +844,33 @@ def main():
     market, tal_market = split_tal_instruments(common_stock_universe)
     market = market.reset_index(drop=True)
     tal_market = tal_market.reset_index(drop=True)
+
+    # Export every suffix-3 candidate with explicit treatment. Only symbols
+    # confirmed as TAL are excluded; unknown suffix-3 names remain in the
+    # stock screen until official market metadata supports a wider rule.
+    suffix3_symbols = common_stock_universe["symbol"].fillna("").astype(str).str.strip()
+    suffix3_mask = suffix3_symbols.str[-1].isin(["3", "۳", "٣"])
+    suffix3_audit = common_stock_universe.loc[suffix3_mask].copy()
+    suffix3_audit["normalized_symbol"] = suffix3_audit["symbol"].map(_normalize_ticker)
+    suffix3_audit["scanner_treatment"] = suffix3_audit["normalized_symbol"].map(
+        lambda value: "excluded_confirmed_TAL" if value in CONFIRMED_TAL_SYMBOLS
+        else "retained_pending_market_metadata"
+    )
+    tal_audit_path = REPORT_DIR / "tal_instrument_audit.csv"
+    suffix3_audit.to_csv(tal_audit_path, index=False, encoding="utf-8-sig")
+    print("TAL/SUFFIX3 AUDIT:", json.dumps({
+        "observed_suffix3": len(suffix3_audit),
+        "confirmed_tal_excluded": len(tal_market),
+        "unverified_suffix3_retained": len(suffix3_audit) - len(tal_market),
+        "audit_csv": str(tal_audit_path),
+    }, ensure_ascii=False), flush=True)
+
     all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
     funds, fund_universe_filter = filter_target_funds(all_funds)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
     print(f"All common stocks queued for technical scoring (suffix-3 candidates retained): {len(market)}")
-    print(f"Suffix-3 candidates flagged for market-metadata audit (still scored): {len(tal_market)}")
+    print(f"Confirmed TAL instruments excluded from common-stock scoring: {len(tal_market)}")
     print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
