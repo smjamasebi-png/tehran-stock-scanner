@@ -825,6 +825,13 @@ def main():
     print(f"Common stocks queued for technical scoring (excluding TAL): {len(market)}")
     print(f"TAL market-3 instruments isolated from regular scoring: {len(tal_market)}")
     print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
+    print(
+        "FIXED_FUND_UNIVERSE_STATUS: "
+        f"{fund_universe_filter.get('status')} | "
+        f"matched={fund_universe_filter.get('included_count', len(funds))}/"
+        f"{fund_universe_filter.get('fixed_target_count', 15)}",
+        flush=True,
+    )
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
     # Fetch benchmark histories once per run, not once per stock. Index volume may
