@@ -3,7 +3,11 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from data.investor_presentation import (_score_technical_lookbacks, _score_trade_horizons,\n    _score_multi_timeframe_structure, _paragraph, _indicator_snapshot, _indicator_interpretation)
+from data.investor_presentation import (
+    _score_technical_lookbacks, _score_trade_horizons,
+    _score_multi_timeframe_structure, _horizon_score, _paragraph,
+    _indicator_snapshot, _indicator_interpretation,
+)
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
@@ -44,6 +48,13 @@ class InvestorPresentationTests(unittest.TestCase):
         mtf = _score_multi_timeframe_structure(frame)
         self.assertEqual(mtf["available_timeframes"], 3)
         self.assertIn(mtf["alignment"], {"aligned_bullish", "aligned_bearish", "mixed"})
+
+    def test_extreme_trend_score_is_bounded_below_100(self):
+        close = np.geomspace(10, 100000, 30)
+        frame = pd.DataFrame({"close": close})
+        score = _horizon_score(frame)["score"]
+        self.assertGreater(score, 0)
+        self.assertLess(score, 100)
 
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
