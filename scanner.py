@@ -852,10 +852,11 @@ def main():
     common_stock_universe, market3_metadata_audit = enrich_market3_metadata(
         common_stock_universe, get_instrument_search
     )
-    title_by_code = common_stock_universe.set_index("ins_code")["cgrValCotTitle"].to_dict()
-    all_instruments["cgrValCotTitle"] = all_instruments["ins_code"].map(title_by_code).combine_first(
-        all_instruments.get("cgrValCotTitle", pd.Series(index=all_instruments.index, dtype=object))
-    )
+    for metadata_column in ("cgrValCotTitle", "cgrValCot", "flowTitle", "flow"):
+        metadata_by_code = common_stock_universe.set_index("ins_code")[metadata_column].to_dict()
+        all_instruments[metadata_column] = all_instruments["ins_code"].map(metadata_by_code).combine_first(
+            all_instruments.get(metadata_column, pd.Series(index=all_instruments.index, dtype=object))
+        )
     universe_counts = count_instrument_universes(all_instruments)
     # TAL is a separate market-3 instrument, not an ordinary continuous-market
     # trade. Split its market-3 ticker rows before any daily-history scoring.
