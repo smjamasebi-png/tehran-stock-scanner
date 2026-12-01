@@ -34,6 +34,7 @@ jobs:
       VECLIB_MAXIMUM_THREADS: '1'
       BLIS_NUM_THREADS: '1'
       SCAN_WORKERS: '1'
+      SCANNER_ENABLE_CODAL: 'true'
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
