@@ -49,20 +49,34 @@ FUND_UNIT_YVAL = None  # yVal=303 is not a fund type; live audit showed ordinary
 REPORT_DIR = Path("reports")
 
 
-def split_tal_instruments(instruments: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return the full stock universe plus suffix-3 candidates for separate audit.
+# Explicitly confirmed TAL symbols are excluded from common-stock scoring.
+# This is a narrow symbol-level override, not a rule that classifies every suffix-3 ticker.
+CONFIRMED_TAL_SYMBOLS = {"کاذر3"}
 
-    A trailing 3 (for example کاذر3) is a useful review hint, not sufficient
-    evidence of market/board classification. Never exclude these rows from
-    scoring solely because of their ticker suffix. Market metadata (flow and
-    cgrValCot), when available, is counted separately for reconciliation.
-    """
+
+def _normalize_ticker(value) -> str:
+    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    text = "".join(text.split())
+    return text.translate(str.maketrans({
+        "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4",
+        "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
+        "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
+        "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+    }))
+
+
+def split_tal_instruments(instruments: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Separate explicitly confirmed TAL symbols; suffix-3 alone remains only a review hint."""
     if instruments is None or instruments.empty or "symbol" not in instruments.columns:
         empty = instruments.iloc[0:0].copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame()
         return (instruments.copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame(), empty)
-    symbols = instruments["symbol"].fillna("").astype(str).str.strip()
-    suffix3_mask = symbols.str[-1].isin(["3", "۳", "٣"])
-    return instruments.copy(), instruments.loc[suffix3_mask].copy()
+    normalized = instruments["symbol"].map(_normalize_ticker)
+    tal_mask = normalized.isin(CONFIRMED_TAL_SYMBOLS)
+    regular = instruments.loc[~tal_mask].copy()
+    tal = instruments.loc[tal_mask].copy()
+    if not tal.empty:
+        tal["tal_classification_source"] = "user_confirmed_symbol_override"
+    return regular, tal
 
 
 def count_instrument_universes(instruments: pd.DataFrame) -> dict:
@@ -85,11 +99,13 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
         "common_stocks": int(common_mask.sum()),
         "common_stocks_without_suffix3": int((common_mask & ~suffix3_mask).sum()),
         "suffix3_candidates_retained": int((common_mask & suffix3_mask).sum()),
+        "confirmed_tal_excluded": int((common_mask & symbols.map(_normalize_ticker).isin(CONFIRMED_TAL_SYMBOLS)).sum()),
         "common_stock_flow_counts": counts_for("flow", common_mask),
         "common_stock_board_code_counts": counts_for("cgrValCot", common_mask),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
         "fund_units": 0,
+        "fund_identification_status": "unverified_no_trusted_yval_code",
         "unclassified_yval303_instruments": int((yval == 303).sum()),
         "other_instruments": int((~yval.isin([
             COMMON_STOCK_YVAL, RIGHTS_YVAL, FACILITY_RIGHT_YVAL, FUND_UNIT_YVAL
