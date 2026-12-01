@@ -370,3 +370,19 @@ Artifact `15471552276` was downloaded and inspected before expiry:
 Inspect the three runs above to completion. If targeted tests pass but the full
 scanner still crashes, capture the new last symbol/stage and continue focused
 isolation. Do not make additional broad changes or merge experimental PRs.
+
+### Verification update — 2026-12-01 09:39 UTC
+- On code commit `91d7898df646a6e1a5b396a5640662b34796f848`, both test workflows
+  completed successfully:
+  - Technical Scoring Tests:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475174
+  - Test Market Data:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475222
+- Full scanner run on the same code commit remains in progress:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475126
+  Job ID: `142541655498`. The scanner step has started. Its logs were not yet
+  retrievable while the job was running; inspect after completion.
+- Latest handoff/status commit before this update:
+  `dcaacc638affa10781e749510da58ec59096ebd4`.
+- Tests passing confirms the unit/regression suites, including the nullable
+  OHLC case, but does not prove the full-market native crash is fixed.
