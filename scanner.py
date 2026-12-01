@@ -27,6 +27,7 @@ from data.fibonacci import analyze_fibonacci
 from data.divergence import analyze_divergences
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
+from data.fund_universe import build_target_fund_universe
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
@@ -816,12 +817,21 @@ def main():
     market = market.reset_index(drop=True)
     tal_market = tal_market.reset_index(drop=True)
     all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
-    funds, fund_universe_filter = filter_target_funds(all_funds)
+    # Select only the 15 explicitly approved funds by exact TSETMC insCode.
+    # Do not let broad yVal/name heuristics silently change the user's universe.
+    funds, fund_universe_filter = build_target_fund_universe(all_instruments)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
     print(f"Common stocks queued for technical scoring (excluding TAL): {len(market)}")
     print(f"TAL market-3 instruments isolated from regular scoring: {len(tal_market)}")
     print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
+    print(
+        "FIXED_FUND_UNIVERSE_STATUS: "
+        f"{fund_universe_filter.get('status')} | "
+        f"matched={fund_universe_filter.get('included_count', len(funds))}/"
+        f"{fund_universe_filter.get('fixed_target_count', 15)}",
+        flush=True,
+    )
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
     # Fetch benchmark histories once per run, not once per stock. Index volume may
