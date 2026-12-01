@@ -295,7 +295,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
                 progress_callback(instrument_type, index, total, symbol)
             except Exception:
                 pass
-        print(f"CHART_PROGRESS_END: {instrument_type} {index}/{total} {symbol} status={chart_status} error={chart_error or "none"}", flush=True)
+        print(f"CHART_PROGRESS_END: {instrument_type} {index}/{total} {symbol} status={chart_status} error={chart_error or 'none'}", flush=True)
 
     manifest_path = root / "chart_manifest.json"
     manifest_path.write_text(json.dumps({
