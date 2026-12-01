@@ -262,6 +262,83 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     }
 
 
+def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: str) -> dict:
+    """Attach an independently sourced live quote without changing daily indicators or scores."""
+    def number(value):
+        try:
+            parsed = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+            return float(parsed) if pd.notna(parsed) else None
+        except Exception:
+            return None
+
+    if not isinstance(quote, dict):
+        result["live_quote"] = {"status": "unavailable", "reason": "No matching Market Watch row."}
+        result["live_execution_status"] = "unavailable_no_live_quote"
+        return result
+
+    last_price = number(quote.get("last"))
+    closing_price = number(quote.get("close"))
+    open_price = number(quote.get("open_price"))
+    previous_close = number(quote.get("previous_close"))
+    volume = number(quote.get("volume"))
+    trade_count = number(quote.get("trades"))
+    price_status = str(quote.get("marketwatch_price_status", "unknown"))
+    if price_status != "valid" or last_price is None or last_price <= 0:
+        quote_status = "incomplete_or_invalid"
+    elif trade_count is not None and trade_count > 0:
+        quote_status = "traded_today"
+    elif trade_count == 0:
+        quote_status = "no_trade_today"
+    else:
+        quote_status = "trade_activity_unknown"
+
+    live = {
+        "status": quote_status,
+        "source": "TSETMC_ClosingPrice_GetMarketWatch",
+        "snapshot_received_at_utc": snapshot_at_utc,
+        "source_trade_time": quote.get("hEven") or quote.get("lastHEven"),
+        "last_trade_price": last_price,
+        "official_closing_price": closing_price,
+        "opening_price": open_price,
+        "previous_closing_price": previous_close,
+        "volume": volume,
+        "trade_count": int(trade_count) if trade_count is not None else None,
+        "instrument_code": str(quote.get("ins_code", result.get("ins_code", ""))),
+        "price_basis_note": "last_trade_price is pDrCotVal/pl; official_closing_price is pcl/pc; pf is opening price.",
+    }
+    result["live_quote"] = live
+
+    plan = result.get("trade_plan")
+    if quote_status != "traded_today":
+        execution_status = (
+            "unavailable_invalid_live_price" if quote_status == "incomplete_or_invalid"
+            else "not_executable_no_confirmed_trade_today"
+        )
+    elif not isinstance(plan, dict):
+        execution_status = "live_price_available_no_valid_trade_plan"
+    else:
+        current = last_price
+        pullback_low = number(plan.get("pullback_entry_low"))
+        pullback_high = number(plan.get("pullback_entry_high"))
+        breakout_trigger = number(plan.get("breakout_trigger"))
+        if breakout_trigger is not None and current >= breakout_trigger:
+            execution_status = "breakout_trigger_reached_wait_for_retest"
+        elif (
+            plan.get("pullback_entry_status") == "available"
+            and pullback_low is not None and pullback_high is not None
+            and pullback_low <= current <= pullback_high
+        ):
+            execution_status = "inside_pullback_entry_zone_review_order_book"
+        elif pullback_high is not None and current > pullback_high:
+            execution_status = "above_pullback_zone_do_not_chase"
+        elif pullback_low is not None and current < pullback_low:
+            execution_status = "below_pullback_zone_reassess_support"
+        else:
+            execution_status = "wait_for_defined_entry_zone"
+    result["live_execution_status"] = execution_status
+    return result
+
+
 def _symbol_stage(symbol: str, stage: str) -> None:
     """Emit a flushed breadcrumb so a native crash can be tied to one symbol and stage."""
     print(f"SYMBOL_STAGE: {symbol} | {stage} | {datetime.now(timezone.utc).isoformat()}", flush=True)
@@ -620,7 +697,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "history_horizons", "adjustment_audit", "audit"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "live_quote", "history_horizons", "adjustment_audit", "audit"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -694,6 +771,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "fundamental_analysis": row.get("fundamental_analysis"),
             "money_flow": row.get("money_flow"),
             "codal": row.get("codal"),
+            "live_quote": row.get("live_quote"),
+            "live_execution_status": row.get("live_execution_status", "unavailable"),
         }
         summary["candidates"].append(item)
 
@@ -793,7 +872,9 @@ def main():
     print("Signals use validated daily closes; trade levels are reference estimates.", flush=True)
     _write_scan_progress("market_watch_start")
     all_instruments = get_market_watch(instrument_types=None)
-    _write_scan_progress("market_watch_complete", instruments=len(all_instruments))
+    marketwatch_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
+    _write_scan_progress("market_watch_complete", instruments=len(all_instruments),
+                         snapshot_received_at_utc=marketwatch_snapshot_at_utc)
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
     universe_counts = count_instrument_universes(all_instruments)
@@ -958,8 +1039,17 @@ def main():
             if completed % 25 < len(done) or completed == total:
                 _write_stock_checkpoint(results, universe_counts)
 
+    market_quote_index = {
+        str(row.get("ins_code", "")).strip(): row.to_dict()
+        for _, row in market.iterrows()
+    }
     for item in results:
         item["corporate_action_feed_status"] = corporate_action_snapshot.get("status", "unavailable")
+        attach_live_market_quote(
+            item,
+            market_quote_index.get(str(item.get("ins_code", "")).strip()),
+            marketwatch_snapshot_at_utc,
+        )
         item["corporate_action_feed_source_counts"] = corporate_action_snapshot.get("source_counts", {})
 
     print(f"STOCK HISTORY SCAN COMPLETE: {len(results)} symbols in {time.perf_counter() - stock_scan_started:.1f}s", flush=True)
@@ -1055,9 +1145,17 @@ def main():
                 f"signal_quality={quality} ({item.get('signal_quality_label', 'unavailable')}) | "
                 f"composite={composite} | coverage={coverage}%"
             )
+            live_quote = item.get("live_quote") if isinstance(item.get("live_quote"), dict) else {}
+            print(
+                f"  LIVE: last={live_quote.get('last_trade_price')} | "
+                f"official_close={live_quote.get('official_closing_price')} | "
+                f"quote_status={live_quote.get('status')} | "
+                f"execution={item.get('live_execution_status')} | "
+                f"snapshot={live_quote.get('snapshot_received_at_utc')}"
+            )
             if isinstance(plan, dict):
                 print(
-                    f"  Reference: close={plan.get('entry_reference')} | "
+                    f"  Daily technical reference close={plan.get('entry_reference')} | "
                     f"S20={plan.get('support_20')} | R20={plan.get('resistance_20')} | "
                     f"ATR14={plan.get('atr_14')}"
                 )
