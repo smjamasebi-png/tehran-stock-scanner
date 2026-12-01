@@ -147,3 +147,15 @@ def test_horizon_diagnostics_do_not_repeat_full_indicator_scoring():
     result = analyze_history_horizons(_synthetic_long_history(300))
     assert result["horizons"]["3m"]["score_status"] == "diagnostic_only_no_repeated_indicator_scoring"
     assert result["calculation_method"] == "single_pass_window_diagnostics_plus_six_regression_channels"
+
+
+if __name__ == "__main__":
+    test_reference_price_break_back_adjusts_only_prior_rows()
+    test_no_reference_break_is_still_not_claimed_officially_verified()
+    test_horizon_report_shows_real_record_coverage_without_inventing_years()
+    test_tsetmc_price_adjustment_and_share_change_events_are_combined_once()
+    test_adjustment_audit_cross_checks_close_outliers_against_events()
+    test_multi_horizon_report_includes_week_month_and_twenty_year_channel()
+    test_twenty_year_channel_is_withheld_when_history_is_too_short()
+    test_horizon_diagnostics_do_not_repeat_full_indicator_scoring()
+    print("All historical analysis tests passed.")
