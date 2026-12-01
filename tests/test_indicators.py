@@ -76,7 +76,7 @@ class IndicatorCausalityTests(unittest.TestCase):
             "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN",
             "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
             "STOCH_K", "STOCH_D", "CCI_20", "OBV", "OBV_EMA_20",
-            "MFI_14", "CMF_20", "WILLIAMS_R", "ROC_12",
+            "MFI_14", "CMF_20", "WILLIAMS_R", "ROC_12",\n            "ANCHORED_VWAP_60L", "AD_LINE", "AD_LINE_EMA_20",\n            "RELATIVE_VOLUME_20", "BB_WIDTH", "KELTNER_UPPER",\n            "KELTNER_LOWER", "BB_KC_SQUEEZE", "PULLBACK_QUALITY",\n            "BB_WIDTH_PERCENTILE_120",
             "FIB_HIGH_120", "FIB_LOW_120", "DONCHIAN_UPPER_20",
             "DONCHIAN_LOWER_20", "DONCHIAN_MIDDLE_20",
         )
@@ -97,7 +97,7 @@ class IndicatorCausalityTests(unittest.TestCase):
         ):
             self.assert_same_value(full.loc[cut, column], prefix.loc[cut, column], column)
 
-    def test_trend_indicators_have_valid_direction_values_after_warmup(self):
+    def test_new_indicators_are_prefix_causal(self):\n        history = sample_history(150)\n        full = calculate_indicators(history)\n        cut = 110\n        prefix = calculate_indicators(history.iloc[:cut + 1])\n        for column in ("ANCHORED_VWAP_60L", "AD_LINE", "AD_LINE_EMA_20",\n                       "RELATIVE_VOLUME_20", "BB_WIDTH", "KELTNER_UPPER",\n                       "KELTNER_LOWER", "PULLBACK_QUALITY",\n                       "BB_WIDTH_PERCENTILE_120", "BB_KC_SQUEEZE"):\n            self.assert_same_value(full.loc[cut, column], prefix.loc[cut, column], column)\n\n    def test_trend_indicators_have_valid_direction_values_after_warmup(self):
         result = calculate_indicators(sample_history(100))
         st = result["SUPERTREND_DIRECTION"].iloc[20:]
         sar = result["SAR_DIRECTION"].iloc[20:]
