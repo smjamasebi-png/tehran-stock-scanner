@@ -210,6 +210,21 @@ def get_market_watch(instrument_types=(300,)):
 
 
 
+def get_instrument_info(ins_code):
+    """Fetch metadata for one exact TSETMC instrument code."""
+    code = str(ins_code).strip()
+    if not code.isdigit():
+        raise ValueError("ins_code must contain only digits")
+    url = f"{BASE_URL}/Instrument/GetInstrumentInfo/{code}"
+    response = _http_get(url, timeout=(4, 8), endpoint="instrument_info", instrument=code)
+    response.raise_for_status()
+    payload = response.json()
+    info = payload.get("instrumentInfo") if isinstance(payload, dict) else None
+    if not isinstance(info, dict):
+        raise ValueError("TSETMC instrumentInfo is missing or malformed")
+    return info
+
+
 def get_instrument_search(query):
     """Search TSETMC instruments by exact ticker text; caller must verify insCode."""
     encoded_query = quote(str(query).strip(), safe="")
