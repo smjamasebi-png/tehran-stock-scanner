@@ -84,6 +84,7 @@ def main():
 
     # Probe the dedicated TSETMC Fund API; yVal=303 is not assumed to be a fund universe.
     fund_api_audit = {}
+    fund_api_full = {}
     for fund_type in (0, 5, 6, 17):
         try:
             response = requests.get(
@@ -95,6 +96,7 @@ def main():
             fund_items = payload.get("funds", []) if isinstance(payload, dict) else []
             if not isinstance(fund_items, list):
                 fund_items = []
+            fund_api_full[str(fund_type)] = fund_items
             fund_api_audit[str(fund_type)] = {
                 "status": "available",
                 "count": len(fund_items),
@@ -160,6 +162,7 @@ def main():
     out = Path("reports/universe_audit")
     out.mkdir(parents=True, exist_ok=True)
     (out / "universe_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "fund_api_raw.json").write_text(json.dumps(fund_api_full, ensure_ascii=False, indent=2), encoding="utf-8")
     fields = sorted({key for row in stocks for key in row.keys()})
     with (out / "common_stocks_yval300.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
