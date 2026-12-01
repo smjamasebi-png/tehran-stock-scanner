@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 from PIL import Image
 
-from data.chart_reports import recover_missing_chart_histories, validate_png_file
+from data.chart_reports import recover_missing_chart_histories, render_symbol_chart, validate_png_file
 
 
 def _history(rows=60):
@@ -91,6 +91,16 @@ class ChartHistoryRecoveryTests(unittest.TestCase):
 
 
 class PngValidationTests(unittest.TestCase):
+    def test_rendered_standard_chart_embeds_validation_in_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            frame = _history(90)
+            frame["date"] = pd.bdate_range("2026-01-01", periods=len(frame)).strftime("%Y%m%d")
+            path = Path(directory) / "rendered.png"
+            result = render_symbol_chart(frame, "TEST", "123", path)
+            self.assertTrue(result["file_validation"]["valid"])
+            self.assertEqual(result["file_validation"]["format"], "PNG")
+            self.assertTrue(path.is_file())
+
     def test_accepts_png_signature_and_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.png"
