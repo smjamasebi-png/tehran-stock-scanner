@@ -19,21 +19,37 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json",
            "Accept-Encoding": "identity"}
 
 def main():
-    response = requests.get(f"{BASE}/ClosingPrice/GetMarketWatch",
-                            params=PARAMS, headers=HEADERS, timeout=(10, 30))
-    response.raise_for_status()
-    payload = response.json()
-    rows = payload.get("marketwatch", [])
-    if not isinstance(rows, list) or not rows:
-        raise RuntimeError("TSETMC marketwatch response is empty or invalid")
+    all_rows = {}
+    market_summaries = {}
+    for market_code in (0, 1, 2, 4):
+        params = dict(PARAMS)
+        params["market"] = str(market_code)
+        response = requests.get(f"{BASE}/ClosingPrice/GetMarketWatch",
+                                params=params, headers=HEADERS, timeout=(10, 30))
+        response.raise_for_status()
+        payload = response.json()
+        rows = payload.get("marketwatch", [])
+        if not isinstance(rows, list) or not rows:
+            market_summaries[str(market_code)] = {"raw_rows": len(rows) if isinstance(rows, list) else -1,
+                                                  "error": "empty_or_invalid"}
+            continue
+        stocks = [r for r in rows if str(r.get("yVal", r.get("yval", ""))).strip() == "300"]
+        unique = {}
+        for row in stocks:
+            code = str(row.get("insCode", "")).strip()
+            if code:
+                unique[code] = row
+                all_rows[code] = row
+        market_summaries[str(market_code)] = {
+            "raw_rows": len(rows),
+            "common_stock_yval_300_unique_inscodes": len(unique),
+            "flow_counts": dict(sorted(Counter(str(r.get("flow", "MISSING")) for r in unique.values()).items())),
+            "flow_title_counts": dict(sorted(Counter(str(r.get("flowTitle", "MISSING")) for r in unique.values()).items())),
+        }
 
-    stocks = [r for r in rows if str(r.get("yVal", r.get("yval", ""))).strip() == "300"]
-    unique = {}
-    for row in stocks:
-        code = str(row.get("insCode", "")).strip()
-        if code:
-            unique[code] = row
-    stocks = list(unique.values())
+    stocks = list(all_rows.values())
+    if not stocks:
+        raise RuntimeError("No yVal=300 common stocks returned by any market parameter")
 
     def count(field):
         return dict(sorted(Counter(str(r.get(field) if r.get(field) not in (None, "") else "MISSING")
@@ -42,12 +58,13 @@ def main():
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
-        "raw_marketwatch_rows": len(rows),
-        "common_stock_yval_300_unique_inscodes": len(stocks),
-        "flow_counts_yval_300": count("flow"),
-        "flow_title_counts_yval_300": count("flowTitle"),
-        "board_code_counts_yval_300": count("cgrValCot"),
-        "board_title_counts_yval_300": count("cgrValCotTitle"),
+        "requested_market_codes": [0, 1, 2, 4],
+        "per_market_parameter": market_summaries,
+        "union_common_stock_yval_300_unique_inscodes": len(stocks),
+        "union_flow_counts": count("flow"),
+        "union_flow_title_counts": count("flowTitle"),
+        "union_board_code_counts": count("cgrValCot"),
+        "union_board_title_counts": count("cgrValCotTitle"),
         "suffix_3_candidate_count_not_excluded": len(suffix3),
         "suffix_3_examples": [str(r.get("lva", "")) for r in suffix3[:40]],
         "missing_flow_count": sum(1 for r in stocks if r.get("flow") in (None, "")),
