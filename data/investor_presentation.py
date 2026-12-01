@@ -189,6 +189,8 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
     family_text = "، ".join(f"{name}={_fmt((value or {}).get('score'))}" for name, value in family_scores.items()) or "جزئیات خانواده امتیاز در دسترس نیست"
     history_horizons = _obj(candidate.get("history_horizons"))
     adjustment_status = history_horizons.get("adjustment_status", "not_verified")
+    elliott_diag = patterns.get("elliott_diagnostics") or {}
+    integrity = _obj(candidate.get("data_integrity"))
     confirmed = [x for x in classical if x.get("status") == "confirmed"]
     active_elliott = [x for x in elliott if x.get("status") in {"forming", "confirmed_candidate"}]
     fib_levels = fib.get("retracements") or []
@@ -221,11 +223,12 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال {_fmt(candidate.get('signal_quality_score'))} از ۱۰۰ "
         f"(غیرکالیبره و نه احتمال موفقیت) ارزیابی شده است. ساختار پرایس‌اکشن {structure.get('trend','نامشخص')} است؛ "
-        f"رویدادها: {pa_text}. الگوهای کلاسیک: {classical_text}. موج‌شماری الیوت: {wave_text}. "
+        f"رویدادها: {pa_text}. الگوهای کلاسیک: {classical_text}. موج‌شماری الیوت: {wave_text}؛ وضعیت ممیزی الیوت {elliott_diag.get('status','not_reported')}. "
         f"سطوح فیبوناچی اصلاحی: {fib_text}. اجزای امتیاز تکنیکال (روند/مومنتوم/مشارکت/قدرت روند): {family_text}. " +
         f"امتیاز ترکیبی {_fmt(candidate.get('composite_score'))} با پوشش {_fmt(candidate.get('composite_coverage_pct'))}٪. " +
         f"امتیازهای تشخیصی تایم‌فریم: {horizon_text}. وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. {fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
+        f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}، بلوکی {candidate.get('block_trade_status','نامشخص')}، تعدیل شرکتی {candidate.get('corporate_actions_status','نامشخص')}، بنیادی {integrity.get('fundamental_statements','نامشخص')}. " +
         f"این سناریو مشروط است؛ قبل از سفارش باید اعتبار معاملات عادی، نقدشوندگی، صف، ابطال و تعدیل قیمت بررسی شود."
     )
 
@@ -235,7 +238,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     root = Path(report_dir)
     root.mkdir(parents=True, exist_ok=True)
     candidates = scored.head(20).to_dict("records") if scored is not None else []
-    score_rows, paragraphs, charts, errors = [], [], [], []
+    score_rows, trade_rows, paragraphs, charts, errors = [], [], [], [], []
     for candidate in candidates:
         symbol = str(candidate.get("symbol", ""))
         code = str(candidate.get("ins_code", "")).strip()
@@ -246,6 +249,22 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         for row in horizon_rows:
             score_rows.append({"symbol": symbol, "ins_code": code, **row})
         paragraphs.append(_paragraph(candidate, horizon_rows))
+        plan = _obj(candidate.get("trade_plan"))
+        trade_rows.append({
+            "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
+            "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
+            "entry_low": plan.get("breakout_retest_zone_low"), "entry_high": plan.get("breakout_retest_zone_high"),
+            "breakout_trigger": plan.get("breakout_trigger"), "stop_loss": plan.get("breakout_stop_loss"),
+            "target1_low": plan.get("breakout_target_1_zone_low"), "target1_high": plan.get("breakout_target_1_zone_high"),
+            "target2_low": plan.get("breakout_target_2_zone_low"), "target2_high": plan.get("breakout_target_2_zone_high"),
+            "rr_target1": plan.get("breakout_reward_risk_target_1"), "rr_target2": plan.get("breakout_reward_risk_target_2"),
+            "support20": plan.get("support_20"), "resistance20": plan.get("resistance_20"),
+            "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
+            "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
+            "volume_audit_status": candidate.get("volume_audit_status"),
+            "block_trade_status": candidate.get("block_trade_status"),
+            "corporate_actions_status": candidate.get("corporate_actions_status"),
+        })
         if isinstance(history, pd.DataFrame) and not history.empty:
             chart_path = root / "investor_charts" / f"{code}.png"
             try:
@@ -254,6 +273,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
     pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(trade_rows).to_csv(root / "investor_trade_plans.csv", index=False, encoding="utf-8-sig")
     (root / "investor_stock_paragraphs.md").write_text(
         "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
         "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.\n\n"
@@ -280,6 +300,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "candidate_count": len(candidates),
         "paragraphs_file": str(root / "investor_stock_paragraphs.md"),
         "horizon_scores_file": str(root / "investor_multi_horizon_scores.csv"),
+        "trade_plans_file": str(root / "investor_trade_plans.csv"),
         "json_file": str(root / "investor_report.json"),
         "charts_generated": len(charts),
         "charts_failed": len(errors),
