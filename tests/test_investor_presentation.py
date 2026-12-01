@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from data.investor_presentation import _score_horizons, _paragraph
+from data.investor_presentation import _score_horizons, _paragraph, _indicator_snapshot, _indicator_interpretation
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
@@ -48,6 +48,32 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn("سناریوی صعودی", paragraph)
         self.assertIn("سناریوی نزولی", paragraph)
 
+
+
+    def test_all_successfully_tested_indicator_families_are_exported(self):
+        from data.indicators import calculate_indicators
+        n = 180
+        close = 100 + np.arange(n, dtype=float) * 0.2 + 3 * np.sin(np.arange(n) / 5)
+        history = pd.DataFrame({
+            "close": close, "high": close + 1.5, "low": close - 1.5,
+            "volume": np.full(n, 100000.0),
+        })
+        values = calculate_indicators(history)
+        snapshot = _indicator_snapshot(values)
+        expected = {
+            "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW", "SUPERTREND",
+            "SUPERTREND_DIRECTION", "SAR", "SAR_DIRECTION", "STOCH_K",
+            "STOCH_D", "CCI_20", "MFI_14", "CMF_20", "OBV",
+            "OBV_EMA_20", "ANCHORED_VWAP_60L", "AD_LINE", "AD_LINE_EMA_20",
+            "RELATIVE_VOLUME_20", "BB_WIDTH", "KELTNER_UPPER", "KELTNER_LOWER",
+            "BB_KC_SQUEEZE", "PULLBACK_QUALITY", "BB_WIDTH_PERCENTILE_120",
+            "WILLIAMS_R", "ROC_12", "DONCHIAN_UPPER_20", "FAILED_UPSIDE_BREAKOUT",
+        }
+        self.assertTrue(expected.issubset(snapshot.keys()))
+        text = _indicator_interpretation(snapshot, float(close[-1]))
+        self.assertIn("RSI", text)
+        self.assertIn("سوپرترند", text)
+        self.assertIn("CMF", text)
 
     def test_elliott_abc_correction_is_reported_only_after_b_pivot_reclaim(self):
         history = pd.DataFrame({"close": np.full(100, 115.0)})
