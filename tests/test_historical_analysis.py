@@ -36,7 +36,7 @@ def test_horizon_diagnostics_include_short_and_long_windows():
 def test_twenty_year_channel_is_not_fabricated_for_short_history():
     result = analyze_history_horizons(_history(1000))
     assert result["channels"]["20y"]["status"] == "insufficient_history"
-    assert result["channels"]["20y"]["lower_channel_now"] if "lower_channel_now" in result["channels"]["20y"] else True
+    assert "lower_channel_now" not in result["channels"]["20y"]
     assert result["horizons"]["1w"]["available"] is True
 
 
