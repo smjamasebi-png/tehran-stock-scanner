@@ -58,6 +58,18 @@ class TradeHorizonRankingTests(unittest.TestCase):
             self.assertEqual(short[0]["trade_plan_basis"], "shared_daily_trade_plan_not_horizon_specific")
             self.assertIn("uncalibrated_diagnostic_not_probability", short[0]["calibration"])
 
+    def test_unverified_volume_is_excluded_from_horizon_score(self):
+        frame = history(140)
+        with_volume = score_horizon(frame, HORIZONS[1], include_volume=True)
+        without_volume = score_horizon(frame, HORIZONS[1], include_volume=False)
+        no_volume_frame = score_horizon(frame.drop(columns=["volume"]), HORIZONS[1])
+        self.assertEqual(without_volume["score"], no_volume_frame["score"])
+        self.assertEqual(without_volume["coverage_pct"], 90.0)
+        self.assertIsNone(without_volume["volume_score"])
+        self.assertIsNone(without_volume["volume_ratio"])
+        self.assertNotEqual(with_volume["score"], without_volume["score"])
+        self.assertEqual(without_volume["volume_evidence_status"], "excluded_unverified_or_unavailable")
+
     def test_missing_volume_reduces_coverage_without_zero_score_penalty(self):
         frame = history(140).drop(columns=["volume"])
         result = score_horizon(frame, HORIZONS[1])
