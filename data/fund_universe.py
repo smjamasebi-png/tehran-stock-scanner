@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from data.market_data import get_funds_by_type
+from data.market_data import get_funds_by_type, get_instrument_search
 
 
 def _normalize(value) -> str:
@@ -37,6 +37,7 @@ def _first(row: dict, names: tuple[str, ...]):
 def build_target_fund_universe(
     marketwatch: pd.DataFrame,
     fund_loader=get_funds_by_type,
+    instrument_search_loader=get_instrument_search,
 ) -> tuple[pd.DataFrame, dict]:
     """Build only stock, leveraged and saffron funds from TSETMC Fund API.
 
@@ -55,6 +56,8 @@ def build_target_fund_universe(
         "excluded_non_saffron_commodity": 0,
         "unmatched_records": [],
         "errors": [],
+        "instrument_search_requests": 0,
+        "instrument_search_errors": [],
         "classification_method": "dedicated_fund_api_type_plus_explicit_name_keyword",
     }
 
@@ -131,6 +134,33 @@ def build_target_fund_universe(
             else:
                 symbol = str(source_symbol or fund_name or code).strip()
                 market_name = fund_name
+
+            # Fund registry rows commonly identify a fund by mfName/regNo
+            # rather than market insCode. Use strict exact-name instrument
+            # search as fallback; never accept fuzzy matches.
+            if not code and fund_name:
+                try:
+                    audit["instrument_search_requests"] += 1
+                    searched = instrument_search_loader(fund_name)
+                    if searched is not None and not searched.empty:
+                        exact = searched[
+                            searched.apply(
+                                lambda item: _normalize(item.get("lVal30", "")) == normalized_name,
+                                axis=1,
+                            )
+                        ]
+                        exact_codes = exact.get("insCode", pd.Series(dtype=str)).dropna().astype(str).unique()
+                        if len(exact_codes) == 1:
+                            selected = exact.iloc[0]
+                            code = str(selected.get("insCode", "")).strip()
+                            symbol = str(selected.get("lVal18AFC", symbol) or symbol).strip()
+                            market_name = str(selected.get("lVal30", market_name) or market_name).strip()
+                except Exception as exc:
+                    audit["instrument_search_errors"].append({
+                        "fund_name": fund_name,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
+
             if not code:
                 audit["unmatched_records"].append({
                     "fund_type": type_code,
