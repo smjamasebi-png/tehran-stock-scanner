@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -379,5 +381,21 @@ def calculate_indicators(df):
         close > prior_ceiling
     ).astype("boolean")
 
-    data.replace([np.inf, -np.inf], np.nan, inplace=True)
+    # Avoid DataFrame.replace here: on the full-market run its pandas
+    # BlockManager.apply path coincided with a native segmentation fault.
+    # Clean only actual scalar infinities, column-by-column, without invoking
+    # a frame-wide pandas replace/reduction operation.
+    for column in data.columns:
+        values = data[column].to_numpy(copy=True)
+        changed = False
+        for position, value in enumerate(values):
+            try:
+                is_infinite = math.isinf(value)
+            except (TypeError, ValueError, OverflowError):
+                is_infinite = False
+            if is_infinite:
+                values[position] = np.nan
+                changed = True
+        if changed:
+            data[column] = values
     return data
