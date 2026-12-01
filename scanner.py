@@ -89,6 +89,7 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
         else pd.Series("", index=instruments.index, dtype="object")
     )
     suffix3_mask = symbols.str[-1].isin(["3", "۳", "٣"])
+    confirmed_tal_mask = symbols.map(_normalize_ticker).isin(CONFIRMED_TAL_SYMBOLS)
     def counts_for(column, mask):
         if column not in instruments.columns:
             return {"MISSING_FIELD": int(mask.sum())}
@@ -98,8 +99,9 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
     return {
         "common_stocks": int(common_mask.sum()),
         "common_stocks_without_suffix3": int((common_mask & ~suffix3_mask).sum()),
-        "suffix3_candidates_retained": int((common_mask & suffix3_mask).sum()),
-        "confirmed_tal_excluded": int((common_mask & symbols.map(_normalize_ticker).isin(CONFIRMED_TAL_SYMBOLS)).sum()),
+        "suffix3_candidates_observed": int((common_mask & suffix3_mask).sum()),
+        "suffix3_candidates_retained": int((common_mask & suffix3_mask & ~confirmed_tal_mask).sum()),
+        "confirmed_tal_excluded": int((common_mask & confirmed_tal_mask).sum()),
         "common_stock_flow_counts": counts_for("flow", common_mask),
         "common_stock_board_code_counts": counts_for("cgrValCot", common_mask),
         "rights": int((yval == RIGHTS_YVAL).sum()),
