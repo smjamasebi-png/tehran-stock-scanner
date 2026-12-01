@@ -94,8 +94,8 @@ class PngValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.png"
             header = (
-                b"\\x89PNG\\r\\n\\x1a\\n"
-                + b"\\x00\\x00\\x00\\x0d"
+                bytes([137, 80, 78, 71, 13, 10, 26, 10])
+                + bytes([0, 0, 0, 13])
                 + b"IHDR"
                 + (800).to_bytes(4, "big")
                 + (600).to_bytes(4, "big")
