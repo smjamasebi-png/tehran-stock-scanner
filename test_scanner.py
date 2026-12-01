@@ -84,14 +84,14 @@ def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     assert plan["pullback_entry_low"] == 95.0
     assert plan["pullback_entry_high"] == 96.0
     assert plan["pullback_stop_loss"] == 92.6
-    assert plan["pullback_target_1"] == 98.9
-    assert plan["pullback_target_2"] == 100.6
-    assert plan["pullback_target_1_zone_low"] == 98.5
-    assert plan["pullback_target_1_zone_high"] == 99.3
-    assert plan["pullback_risk_per_share"] == 1.7
+    assert plan["pullback_target_1"] == 101.3
+    assert plan["pullback_target_2"] == 104.2
+    assert plan["pullback_target_1_zone_low"] == 100.9
+    assert plan["pullback_target_1_zone_high"] == 101.7
+    assert plan["pullback_risk_per_share"] == 2.9
     assert plan["pullback_reward_risk_target_1"] == 2.0
     assert plan["pullback_reward_risk_target_2"] == 3.0
-    assert plan["pullback_target_3"] == 102.3
+    assert plan["pullback_target_3"] == 107.1
     assert plan["pullback_reward_risk_target_3"] == 4.0
     assert plan["breakout_reward_risk_target_1"] == 2.0
     assert plan["breakout_reward_risk_target_2"] == 3.0
