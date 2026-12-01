@@ -29,6 +29,7 @@ from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
+from data.trade_horizon_ranking import build_trade_horizon_rankings
 from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
 from data.chart_reports import generate_chart_pack
@@ -1103,6 +1104,31 @@ def main():
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     candidate_lists = build_candidate_lists(scored, REPORT_DIR)
     report["summary"]["candidate_lists"] = candidate_lists
+
+    # Rank the complete scored universe independently for the two requested
+    # holding horizons. The attached trade plan remains a shared daily reference.
+    trade_horizon_report = build_trade_horizon_rankings(
+        scored, chart_history_cache, REPORT_DIR
+    )
+    report["summary"]["trade_horizon_rankings"] = {
+        "summary_json": trade_horizon_report["summary_json"],
+        "rankings": {
+            key: {
+                "label": value["label"],
+                "eligible_symbols": value["eligible_symbols"],
+                "top_n": value["top_n"],
+                "csv": value["csv"],
+                "calibration": value["calibration"],
+                "trade_plan_note": value["trade_plan_note"],
+            }
+            for key, value in trade_horizon_report["rankings"].items()
+        },
+    }
+    print(
+        "INDEPENDENT TRADE-HORIZON RANKINGS:",
+        json.dumps(report["summary"]["trade_horizon_rankings"], ensure_ascii=False),
+        flush=True,
+    )
 
     # Render charts for the union of the top-20 list and the independent
     # ready-for-entry-review list (which can include names outside top 20).
