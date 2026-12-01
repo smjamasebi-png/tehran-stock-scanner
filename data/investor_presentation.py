@@ -21,6 +21,115 @@ HORIZON_SPECS = [
 ]
 
 
+
+
+INDICATOR_FIELDS = [
+    "RSI_14", "MACD", "MACD_SIGNAL", "MACD_HIST", "BB_MIDDLE", "BB_UPPER", "BB_LOWER",
+    "ATR_14", "PLUS_DI_14", "MINUS_DI_14", "ADX_14",
+    "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
+    "ICHIMOKU_SENKOU_A", "ICHIMOKU_SENKOU_B", "ICHIMOKU_CHIKOU_LAG",
+    "STOCH_K", "STOCH_D", "CCI_20", "OBV", "OBV_EMA_20", "MFI_14", "CMF_20",
+    "ANCHORED_VWAP_60L", "AD_LINE", "AD_LINE_EMA_20", "RELATIVE_VOLUME_20",
+    "BB_WIDTH", "KELTNER_UPPER", "KELTNER_LOWER", "BB_KC_SQUEEZE",
+    "PULLBACK_QUALITY", "BB_WIDTH_PERCENTILE_120", "SUPERTREND",
+    "SUPERTREND_DIRECTION", "SAR", "SAR_DIRECTION", "WILLIAMS_R", "ROC_12",
+    "FIB_HIGH_120", "FIB_LOW_120", "FIB_236", "FIB_382", "FIB_500", "FIB_618", "FIB_786",
+    "DONCHIAN_UPPER_20", "DONCHIAN_LOWER_20", "DONCHIAN_MIDDLE_20",
+    "FAILED_UPSIDE_BREAKOUT", "CONFIRMED_UPSIDE_BREAKOUT",
+]
+
+INDICATOR_LABELS = {
+    "RSI_14": "RSI 14", "MACD": "MACD", "MACD_SIGNAL": "MACD Signal",
+    "MACD_HIST": "MACD Histogram", "BB_MIDDLE": "Bollinger Mid",
+    "BB_UPPER": "Bollinger Upper", "BB_LOWER": "Bollinger Lower",
+    "ATR_14": "ATR 14", "PLUS_DI_14": "+DI 14", "MINUS_DI_14": "-DI 14",
+    "ADX_14": "ADX 14", "ICHIMOKU_TENKAN": "Ichimoku Tenkan",
+    "ICHIMOKU_KIJUN": "Ichimoku Kijun", "ICHIMOKU_CLOUD_A_NOW": "Ichimoku Cloud A (current)",
+    "ICHIMOKU_CLOUD_B_NOW": "Ichimoku Cloud B (current)", "ICHIMOKU_SENKOU_A": "Ichimoku Senkou A (plot)",
+    "ICHIMOKU_SENKOU_B": "Ichimoku Senkou B (plot)", "ICHIMOKU_CHIKOU_LAG": "Ichimoku Chikou",
+    "STOCH_K": "Stochastic %K", "STOCH_D": "Stochastic %D", "CCI_20": "CCI 20",
+    "OBV": "OBV", "OBV_EMA_20": "OBV EMA 20", "MFI_14": "MFI 14",
+    "CMF_20": "Chaikin Money Flow", "ANCHORED_VWAP_60L": "Anchored VWAP (60L)",
+    "AD_LINE": "Accumulation/Distribution", "AD_LINE_EMA_20": "A/D EMA 20",
+    "RELATIVE_VOLUME_20": "Relative Volume 20", "BB_WIDTH": "Bollinger Width",
+    "KELTNER_UPPER": "Keltner Upper", "KELTNER_LOWER": "Keltner Lower",
+    "BB_KC_SQUEEZE": "Bollinger/Keltner Squeeze", "PULLBACK_QUALITY": "Pullback Quality",
+    "BB_WIDTH_PERCENTILE_120": "Bollinger Width Percentile 120",
+    "SUPERTREND": "Supertrend", "SUPERTREND_DIRECTION": "Supertrend Direction",
+    "SAR": "Parabolic SAR", "SAR_DIRECTION": "SAR Direction", "WILLIAMS_R": "Williams %R",
+    "ROC_12": "ROC 12", "FIB_HIGH_120": "Fibonacci High 120", "FIB_LOW_120": "Fibonacci Low 120",
+    "FIB_236": "Fibonacci 23.6%", "FIB_382": "Fibonacci 38.2%", "FIB_500": "Fibonacci 50%",
+    "FIB_618": "Fibonacci 61.8%", "FIB_786": "Fibonacci 78.6%",
+    "DONCHIAN_UPPER_20": "Donchian Upper 20", "DONCHIAN_LOWER_20": "Donchian Lower 20",
+    "DONCHIAN_MIDDLE_20": "Donchian Mid 20", "FAILED_UPSIDE_BREAKOUT": "Failed Upside Breakout",
+    "CONFIRMED_UPSIDE_BREAKOUT": "Confirmed Upside Breakout",
+}
+
+
+def _indicator_snapshot(frame: pd.DataFrame) -> dict:
+    if frame is None or frame.empty:
+        return {}
+    row = frame.iloc[-1]
+    result = {}
+    for field in INDICATOR_FIELDS:
+        value = row.get(field)
+        if value is None or pd.isna(value):
+            result[field] = None
+        elif field in {"BB_KC_SQUEEZE", "FAILED_UPSIDE_BREAKOUT", "CONFIRMED_UPSIDE_BREAKOUT"}:
+            result[field] = bool(value)
+        elif field.endswith("_DIRECTION"):
+            result[field] = int(value)
+        else:
+            result[field] = float(value)
+    return result
+
+
+def _indicator_interpretation(snapshot: dict, close: float) -> str:
+    def val(key):
+        value = snapshot.get(key)
+        return float(value) if value is not None else None
+    parts = []
+    rsi = val("RSI_14")
+    if rsi is not None:
+        parts.append(f"RSI {rsi:.1f} ({'اشباع خرید' if rsi >= 70 else 'اشباع فروش' if rsi <= 30 else 'میانه'})")
+    adx = val("ADX_14")
+    pdi, mdi = val("PLUS_DI_14"), val("MINUS_DI_14")
+    if adx is not None:
+        parts.append(f"ADX {adx:.1f} ({'روند قوی‌تر' if adx >= 25 else 'روند کم‌قدرت'})")
+    if pdi is not None and mdi is not None:
+        parts.append(f"جهت DMI {'صعودی' if pdi > mdi else 'نزولی' if mdi > pdi else 'خنثی'}")
+    st = val("SUPERTREND_DIRECTION")
+    sar = val("SAR_DIRECTION")
+    if st is not None:
+        parts.append(f"سوپرترند {'صعودی' if st > 0 else 'نزولی' if st < 0 else 'نامشخص'}")
+    if sar is not None:
+        parts.append(f"SAR {'صعودی' if sar > 0 else 'نزولی' if sar < 0 else 'نامشخص'}")
+    macd, signal = val("MACD"), val("MACD_SIGNAL")
+    if macd is not None and signal is not None:
+        parts.append(f"MACD {'بالای' if macd > signal else 'پایین' if macd < signal else 'برابر'} خط سیگنال")
+    mfi, cmf = val("MFI_14"), val("CMF_20")
+    if mfi is not None:
+        parts.append(f"MFI {mfi:.1f}")
+    if cmf is not None:
+        parts.append(f"CMF {cmf:+.3f} ({'ورود پول' if cmf > 0 else 'خروج پول' if cmf < 0 else 'خنثی'})")
+    rv = val("RELATIVE_VOLUME_20")
+    if rv is not None:
+        parts.append(f"حجم نسبی {rv:.2f}x")
+    avwap = val("ANCHORED_VWAP_60L")
+    if avwap is not None:
+        parts.append(f"قیمت {'بالای' if close > avwap else 'پایین' if close < avwap else 'روی'} VWAP لنگرشده")
+    if snapshot.get("BB_KC_SQUEEZE") is not None:
+        parts.append("فشردگی بولینگر/کلتنر فعال" if snapshot["BB_KC_SQUEEZE"] else "فشردگی بولینگر/کلتنر فعال نیست")
+    if snapshot.get("FAILED_UPSIDE_BREAKOUT"):
+        parts.append("هشدار شکست ناموفق صعودی")
+    if snapshot.get("CONFIRMED_UPSIDE_BREAKOUT"):
+        parts.append("شکست صعودی تأییدشده")
+    pullback = val("PULLBACK_QUALITY")
+    if pullback is not None:
+        parts.append(f"کیفیت پولبک {pullback:.2f}/1")
+    return "؛ ".join(parts) or "مقادیر اندیکاتورها برای تفسیر در دسترس نیست"
+
+
 def _obj(value):
     if isinstance(value, dict):
         return value
@@ -225,6 +334,7 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
     family_scores = _obj(candidate.get("family_scores"))
     family_text = "، ".join(f"{name}={_fmt((value or {}).get('score'))}" for name, value in family_scores.items()) or "جزئیات خانواده امتیاز در دسترس نیست"
     history_horizons = _obj(candidate.get("history_horizons"))
+    indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     adjustment_status = history_horizons.get("adjustment_status", "not_verified")
     elliott_diag = patterns.get("elliott_diagnostics") or {}
     integrity = _obj(candidate.get("data_integrity"))
@@ -276,7 +386,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     root = Path(report_dir)
     root.mkdir(parents=True, exist_ok=True)
     candidates = scored.head(20).to_dict("records") if scored is not None else []
-    score_rows, trade_rows, paragraphs, charts, errors = [], [], [], [], []
+    score_rows, trade_rows, paragraphs, charts, errors, indicator_rows = [], [], [], [], [], []
     for position, candidate in enumerate(candidates, start=1):
         candidate = dict(candidate)
         current_rank = candidate.get("rank")
@@ -285,6 +395,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         symbol = str(candidate.get("symbol", ""))
         code = str(candidate.get("ins_code", "")).strip()
         history = history_cache.get(code)
+        indicator_snapshot = _indicator_snapshot(history) if isinstance(history, pd.DataFrame) else {}
+        candidate["indicator_snapshot"] = indicator_snapshot
+        for field, value in indicator_snapshot.items():
+            indicator_rows.append({"symbol": symbol, "ins_code": code, "indicator": field,
+                                   "label": INDICATOR_LABELS.get(field, field), "value": value})
         horizon_rows = _score_horizons(history) if isinstance(history, pd.DataFrame) else [
             {"horizon": label, "status": "no_history", "score": None} for label, _, _, _ in HORIZON_SPECS
         ]
@@ -313,6 +428,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
     pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(indicator_rows).to_csv(root / "investor_indicator_values.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(trade_rows).to_csv(root / "investor_trade_plans.csv", index=False, encoding="utf-8-sig")
     (root / "investor_stock_paragraphs.md").write_text(
         "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
@@ -340,6 +456,9 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "candidate_count": len(candidates),
         "paragraphs_file": str(root / "investor_stock_paragraphs.md"),
         "horizon_scores_file": str(root / "investor_multi_horizon_scores.csv"),
+        "indicator_values_file": str(root / "investor_indicator_values.csv"),
+        "indicator_fields_per_symbol": len(INDICATOR_FIELDS),
+        "indicator_values_rows": len(indicator_rows),
         "trade_plans_file": str(root / "investor_trade_plans.csv"),
         "json_file": str(root / "investor_report.json"),
         "charts_generated": len(charts),
