@@ -5,6 +5,7 @@ import time
 
 import json
 import threading
+from urllib.parse import quote
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -206,6 +207,22 @@ def get_market_watch(instrument_types=(300,)):
     df.loc[incomplete_quote, "marketwatch_price_status"] = "incomplete_use_daily_history"
 
     return df.reset_index(drop=True)
+
+
+
+def get_instrument_search(query):
+    """Search TSETMC instruments by exact ticker text; caller must verify insCode."""
+    encoded_query = quote(str(query).strip(), safe="")
+    url = f"{BASE_URL}/Instrument/GetInstrumentSearch/{encoded_query}"
+    response = _http_get(
+        url, timeout=(5, 12), endpoint="instrument_search", instrument=query
+    )
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("instrumentSearch", []) if isinstance(payload, dict) else []
+    if not isinstance(rows, list):
+        raise ValueError("TSETMC instrumentSearch is not a list.")
+    return rows
 
 
 def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
