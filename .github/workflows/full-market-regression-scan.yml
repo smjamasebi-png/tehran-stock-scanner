@@ -10,6 +10,7 @@ on:
       - "data/fund_universe.py"
       - "data/trade_horizon_ranking.py"
       - "data/market_classification.py"
+      - "data/chart_reports.py"
       - "tests/**"
       - "scanner.py"
       - ".github/workflows/full-market-regression-scan.yml"
