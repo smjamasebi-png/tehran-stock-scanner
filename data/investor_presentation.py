@@ -13,7 +13,7 @@ import pandas as pd
 
 
 HORIZON_SPECS = [
-    ("1w", "D", 20, 20), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
+    ("1w", "W-FRI", 5, 5), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
     ("6m", "D", 120, 120), ("1y", "D", 240, 240),
     ("3y", "W-FRI", 120, 156), ("5y", "W-FRI", 200, 260),
     ("10y", "ME", 100, 120), ("15y", "ME", 150, 180),
@@ -44,22 +44,27 @@ def _fmt(value, digits=1):
 def _horizon_score(frame: pd.DataFrame) -> dict:
     close = pd.to_numeric(frame.get("close"), errors="coerce").dropna()
     close = close[close > 0]
-    if len(close) < 20:
+    if len(close) < 5:
         return {"status": "insufficient_history", "score": None, "bars": int(len(close))}
     last = float(close.iloc[-1])
     points, available = 0.0, 0
     checks = []
-    for period, weight in ((5, 15), (10, 15), (20, 25), (50, 20), (100, 15), (200, 10)):
+    if len(close) <= 5:
+        rules = ((2, 25), (3, 25), (5, 25))
+        momentum_lookback, momentum_weight = 3, 25
+    else:
+        rules = ((5, 15), (10, 15), (20, 25), (50, 20), (100, 15), (200, 10))
+        momentum_lookback, momentum_weight = 15, 10
+    for period, weight in rules:
         if len(close) >= period:
             avg = float(close.rolling(period).mean().iloc[-1])
             points += weight * (1.0 if last > avg else 0.0)
             available += weight
             checks.append({"rule": f"close_above_sma{period}", "pass": last > avg})
-    if len(close) >= 15:
-        ret = float(close.iloc[-1] / close.iloc[-min(15, len(close))] - 1)
-        points += 10 * (1.0 if ret > 0 else 0.0)
-        available += 10
-        checks.append({"rule": "positive_14_bar_momentum", "pass": ret > 0})
+    ret = float(close.iloc[-1] / close.iloc[-min(momentum_lookback, len(close))] - 1)
+    points += momentum_weight * (1.0 if ret > 0 else 0.0)
+    available += momentum_weight
+    checks.append({"rule": f"positive_{momentum_lookback-1}_bar_momentum", "pass": ret > 0})
     score = 100.0 * points / available if available else None
     return {
         "status": "diagnostic",
@@ -88,7 +93,9 @@ def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
         "open": "first", "high": "max", "low": "min",
         "close": "last", "volume": "sum",
     }).dropna(subset=["close"])
-    return out.reset_index(drop=True)
+    out = out.reset_index()
+    out = out.rename(columns={out.columns[0]: "date"})
+    return out
 
 
 def _score_horizons(history: pd.DataFrame) -> list[dict]:
@@ -122,7 +129,18 @@ def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
         ax.plot(np.arange(len(close)), close.rolling(20).mean(), linewidth=0.9, label="SMA20")
     if len(close) >= 50:
         ax.plot(np.arange(len(close)), close.rolling(50).mean(), linewidth=0.9, label="SMA50")
-    ax.set_title(title)
+    if "date" in data.columns and len(data):
+        positions = np.linspace(0, len(data)-1, min(6, len(data)), dtype=int)
+        labels = []
+        for pos in positions:
+            value = data.iloc[pos]["date"]
+            try:
+                labels.append(pd.to_datetime(value).strftime("%Y-%m"))
+            except Exception:
+                labels.append(str(value)[:10])
+        ax.set_xticks(positions)
+        ax.set_xticklabels(labels, rotation=25, ha="right", fontsize=7)
+    ax.set_title(title, fontsize=9)
     ax.grid(True, alpha=0.2)
     ax.legend(loc="upper left", fontsize=7)
 
@@ -142,17 +160,17 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizo
     weekly = _resample(history, "W-FRI")
     monthly = _resample(history, "ME")
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), constrained_layout=True)
-    _draw_candles(axes[0, 0], daily.tail(60), "کوتاه‌مدت | ۶۰ جلسه روزانه", 60)
-    _draw_candles(axes[0, 1], daily.tail(252), "میان‌مدت | ۲۵۲ جلسه روزانه", 180)
-    _draw_candles(axes[1, 0], weekly.tail(260), "بلندمدت | حدود ۵ سال، کندل هفتگی", 180)
-    _draw_candles(axes[1, 1], monthly.tail(240), "بلندمدت | تا ۲۰ سال، کندل ماهانه", 180)
+    _draw_candles(axes[0, 0], daily.tail(60), "Short term | 60 daily sessions", 60)
+    _draw_candles(axes[0, 1], daily.tail(252), "Medium term | 252 daily sessions", 180)
+    _draw_candles(axes[1, 0], weekly.tail(260), "Long term | weekly candles", 180)
+    _draw_candles(axes[1, 1], monthly.tail(240), "Long term | monthly candles", 180)
 
     plan = _obj(candidate.get("trade_plan"))
     levels = [
-        ("ورود/بازآزمایی", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
-        ("حد ضرر", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
-        ("هدف ۱", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
-        ("هدف ۲", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
+        ("Entry/retest", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
+        ("Stop loss", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
+        ("Target 1", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
+        ("Target 2", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
     ]
     ax = axes[0, 0]
     for label, low, high in levels:
@@ -164,12 +182,12 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizo
             continue
     # Explicit three-scenario decision map on the short-term panel.
     scenario_lines = [
-        ("سناریوی صعودی: هدف۲", plan.get("breakout_target_2_zone_high"), "--"),
-        ("سناریوی پایه: میانه ورود", (
+        ("Bull: target 2", plan.get("breakout_target_2_zone_high"), "--"),
+        ("Base: entry midpoint", (
             (float(plan.get("breakout_retest_zone_low")) + float(plan.get("breakout_retest_zone_high"))) / 2
             if plan.get("breakout_retest_zone_low") is not None and plan.get("breakout_retest_zone_high") is not None else None
         ), "-."),
-        ("سناریوی نزولی: ابطال", plan.get("breakout_stop_loss"), ":"),
+        ("Bear: invalidation", plan.get("breakout_stop_loss"), ":"),
     ]
     for label, value, style in scenario_lines:
         try:
@@ -182,8 +200,8 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizo
 
     symbol = str(candidate.get("symbol", ""))
     score = candidate.get("score")
-    fig.suptitle(f"{symbol} | گزارش تکنیکال چندافقی | قیمت پایانی {_fmt(close.iloc[-1], 0)} | امتیاز تکنیکال {_fmt(score)} از ۱۰۰", fontsize=15)
-    fig.text(0.5, 0.005, "توجه: تعدیل تاریخچه بلندمدت هنوز تأیید مستقل نشده است؛ نمودار ۲۰ ساله صرفاً تشخیصی است.", ha="center", fontsize=9)
+    fig.suptitle(f"Technical dashboard | Close {_fmt(close.iloc[-1], 0)} | Score {_fmt(score)} / 100", fontsize=14)
+    fig.text(0.5, 0.005, "Long-term corporate-action adjustment has not been independently verified; long history is diagnostic only.", ha="center", fontsize=8)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
@@ -245,7 +263,7 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
         f"امتیازهای تشخیصی تایم‌فریم: {horizon_text}. وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
         f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
-        f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}، بلوکی {candidate.get('block_trade_status','نامشخص')}، تعدیل شرکتی {candidate.get('corporate_actions_status','نامشخص')}، بنیادی {integrity.get('fundamental_statements','نامشخص')}. " +
+        f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}. " +
         f"این سناریو مشروط است؛ قبل از سفارش باید اعتبار معاملات عادی، نقدشوندگی، صف، ابطال و تعدیل قیمت بررسی شود."
     )
 
@@ -256,7 +274,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     root.mkdir(parents=True, exist_ok=True)
     candidates = scored.head(20).to_dict("records") if scored is not None else []
     score_rows, trade_rows, paragraphs, charts, errors = [], [], [], [], []
-    for candidate in candidates:
+    for position, candidate in enumerate(candidates, start=1):
+        candidate = dict(candidate)
+        current_rank = candidate.get("rank")
+        if current_rank is None or pd.isna(current_rank):
+            candidate["rank"] = position
         symbol = str(candidate.get("symbol", ""))
         code = str(candidate.get("ins_code", "")).strip()
         history = history_cache.get(code)
@@ -279,9 +301,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
             "volume_audit_status": candidate.get("volume_audit_status"),
-            "block_trade_status": candidate.get("block_trade_status"),
-            "corporate_actions_status": candidate.get("corporate_actions_status"),
-        })
+         })
         if isinstance(history, pd.DataFrame) and not history.empty:
             chart_path = root / "investor_charts" / f"{code}.png"
             try:
