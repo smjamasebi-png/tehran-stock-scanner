@@ -46,6 +46,15 @@ class Market3ClassificationTests(unittest.TestCase):
         self.assertTrue(tal.empty)
         self.assertEqual(len(unresolved), 1)
 
+
+    def test_unknown_g3_market_code_stays_unresolved_and_is_audited(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCot": "G3", "cgrValCotTitle": "-'"}])
+        regular, tal, unresolved, audit = classify_market3_instruments(frame)
+        self.assertTrue(regular.empty)
+        self.assertTrue(tal.empty)
+        self.assertEqual(len(unresolved), 1)
+        self.assertEqual(audit["unrecognized_market_group_codes"], ["G3"])
+
     def test_third_market_title_is_not_misclassified_by_exchange_name(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCotTitle": "بازار سوم فرابورس"}])
         regular, tal, unresolved, _ = classify_market3_instruments(frame)
