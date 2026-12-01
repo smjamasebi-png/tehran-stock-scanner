@@ -148,9 +148,9 @@ def main():
         except Exception as exc:
             fund_search_probe[term] = {"error": f"{type(exc).__name__}: {exc}"}
 
-    # Exact-name linkage audit: query each registered stock fund by its own name.
-    # This avoids using fuzzy similarity as an inclusion rule and reveals which
-    # type-6 funds have a separately searchable tradable instrument.
+    # Exact-name linkage audit across every Fund API type returned above.
+    # Type 5 can contain non-saffron commodity funds, so this is discovery only:
+    # no result is auto-classified or imported without independent type/market checks.
     def search_registered_fund(item, fund_type):
         fund_name = str(item.get("mfName") or item.get("name") or "").strip()
         reg_no = item.get("regNo")
@@ -183,14 +183,26 @@ def main():
                     "instrument_search": []}
 
     registered_fund_searches = []
-    stock_funds = fund_api_full.get("6", [])
+    registered_fund_records = [
+        (fund_type, item)
+        for fund_type, items in fund_api_full.items()
+        for item in items
+    ]
     with ThreadPoolExecutor(max_workers=6) as executor:
-        futures = [executor.submit(search_registered_fund, item, "6") for item in stock_funds]
+        futures = [
+            executor.submit(search_registered_fund, item, fund_type)
+            for fund_type, item in registered_fund_records
+        ]
         for future in as_completed(futures):
             registered_fund_searches.append(future.result())
-    registered_fund_searches.sort(key=lambda row: str(row.get("fund_name", "")))
+    registered_fund_searches.sort(
+        key=lambda row: (str(row.get("fund_api_type", "")), str(row.get("fund_name", "")))
+    )
     registered_fund_search_summary = {
-        "type_6_registered_funds": len(stock_funds),
+        "registered_fund_records_all_api_types": len(registered_fund_records),
+        "records_by_api_type": dict(sorted(Counter(
+            str(row.get("fund_api_type", "MISSING")) for row in registered_fund_searches
+        ).items())),
         "queries_succeeded": sum(row.get("status") == "ok" for row in registered_fund_searches),
         "queries_failed": sum(row.get("status") == "error" for row in registered_fund_searches),
         "funds_with_tradable_instrument_match": sum(row.get("fund_instrument_count", 0) > 0 for row in registered_fund_searches),
@@ -283,7 +295,7 @@ def main():
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
         "official_tse_gateway_cash_marketwatch": gateway_summary,
         "dedicated_fund_api": fund_api_audit,
-        "registered_stock_fund_instrument_search": registered_fund_search_summary,
+        "registered_fund_instrument_search_all_api_types": registered_fund_search_summary,
         "requested_market_codes": [0, 1, 2, 4, 18],
         "per_market_parameter": market_summaries,
         "union_common_stock_yval_300_unique_inscodes": len(stocks),
@@ -304,7 +316,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "universe_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_api_raw.json").write_text(json.dumps(fund_api_full, ensure_ascii=False, indent=2), encoding="utf-8")
-    (out / "registered_stock_fund_instrument_search.json").write_text(json.dumps(registered_fund_searches, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "registered_fund_instrument_search_all_api_types.json").write_text(json.dumps(registered_fund_searches, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_instrument_name_matches.json").write_text(json.dumps(fund_name_matches, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_detail_probe.json").write_text(json.dumps(fund_detail_probe, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_search_probe.json").write_text(json.dumps(fund_search_probe, ensure_ascii=False, indent=2), encoding="utf-8")
