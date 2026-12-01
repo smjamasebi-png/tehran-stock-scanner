@@ -57,6 +57,7 @@ def build_target_fund_universe(
         "equity_selection_rule": "top_10_by_marketwatch_trade_count_then_traded_value",
         "equity_candidates_ranked": [],
         "equity_candidates_excluded_beyond_limit": [],
+        "equity_candidates_without_liquidity": [],
         "excluded_non_saffron_commodity": 0,
         "unmatched_records": [],
         "errors": [],
@@ -207,6 +208,10 @@ def build_target_fund_universe(
         equity = unique_output[unique_output["fund_category"] == "equity"].copy()
         equity["_trades"] = equity["ins_code"].map(lambda code: liquidity.get(str(code), {}).get("trades"))
         equity["_value"] = equity["ins_code"].map(lambda code: liquidity.get(str(code), {}).get("value"))
+        audit["equity_candidates_without_liquidity"] = [
+            {"symbol": row["symbol"], "ins_code": row["ins_code"]}
+            for _, row in equity[equity["_trades"].isna()].iterrows()
+        ]
         ranked = equity[equity["_trades"].notna()].sort_values(
             ["_trades", "_value"], ascending=[False, False], na_position="last"
         )
