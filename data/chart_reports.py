@@ -234,6 +234,7 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
         "latest_close": float(frame["close"].iloc[-1]),
         "latest_date": str(frame.iloc[-1].get("date", "")),
         "trade_plan_included": isinstance(trade_plan, dict),
+        "file_validation": file_validation,
         "horizons": summaries,
         "interpretation_warning": "Scenario paths are mechanical trend/volatility illustrations, not probabilities, forecasts with guaranteed accuracy, or trade instructions.",
     }
