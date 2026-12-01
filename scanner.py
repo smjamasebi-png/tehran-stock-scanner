@@ -32,6 +32,7 @@ from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
 from data.chart_reports import generate_chart_pack
+from data.investor_presentation import generate_investor_pack
 
 
 MIN_HISTORY = 60
@@ -1136,6 +1137,12 @@ def main():
         "failed": stock_chart_report["charts_failed"],
         "manifest": stock_chart_report["manifest_json"],
     }, ensure_ascii=False), flush=True)
+
+    # Investor-ready deliverables: one narrative per top-20 symbol, transparent
+    # horizon scorecards (1w through 20y), and a clean OHLC dashboard per symbol.
+    investor_pack = generate_investor_pack(scored, chart_history_cache, REPORT_DIR)
+    report["summary"]["investor_pack"] = investor_pack
+    print("INVESTOR PRESENTATION PACK:", json.dumps(investor_pack, ensure_ascii=False), flush=True)
 
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
