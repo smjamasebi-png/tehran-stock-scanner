@@ -53,8 +53,10 @@ def test_poll_once_saves_timestamped_live_snapshot_and_event(tmp_path, monkeypat
         "volume": 50000,
         "trades": 17,
         "marketwatch_price_status": "valid",
+        "hEven": "132900",
     }])
     monkeypatch.setattr(monitor, "get_market_watch", lambda instrument_types: market)
+    monkeypatch.setattr(monitor, "utc_now", lambda: "2026-12-01T10:00:00+00:00")
 
     snapshot = tmp_path / "live_market_snapshot.json"
     events = tmp_path / "live_market_events.jsonl"
