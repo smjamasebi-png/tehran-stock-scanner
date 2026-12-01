@@ -87,7 +87,7 @@ def recover_missing_chart_histories(candidates: list[dict], history_by_code: dic
                                     history_loader, max_attempts: int = 30) -> dict:
     """Refetch only final chart candidates omitted by the bounded indicator cache."""
     report = {"requested": 0, "attempted": 0, "recovered": 0,
-              "unavailable": 0, "errors": []}
+              "recovered_codes": [], "unavailable": 0, "errors": []}
     missing = []
     seen = set()
     for candidate in candidates:
@@ -117,6 +117,7 @@ def recover_missing_chart_histories(candidates: list[dict], history_by_code: dic
                 continue
             history_by_code[code] = history
             report["recovered"] += 1
+            report["recovered_codes"].append(code)
         except Exception as exc:
             report["unavailable"] += 1
             report["errors"].append({"symbol": symbol, "ins_code": code,
