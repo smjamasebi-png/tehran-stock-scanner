@@ -64,6 +64,70 @@ def calculate_channel_projection(history: pd.DataFrame, lookback: int, forecast_
     }
 
 
+def validate_png_file(path: str | Path, min_bytes: int = 1024) -> dict:
+    """Verify that a rendered chart is a non-trivial PNG with valid dimensions."""
+    target = Path(path)
+    if not target.is_file():
+        raise ValueError("chart_file_missing")
+    size = target.stat().st_size
+    if size < int(min_bytes):
+        raise ValueError(f"chart_file_too_small:{size}")
+    with target.open("rb") as handle:
+        header = handle.read(24)
+    if len(header) != 24 or header[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+        raise ValueError("invalid_png_signature")
+    width = int.from_bytes(header[16:20], "big")
+    height = int.from_bytes(header[20:24], "big")
+    if width < 100 or height < 100:
+        raise ValueError(f"invalid_png_dimensions:{width}x{height}")
+    return {"valid": True, "bytes": size, "width": width, "height": height}
+
+
+def recover_missing_chart_histories(candidates: list[dict], history_by_code: dict,
+                                    history_loader, max_attempts: int = 30) -> dict:
+    """Refetch only final chart candidates omitted by the bounded indicator cache."""
+    report = {"requested": 0, "attempted": 0, "recovered": 0,
+              "unavailable": 0, "errors": []}
+    missing = []
+    seen = set()
+    for candidate in candidates:
+        code = str(candidate.get("ins_code", "")).strip()
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        current = history_by_code.get(code)
+        if isinstance(current, pd.DataFrame) and not current.empty:
+            continue
+        missing.append((code, str(candidate.get("symbol", code))))
+    report["requested"] = len(missing)
+    for code, symbol in missing[:max(0, int(max_attempts))]:
+        report["attempted"] += 1
+        try:
+            history = history_loader(code)
+            if not isinstance(history, pd.DataFrame) or history.empty or "close" not in history:
+                report["unavailable"] += 1
+                report["errors"].append({"symbol": symbol, "ins_code": code,
+                                         "reason": "history_unavailable_or_invalid"})
+                continue
+            close = pd.to_numeric(history["close"], errors="coerce")
+            if int((close > 0).sum()) < 60:
+                report["unavailable"] += 1
+                report["errors"].append({"symbol": symbol, "ins_code": code,
+                                         "reason": "fewer_than_60_valid_closes"})
+                continue
+            history_by_code[code] = history
+            report["recovered"] += 1
+        except Exception as exc:
+            report["unavailable"] += 1
+            report["errors"].append({"symbol": symbol, "ins_code": code,
+                                     "reason": f"{type(exc).__name__}: {exc}"})
+    for code, symbol in missing[max(0, int(max_attempts)):]:
+        report["unavailable"] += 1
+        report["errors"].append({"symbol": symbol, "ins_code": code,
+                                 "reason": "recovery_attempt_limit_reached"})
+    return report
+
+
 def _safe_name(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value)).strip("._")
     return cleaned[:70] or "instrument"
