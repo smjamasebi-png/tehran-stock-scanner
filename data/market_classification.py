@@ -10,6 +10,9 @@ import pandas as pd
 
 CONFIRMED_TAL_SYMBOLS = {"کاذر3"}
 TAL_TITLE_MARKERS = ("معاملات پایانی", "معاملات پاياني", "tal")
+REGULAR_MARKET_GROUP_CODES = {"N1", "N2", "F1", "F2"}
+THIRD_MARKET_GROUP_CODES = {"N3", "F3"}
+
 REGULAR_TITLE_MARKERS = (
     "معاملات پیوسته", "معاملات پيوسته", "تابلوی اصلی", "تابلوي اصلي",
     "بازار اول", "بازار دوم", "بازار پایه", "بازار پايه",
@@ -43,9 +46,10 @@ def classify_market3_instruments(instruments: pd.DataFrame):
             continue
         normalized_symbol = symbol.replace(" ", "")
         title = normalize_text(row.get("cgrValCotTitle", "")).lower()
+        market_group = normalize_text(row.get("cgrValCot", "")).upper()
         if normalized_symbol in CONFIRMED_TAL_SYMBOLS or any(marker in title for marker in TAL_TITLE_MARKERS):
             tal_idx.append(idx)
-        elif any(marker in title for marker in REGULAR_TITLE_MARKERS):
+        elif market_group in REGULAR_MARKET_GROUP_CODES or any(marker in title for marker in REGULAR_TITLE_MARKERS):
             regular_idx.append(idx)
         else:
             unresolved_idx.append(idx)
@@ -64,5 +68,7 @@ def classify_market3_instruments(instruments: pd.DataFrame):
         "user_confirmed_tal_overrides": sorted(CONFIRMED_TAL_SYMBOLS),
         "tal_title_markers": list(TAL_TITLE_MARKERS),
         "regular_title_markers": list(REGULAR_TITLE_MARKERS),
+        "unresolved_market_group_codes": sorted(set(\n            normalize_text(value).upper() for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist() if normalize_text(value)\n        )),
+        "third_market_group_codes": sorted(THIRD_MARKET_GROUP_CODES),
     }
     return regular, tal, unresolved, audit
