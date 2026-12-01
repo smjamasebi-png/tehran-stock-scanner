@@ -492,23 +492,40 @@ def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
     total = len(funds)
     print(f"Fetching fund histories with {SCAN_WORKERS} bounded workers...", flush=True)
     with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
-        futures = [executor.submit(analyze_fund_symbol, row.copy()) for _, row in funds.iterrows()]
-        for completed, future in enumerate(as_completed(futures), start=1):
-            try:
-                results.append(future.result())
-            except Exception as exc:
-                results.append({"symbol": "unknown", "ins_code": "", "ready": False,
-                                "score": None, "rating": "error",
-                                "error": f"{type(exc).__name__}: {exc}"})
-            if completed % 10 == 0 or completed == total:
+        future_map = {
+            executor.submit(analyze_fund_symbol, row.copy()): str(row.get("symbol", ""))
+            for _, row in funds.iterrows()
+        }
+        pending = set(future_map)
+        completed = 0
+        while pending:
+            done, pending = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
+            if not done:
+                _write_scan_progress(
+                    "fund_history_scan_waiting",
+                    completed=completed, total=total, pending=len(pending),
+                    pending_symbols=sorted(future_map[item] for item in pending)[:20],
+                )
+                print(f"FUND_HEARTBEAT: completed={completed}/{total} pending={len(pending)}", flush=True)
+                continue
+            for future in done:
+                try:
+                    results.append(future.result())
+                except Exception as exc:
+                    results.append({"symbol": future_map[future] or "unknown", "ins_code": "",
+                                    "ready": False, "score": None, "rating": "error",
+                                    "error": f"{type(exc).__name__}: {exc}"})
+                completed += 1
+            if completed % 5 == 0 or completed == total:
                 partial_funds = pd.DataFrame(results)
                 _write_fund_reports(partial_funds)
                 _write_scan_progress(
                     "fund_history_scan",
                     completed=completed, total=total,
+                    pending=len(pending),
                     scored=int(partial_funds["score"].notna().sum()),
                 )
-                print(f"Fund progress: {completed}/{total}; partial fund reports saved", flush=True)
+                print(f"Fund progress: {completed}/{total}; pending={len(pending)}; partial reports saved", flush=True)
     return pd.DataFrame(results)
 
 def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None, market_context: dict | None = None) -> dict:
@@ -957,6 +974,9 @@ def main():
     stock_chart_report = generate_chart_pack(
         stock_chart_candidates, chart_history_cache,
         REPORT_DIR / "charts" / "stocks", "stock",
+        progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
+            f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
+        ),
     )
     report["summary"]["stock_chart_report"] = stock_chart_report
     print("STOCK CHART PACK:", json.dumps({
@@ -1007,6 +1027,9 @@ def main():
     fund_chart_report = generate_chart_pack(
         fund_chart_candidates, fund_chart_history_cache,
         REPORT_DIR / "charts" / "funds", "fund",
+        progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
+            f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
+        ),
     )
     fund_summary["chart_report"] = fund_chart_report
     (REPORT_DIR / "fund_summary.json").write_text(
