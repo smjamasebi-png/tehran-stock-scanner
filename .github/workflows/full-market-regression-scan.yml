@@ -57,6 +57,7 @@ jobs:
           python -u -m unittest discover -s tests -p "test_fund_universe.py"
           python -u -m unittest discover -s tests -p "test_trade_horizon_ranking.py"
           python -u -m unittest discover -s tests -p "test_market_classification.py"
+          python -u -m unittest discover -s tests -p "test_chart_reports.py"
       - name: Probe TSETMC market watch
         timeout-minutes: 2
         run: |
