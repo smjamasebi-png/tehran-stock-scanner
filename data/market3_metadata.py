@@ -30,6 +30,8 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         "attempted": 0, "exact_ins_code_matches": 0,
         "metadata_titles_recovered": 0, "metadata_codes_recovered": 0,
         "metadata_records_recovered": 0, "no_exact_match": 0,
+        "metadata_titles_unavailable": 0, "metadata_titles_unavailable_symbols": [],
+        "metadata_title_status": "unavailable", "metadata_code_status": "unavailable",
         "empty_metadata": 0, "errors": [], "skipped_existing_metadata": 0,
         "missing_ins_code": 0,
     }
@@ -75,6 +77,9 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
                         frame.at[idx, column] = item.get(column)
                 if _has_metadata_value(item.get("cgrValCotTitle")):
                     audit["metadata_titles_recovered"] += 1
+                else:
+                    audit["metadata_titles_unavailable"] += 1
+                    audit["metadata_titles_unavailable_symbols"].append(symbol)
                 if _has_metadata_value(item.get("cgrValCot")):
                     audit["metadata_codes_recovered"] += 1
             elif status == "empty_metadata":
@@ -91,4 +96,13 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         "complete" if audit["attempted"] == audit["metadata_records_recovered"]
         else "partial" if audit["metadata_records_recovered"] else "unavailable"
     )
+    audit["metadata_title_status"] = (
+        "complete" if audit["attempted"] == audit["metadata_titles_recovered"]
+        else "partial" if audit["metadata_titles_recovered"] else "unavailable"
+    )
+    audit["metadata_code_status"] = (
+        "complete" if audit["attempted"] == audit["metadata_codes_recovered"]
+        else "partial" if audit["metadata_codes_recovered"] else "unavailable"
+    )
+    audit["metadata_titles_unavailable_symbols"] = sorted(set(audit["metadata_titles_unavailable_symbols"]))
     return frame, audit
