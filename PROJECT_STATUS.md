@@ -203,3 +203,37 @@ Observed on 2026-12-01:
 - A timeout or exit code 139 is a failure even if earlier stages succeeded.
 - Preserve uncertainty explicitly; never turn unverified evidence into a
   confirmed market-data fact.
+
+
+## Follow-up verification — 2026-12-01 (after the prior handoff)
+
+Verified directly in GitHub:
+- Default-branch HEAD remains `f6c41517d88630e929c209eb356814271b027c96`
+  (the handoff-documentation commit). The immediately preceding code commits
+  are:
+  - `a40b3141ce7efc0c27b377200b177633c206bd3a` — avoid redundant pandas
+    sorting in `data/advanced_analysis.py`.
+  - `64af329a0ac6a3a5c64caaa920688974fc0315c1` — add two tests for the
+    ordered-history fast path and unordered-history sorting.
+- The current `data/advanced_analysis.py` contains the conditional sorting
+  implementation, and `test_advanced_analysis.py` contains both tests.
+- The tests are present in the repository, but no test execution result was
+  verified during this follow-up. Do not report them as passed.
+- PR #1 is still **open, draft, and unmerged**. Its head is
+  `fix/trade-history-deduplication` at
+  `59dd6c5e2992a92e526ca6365ff43f27b5711e27`. Preserve this state.
+- The available GitHub Actions connector operations in this session can fetch
+  jobs/logs for a known run ID, but do not expose a repository-wide workflow-run
+  listing or workflow dispatch operation. Therefore the newest full-scanner
+  run ID and its result could not be independently identified here.
+- The current scanner source still has serial symbol processing
+  (`SCAN_WORKERS = 1`). The latest verified full-scan result is still not
+  established; the prior exit-code-139 failure remains unresolved.
+
+Next action:
+- Obtain the newest full-scanner run ID from the Actions page (or an existing
+  run link), then inspect its jobs and complete logs. Separately run
+  `python -m pytest -q` (or the repository's configured test command) on the
+  current default-branch checkout and record the actual result. If the run
+  still exits 139, use the emitted `SYMBOL_STAGE` breadcrumbs to identify the
+  last completed instrument/stage before attempting another code change.
