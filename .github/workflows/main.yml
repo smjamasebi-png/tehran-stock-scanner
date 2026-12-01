@@ -30,6 +30,12 @@ jobs:
     env:
       PYTHONUNBUFFERED: '1'
       PYTHONFAULTHANDLER: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      NUMEXPR_NUM_THREADS: '1'
+      VECLIB_MAXIMUM_THREADS: '1'
+      BLIS_NUM_THREADS: '1'
     steps:
       - name: Get source code
         uses: actions/checkout@v4
@@ -58,7 +64,7 @@ jobs:
           fi
 
       - name: Run market scanner
-        timeout-minutes: 55
+        timeout-minutes: 85
         shell: bash
         run: |
           set -Eeuo pipefail

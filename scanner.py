@@ -39,7 +39,7 @@ BENCHMARK_INSTRUMENTS = {
     "tedpix": "32097828820363860",
     "equal_weighted": "67130298613737946",
 }
-SCAN_WORKERS = 4  # Conservative bounded parallelism after native-library crash under 8 workers.
+SCAN_WORKERS = 1  # Diagnostic serial mode to isolate the recurring native crash.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
@@ -208,6 +208,11 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     }
 
 
+def _symbol_stage(symbol: str, stage: str) -> None:
+    """Emit a flushed breadcrumb so a native crash can be tied to one symbol and stage."""
+    print(f"SYMBOL_STAGE: {symbol} | {stage} | {datetime.now(timezone.utc).isoformat()}", flush=True)
+
+
 def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = None, corporate_action_events: dict | None = None) -> dict:
     """Fetch and score one symbol. Errors are returned as structured results."""
     symbol = str(symbol_row.get("symbol", "")).strip()
@@ -239,7 +244,9 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         "money_flow": {"status": "not_checked"},
     }
     try:
+        _symbol_stage(symbol, "history_fetch_start")
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
+        _symbol_stage(symbol, "history_prepare_start")
         history, audit = prepare_valid_history(raw)
         symbol_events = corporate_action_events if isinstance(corporate_action_events, dict) else {}
         history, adjustment_audit = apply_inferred_price_adjustments(history, symbol_events)
@@ -258,14 +265,20 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
             )
             return result
 
+        _symbol_stage(symbol, "indicators_start")
         indicators = add_volume_average(calculate_indicators(history))
         result["_indicators"] = indicators
+        _symbol_stage(symbol, "patterns_start")
         # Independent pattern layers are reported as evidence; they do not yet
         # alter the technical score until a walk-forward backtest validates weights.
         result["price_patterns"] = analyze_price_patterns(history)
+        _symbol_stage(symbol, "price_action_start")
         result["price_action"] = analyze_price_action(history)
+        _symbol_stage(symbol, "fibonacci_start")
         result["fibonacci"] = analyze_fibonacci(history)
+        _symbol_stage(symbol, "divergences_start")
         result["divergences"] = analyze_divergences(history, indicators)
+        _symbol_stage(symbol, "advanced_analysis_start")
         result["advanced_analysis"] = {
             "multi_timeframe": multi_timeframe_trend(history),
             "volume_profile": volume_profile(history),
@@ -278,9 +291,11 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
                 } if benchmark_histories else {},
             },
         }
+        _symbol_stage(symbol, "scoring_start")
         signal = score_latest_signal(indicators)
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
+        _symbol_stage(symbol, "analysis_complete")
 
         result.update({
             "date": int(latest["date"]),
