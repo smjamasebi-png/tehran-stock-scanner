@@ -72,9 +72,35 @@ def main():
         return dict(sorted(Counter(str(r.get(field) if r.get(field) not in (None, "") else "MISSING")
                                    for r in stocks).items()))
     suffix3 = [r for r in stocks if str(r.get("lva", "")).strip().endswith(("3", "۳", "٣"))]
+    gateway_summary = {"status": "not_tested"}
+    gateway_rows = []
+    gateway_url = "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa"
+    try:
+        gateway_response = requests.get(gateway_url, headers=HEADERS, timeout=(8, 20))
+        gateway_response.raise_for_status()
+        gateway_payload = gateway_response.json()
+        gateway_rows = gateway_payload.get("Items", []) if isinstance(gateway_payload, dict) else []
+        if not isinstance(gateway_rows, list):
+            raise ValueError("webgw Items is not a list")
+        def gateway_count(field):
+            return dict(sorted(Counter(str(row.get(field) if row.get(field) not in (None, "") else "MISSING")
+                                       for row in gateway_rows).items()))
+        gateway_summary = {
+            "status": "available",
+            "items": len(gateway_rows),
+            "marketname_counts": gateway_count("marketname"),
+            "markettypeid_counts": gateway_count("markettypeid"),
+            "markettypename_counts": gateway_count("markettypename"),
+            "boardname_counts": gateway_count("boardname"),
+            "state_counts": gateway_count("statename"),
+        }
+    except Exception as exc:
+        gateway_summary = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
+
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
+        "official_tse_gateway_cash_marketwatch": gateway_summary,
         "requested_market_codes": [0, 1, 2, 4, 18],
         "per_market_parameter": market_summaries,
         "union_common_stock_yval_300_unique_inscodes": len(stocks),
@@ -95,6 +121,12 @@ def main():
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(stocks)
+    if gateway_rows:
+        gateway_fields = sorted({key for row in gateway_rows for key in row.keys()})
+        with (out / "official_tse_gateway_cash.csv").open("w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=gateway_fields, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(gateway_rows)
     print("UNIVERSE_AUDIT_SUMMARY=" + json.dumps(summary, ensure_ascii=False), flush=True)
 
 if __name__ == "__main__":
