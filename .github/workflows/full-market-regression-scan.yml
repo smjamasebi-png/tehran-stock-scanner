@@ -7,6 +7,10 @@ on:
     paths:
       - "data/indicators.py"
       - "data/market_data.py"
+      - "data/fund_universe.py"
+      - "data/trade_horizon_ranking.py"
+      - "data/market_classification.py"
+      - "tests/**"
       - "scanner.py"
       - ".github/workflows/full-market-regression-scan.yml"
   workflow_dispatch:
@@ -45,14 +49,27 @@ jobs:
         run: |
           python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 --upgrade pip
           python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
+      - name: Run deterministic regression tests
+        timeout-minutes: 5
+        run: |
+          python -u test_scanner.py
+          python -u -m unittest discover -s tests -p "test_fund_universe.py"
+          python -u -m unittest discover -s tests -p "test_trade_horizon_ranking.py"
+          python -u -m unittest discover -s tests -p "test_market_classification.py"
       - name: Probe TSETMC market watch
         timeout-minutes: 2
         run: |
-          status=$(curl -L --retry 2 --retry-delay 2 --max-time 30 -sS -o /tmp/marketwatch.txt -w "%{http_code}" "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch")
+          status="000"
+          if status=$(curl -L --retry 1 --retry-delay 2 --connect-timeout 8 --max-time 12 -sS -o /tmp/marketwatch.txt -w "%{http_code}" "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"); then
+            :
+          else
+            status="000"
+            : > /tmp/marketwatch.txt
+          fi
           bytes=$(wc -c < /tmp/marketwatch.txt)
           echo "TSETMC HTTP ${status}; response bytes ${bytes}"
           if [ "${status}" != "200" ]; then
-            echo "::warning::TSETMC probe returned HTTP ${status}; scanner will record endpoint diagnostics."
+            echo "::warning::TSETMC probe returned HTTP ${status}; scanner will continue and record endpoint diagnostics."
           fi
       - name: Run full market scanner (30-minute cap)
         timeout-minutes: 30
