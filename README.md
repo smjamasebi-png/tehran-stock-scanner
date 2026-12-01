@@ -116,3 +116,47 @@ Reward/risk is calculated from the scenario's defined entry (the midpoint of a p
 range, or the breakout trigger) to its stop and target. It is a planning ratio before
 slippage, fees, liquidity constraints, gaps and partial fills; it is not a probability
 of success. A nominal 2R target does not mean a 2:1 expected return.
+
+
+## Non-blocking Codal enrichment and explicit market regime
+
+Codal is an optional enrichment step and is **disabled by default** so an
+unavailable Codal endpoint cannot delay or fail the market scan. Enable it
+explicitly with the GitHub Actions variable/environment setting
+`SCANNER_ENABLE_CODAL=true`. When enabled, the scan checks only a limited
+technical shortlist, uses short connection/read timeouts, and stops after a
+rate-limit or transport failure. Missing filings remain unavailable; they are
+never imputed as zero or treated as negative fundamentals. The core technical
+and market reports are generated independently.
+
+The market context reports TSE and equal-weight index 20/60-session returns,
+market and industry breadth, and a conservative bullish/mixed/bearish regime
+label. The label requires both broad market participation and at least one
+available benchmark direction; it is a screening filter, not a forecast.
+Industry breadth is calculated from available regular-stock snapshots; no
+unavailable sector index series is fabricated.
+
+## Remaining data limitations and handling
+
+- The legacy `old.tsetmc.com` history endpoint was unavailable during prior
+  checks (`legacy_records=0`, timeout). No legacy-vs-current source comparison
+  is claimed. The scanner uses the current TSETMC CDN history endpoint and
+  preserves source/audit metadata.
+- In the historical raw-data audit, 5,931 rows were inspected; 600 rows had
+  zero-volume or invalid-price data, 601 had invalid intraday ranges, and 1,015
+  had official closing prices outside the intraday high/low range. Of those,
+  415 had non-zero volume and a last-traded price inside the intraday range.
+  The implementation deliberately validates the last-traded price against the
+  range but does **not** reject a row solely because official close is outside
+  it, and never substitutes last price for official close.
+- TSETMC adjustment-event feeds and reference-price fallbacks are retained as
+  diagnostics, but remain source-reported/unverified. They do not prove complete
+  historical adjustment coverage or total-return accuracy. Until an independently
+  verified adjusted-price source is available, historical return/backtest results
+  around corporate actions must be interpreted cautiously.
+- Block/canceled-trade detail is kept as a lightweight audit warning/status; it
+  is not allowed to become a long-running dependency of the daily scan.
+- Historical universe membership, delisted-symbol survivorship, full point-in-time
+  sector/index constituents, and a complete point-in-time cancellation history
+  are not available from the current data sources. These cannot be honestly
+  marked as resolved without additional historical data.
