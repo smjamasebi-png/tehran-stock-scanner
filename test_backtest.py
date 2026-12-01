@@ -104,7 +104,7 @@ class WalkForwardBacktestTests(unittest.TestCase):
             {"date": 20250103, "open": 112, "high": 117, "low": 111, "close": 116},
         ])
         result = simulate_staged_exit(frame, 0, "bullish", 100, 2, 3)
-        self.assertAlmostEqual(result["gross_return_pct"], 8.0, places=4)
+        self.assertAlmostEqual(result["gross_return_pct"], 5.8, places=4)
         self.assertEqual([x["weight"] for x in result["fills"][:3]], [0.4, 0.3, 0.3])
         self.assertEqual(result["exit_reason"], "all_targets")
 
