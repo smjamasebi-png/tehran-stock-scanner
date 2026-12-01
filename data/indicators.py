@@ -234,67 +234,82 @@ def calculate_indicators(df):
                      (ema20 > ema20.shift(5)).astype(float)) / 2
     data["PULLBACK_QUALITY"] = proximity * trend_context
 
-    # Supertrend (ATR multiplier = 3)
-    midpoint = (high + low) / 2
-    basic_upper = midpoint + 3 * atr
-    basic_lower = midpoint - 3 * atr
-    final_upper = basic_upper.copy()
-    final_lower = basic_lower.copy()
+    # Supertrend (ATR multiplier = 3).
+    # Use detached NumPy arrays for all stateful writes. Repeated pandas
+    # scalar .iloc assignments in this hot path can enter pandas' native
+    # np_can_hold_element cast path; a full-market run previously segfaulted
+    # there. Preserve the same recurrence while assigning each result once.
+    close_values = close.to_numpy(dtype=float, copy=True)
+    high_values = high.to_numpy(dtype=float, copy=True)
+    low_values = low.to_numpy(dtype=float, copy=True)
+    basic_upper_values = (midpoint + 3 * atr).to_numpy(dtype=float, copy=True)
+    basic_lower_values = (midpoint - 3 * atr).to_numpy(dtype=float, copy=True)
 
+    final_upper_values = basic_upper_values.copy()
+    final_lower_values = basic_lower_values.copy()
     for i in range(1, len(data)):
-        if pd.isna(basic_upper.iloc[i]) or pd.isna(basic_lower.iloc[i]):
-            final_upper.iloc[i] = np.nan
-            final_lower.iloc[i] = np.nan
+        if not np.isfinite(basic_upper_values[i]) or not np.isfinite(basic_lower_values[i]):
+            final_upper_values[i] = np.nan
+            final_lower_values[i] = np.nan
             continue
-        prev_upper = final_upper.iloc[i - 1]
-        prev_lower = final_lower.iloc[i - 1]
-        if pd.isna(prev_upper) or basic_upper.iloc[i] < prev_upper or close.iloc[i - 1] > prev_upper:
-            final_upper.iloc[i] = basic_upper.iloc[i]
+        prev_upper = final_upper_values[i - 1]
+        prev_lower = final_lower_values[i - 1]
+        if (not np.isfinite(prev_upper)
+                or basic_upper_values[i] < prev_upper
+                or close_values[i - 1] > prev_upper):
+            final_upper_values[i] = basic_upper_values[i]
         else:
-            final_upper.iloc[i] = prev_upper
-        if pd.isna(prev_lower) or basic_lower.iloc[i] > prev_lower or close.iloc[i - 1] < prev_lower:
-            final_lower.iloc[i] = basic_lower.iloc[i]
+            final_upper_values[i] = prev_upper
+        if (not np.isfinite(prev_lower)
+                or basic_lower_values[i] > prev_lower
+                or close_values[i - 1] < prev_lower):
+            final_lower_values[i] = basic_lower_values[i]
         else:
-            final_lower.iloc[i] = prev_lower
+            final_lower_values[i] = prev_lower
 
-    supertrend = pd.Series(np.nan, index=data.index)
-    st_direction = pd.Series(0, index=data.index, dtype=int)
+    supertrend_values = np.full(len(data), np.nan, dtype=float)
+    st_direction_values = np.zeros(len(data), dtype=np.int64)
     for i in range(1, len(data)):
-        if pd.isna(final_upper.iloc[i]) or pd.isna(final_lower.iloc[i]):
+        upper = final_upper_values[i]
+        lower = final_lower_values[i]
+        if not np.isfinite(upper) or not np.isfinite(lower):
             continue
-        if pd.isna(supertrend.iloc[i - 1]):
-            if close.iloc[i] <= final_upper.iloc[i]:
-                supertrend.iloc[i] = final_upper.iloc[i]
-                st_direction.iloc[i] = -1
+        previous_supertrend = supertrend_values[i - 1]
+        previous_direction = st_direction_values[i - 1]
+        if not np.isfinite(previous_supertrend):
+            if close_values[i] <= upper:
+                supertrend_values[i] = upper
+                st_direction_values[i] = -1
             else:
-                supertrend.iloc[i] = final_lower.iloc[i]
-                st_direction.iloc[i] = 1
-        elif st_direction.iloc[i - 1] == -1:
-            if close.iloc[i] > final_upper.iloc[i]:
-                supertrend.iloc[i] = final_lower.iloc[i]
-                st_direction.iloc[i] = 1
+                supertrend_values[i] = lower
+                st_direction_values[i] = 1
+        elif previous_direction == -1:
+            if close_values[i] > upper:
+                supertrend_values[i] = lower
+                st_direction_values[i] = 1
             else:
-                supertrend.iloc[i] = final_upper.iloc[i]
-                st_direction.iloc[i] = -1
+                supertrend_values[i] = upper
+                st_direction_values[i] = -1
         else:
-            if close.iloc[i] < final_lower.iloc[i]:
-                supertrend.iloc[i] = final_upper.iloc[i]
-                st_direction.iloc[i] = -1
+            if close_values[i] < lower:
+                supertrend_values[i] = upper
+                st_direction_values[i] = -1
             else:
-                supertrend.iloc[i] = final_lower.iloc[i]
-                st_direction.iloc[i] = 1
-    data["SUPERTREND"] = supertrend
-    data["SUPERTREND_DIRECTION"] = st_direction
+                supertrend_values[i] = lower
+                st_direction_values[i] = 1
+    data["SUPERTREND"] = pd.Series(supertrend_values, index=data.index)
+    data["SUPERTREND_DIRECTION"] = pd.Series(st_direction_values, index=data.index)
 
-    # Parabolic SAR: continue state across invalid bars.
-    sar = pd.Series(np.nan, index=data.index, dtype=float)
-    sar_direction = pd.Series(0, index=data.index, dtype=int)
+    # Parabolic SAR: continue state across invalid bars. Keep recurrence state
+    # and outputs in NumPy arrays; never mutate pandas Series one scalar at a time.
+    sar_values = np.full(len(data), np.nan, dtype=float)
+    sar_direction_values = np.zeros(len(data), dtype=np.int64)
     valid_positions = np.flatnonzero(
-        high.notna().to_numpy()
-        & low.notna().to_numpy()
-        & close.notna().to_numpy()
-        & (high.to_numpy() > 0)
-        & (low.to_numpy() > 0)
+        np.isfinite(high_values)
+        & np.isfinite(low_values)
+        & np.isfinite(close_values)
+        & (high_values > 0)
+        & (low_values > 0)
     )
 
     step = 0.02
@@ -303,18 +318,18 @@ def calculate_indicators(df):
     if len(valid_positions) >= 2:
         first_pos = int(valid_positions[0])
         second_pos = int(valid_positions[1])
-        trend = 1 if close.iloc[second_pos] >= close.iloc[first_pos] else -1
+        trend = 1 if close_values[second_pos] >= close_values[first_pos] else -1
 
         if trend == 1:
-            current_sar = float(low.iloc[first_pos])
-            extreme_point = float(max(high.iloc[first_pos], high.iloc[second_pos]))
+            current_sar = float(low_values[first_pos])
+            extreme_point = float(max(high_values[first_pos], high_values[second_pos]))
         else:
-            current_sar = float(high.iloc[first_pos])
-            extreme_point = float(min(low.iloc[first_pos], low.iloc[second_pos]))
+            current_sar = float(high_values[first_pos])
+            extreme_point = float(min(low_values[first_pos], low_values[second_pos]))
 
         acceleration = step
-        sar.iloc[second_pos] = current_sar
-        sar_direction.iloc[second_pos] = trend
+        sar_values[second_pos] = current_sar
+        sar_direction_values[second_pos] = trend
         previous_valid_positions = [first_pos, second_pos]
 
         for pos_value in valid_positions[2:]:
@@ -324,39 +339,39 @@ def calculate_indicators(df):
 
             if trend == 1:
                 candidate = min(
-                    [candidate] + [float(low.iloc[p]) for p in prior_positions]
+                    [candidate] + [float(low_values[p]) for p in prior_positions]
                 )
-                if float(low.iloc[i]) < candidate:
+                if float(low_values[i]) < candidate:
                     trend = -1
                     current_sar = extreme_point
-                    extreme_point = float(low.iloc[i])
+                    extreme_point = float(low_values[i])
                     acceleration = step
                 else:
                     current_sar = candidate
-                    if float(high.iloc[i]) > extreme_point:
-                        extreme_point = float(high.iloc[i])
+                    if float(high_values[i]) > extreme_point:
+                        extreme_point = float(high_values[i])
                         acceleration = min(acceleration + step, max_step)
             else:
                 candidate = max(
-                    [candidate] + [float(high.iloc[p]) for p in prior_positions]
+                    [candidate] + [float(high_values[p]) for p in prior_positions]
                 )
-                if float(high.iloc[i]) > candidate:
+                if float(high_values[i]) > candidate:
                     trend = 1
                     current_sar = extreme_point
-                    extreme_point = float(high.iloc[i])
+                    extreme_point = float(high_values[i])
                     acceleration = step
                 else:
                     current_sar = candidate
-                    if float(low.iloc[i]) < extreme_point:
-                        extreme_point = float(low.iloc[i])
+                    if float(low_values[i]) < extreme_point:
+                        extreme_point = float(low_values[i])
                         acceleration = min(acceleration + step, max_step)
 
-            sar.iloc[i] = current_sar
-            sar_direction.iloc[i] = trend
+            sar_values[i] = current_sar
+            sar_direction_values[i] = trend
             previous_valid_positions.append(i)
 
-    data["SAR"] = sar
-    data["SAR_DIRECTION"] = sar_direction
+    data["SAR"] = pd.Series(sar_values, index=data.index)
+    data["SAR_DIRECTION"] = pd.Series(sar_direction_values, index=data.index)
 
     # Williams %R
     highest14 = high.rolling(14).max()
