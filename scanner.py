@@ -1130,9 +1130,16 @@ def main():
     print("STOCK CHART PACK:", json.dumps({
         "requested": len(stock_chart_candidates),
         "generated": stock_chart_report["charts_generated"],
+        "validated": stock_chart_report.get("charts_validated", 0),
         "failed": stock_chart_report["charts_failed"],
         "manifest": stock_chart_report["manifest_json"],
     }, ensure_ascii=False), flush=True)
+
+    # Release temporary refetches that are not part of the investor top-20 cache.
+    investor_codes = set(scored.head(TOP_N)["ins_code"].astype(str).str.strip())
+    for recovered_code in stock_chart_history_recovery.get("recovered_codes", []):
+        if recovered_code not in investor_codes:
+            chart_history_cache.pop(recovered_code, None)
 
     # Investor-ready deliverables: one narrative per top-20 symbol, transparent
     # horizon scorecards (1w through 20y), and a clean OHLC dashboard per symbol.
