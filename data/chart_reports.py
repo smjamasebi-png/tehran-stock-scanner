@@ -253,18 +253,27 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
         symbol = str(candidate.get("symbol", code)).strip() or code
         print(f"CHART_PROGRESS_START: {instrument_type} {index}/{total} {symbol}", flush=True)
         history = history_by_code.get(code)
+        chart_status = "failed"
+        chart_error = None
         if not code or history is None or history.empty:
-            errors.append({"symbol": symbol, "ins_code": code, "error": "history_not_available_in_chart_cache"})
+            chart_error = "history_not_available_in_chart_cache"
+            errors.append({"symbol": symbol, "ins_code": code, "error": chart_error})
         else:
             file_name = f"{_safe_name(symbol)}_{_safe_name(code)}.png"
             target = root / file_name
             try:
-                manifest.append(render_symbol_chart(
+                rendered = render_symbol_chart(
                     history, symbol, code, target,
                     candidate.get("trade_plan") if instrument_type == "stock" else None,
-                ))
+                )
+                manifest.append(rendered)
+                chart_status = "generated_and_validated" if rendered.get("file_validation", {}).get("valid") else "generated_but_not_validated"
+                if chart_status != "generated_and_validated":
+                    chart_error = "png_validation_missing_or_failed"
+                    errors.append({"symbol": symbol, "ins_code": code, "error": chart_error})
             except Exception as exc:
-                errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
+                chart_error = f"{type(exc).__name__}: {exc}"
+                errors.append({"symbol": symbol, "ins_code": code, "error": chart_error})
         # Persist a partial manifest after each instrument so a timed-out
         # chart stage still leaves an auditable record of completed work.
         partial_manifest = {
@@ -286,7 +295,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
                 progress_callback(instrument_type, index, total, symbol)
             except Exception:
                 pass
-        print(f"CHART_PROGRESS_END: {instrument_type} {index}/{total} {symbol}", flush=True)
+        print(f"CHART_PROGRESS_END: {instrument_type} {index}/{total} {symbol} status={chart_status} error={chart_error or "none"}", flush=True)
 
     manifest_path = root / "chart_manifest.json"
     manifest_path.write_text(json.dumps({
