@@ -34,7 +34,7 @@ class InvestorPresentationTests(unittest.TestCase):
             "price_patterns": {"elliott": [], "classical": []},
             "price_action": {"market_structure": {"trend": "bullish", "events": []}},
             "fibonacci": {"retracements": []},
-            "trade_plan": {},
+            "trade_plan": {"breakout_retest_zone_low": 990, "breakout_retest_zone_high": 1010, "breakout_trigger": 1020, "breakout_stop_loss": 970, "breakout_target_1_zone_low": 1060, "breakout_target_1_zone_high": 1070, "breakout_target_2_zone_low": 1100, "breakout_target_2_zone_high": 1110, "breakout_reward_risk_target_1": 2.0, "breakout_reward_risk_target_2": 3.0, "support_20": 950, "resistance_20": 1050, "atr_14": 20, "pullback_entry_status": "available"},
         }
         paragraph = _paragraph(candidate, [{"horizon": "20y", "score": None}])
         self.assertIn("شمارش موج ایمپالس معتبر شناسایی نشده", paragraph)
