@@ -1,0 +1,67 @@
+"""Conservative classification of market-3 suffix instruments.
+
+Only explicit TSETMC market metadata or a user-confirmed override can classify
+an instrument as TAL. Ambiguous suffix-3 rows are retained in a separate audit
+universe and are never silently scored as regular shares.
+"""
+from __future__ import annotations
+
+import re
+import pandas as pd
+
+CONFIRMED_TAL_SYMBOLS = {"کاذر3"}
+TAL_TITLE_MARKERS = ("معاملات پایانی", "معاملات پاياني", "tal")
+REGULAR_TITLE_MARKERS = (
+    "معاملات پیوسته", "معاملات پيوسته", "تابلوی اصلی", "تابلوي اصلي",
+    "بازار اول", "بازار دوم", "بازار پایه", "بازار پايه",
+    "بورس", "فرابورس",
+)
+
+
+def normalize_text(value) -> str:
+    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    return text.translate(str.maketrans({"۳": "3", "٣": "3", "۰": "0", "٠": "0"}))
+
+
+def classify_market3_instruments(instruments: pd.DataFrame):
+    """Return (regular, confirmed_tal, unresolved_suffix3, audit)."""
+    frame = instruments.copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame()
+    if frame.empty:
+        empty = frame.copy()
+        return empty, empty, empty, {
+            "common_stock_count": 0, "regular_count": 0, "confirmed_tal_count": 0,
+            "unresolved_suffix3_count": 0, "confirmed_tal_symbols": [],
+            "unresolved_suffix3_symbols": [], "classification_method": "explicit_metadata_and_verified_override",
+        }
+
+    regular_idx, tal_idx, unresolved_idx = [], [], []
+    for idx, row in frame.iterrows():
+        symbol = normalize_text(row.get("symbol", ""))
+        if not symbol.endswith("3"):
+            regular_idx.append(idx)
+            continue
+        normalized_symbol = symbol.replace(" ", "")
+        title = normalize_text(row.get("cgrValCotTitle", "")).lower()
+        if normalized_symbol in CONFIRMED_TAL_SYMBOLS or any(marker in title for marker in TAL_TITLE_MARKERS):
+            tal_idx.append(idx)
+        elif any(marker in title for marker in REGULAR_TITLE_MARKERS):
+            regular_idx.append(idx)
+        else:
+            unresolved_idx.append(idx)
+
+    regular = frame.loc[regular_idx].copy().reset_index(drop=True)
+    tal = frame.loc[tal_idx].copy().reset_index(drop=True)
+    unresolved = frame.loc[unresolved_idx].copy().reset_index(drop=True)
+    audit = {
+        "common_stock_count": int(len(frame)),
+        "regular_count": int(len(regular)),
+        "confirmed_tal_count": int(len(tal)),
+        "unresolved_suffix3_count": int(len(unresolved)),
+        "confirmed_tal_symbols": sorted(tal.get("symbol", pd.Series(dtype=str)).astype(str).tolist()),
+        "unresolved_suffix3_symbols": sorted(unresolved.get("symbol", pd.Series(dtype=str)).astype(str).tolist()),
+        "classification_method": "explicit_metadata_and_verified_override",
+        "user_confirmed_tal_overrides": sorted(CONFIRMED_TAL_SYMBOLS),
+        "tal_title_markers": list(TAL_TITLE_MARKERS),
+        "regular_title_markers": list(REGULAR_TITLE_MARKERS),
+    }
+    return regular, tal, unresolved, audit
