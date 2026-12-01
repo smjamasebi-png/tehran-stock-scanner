@@ -21,7 +21,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json",
 def main():
     all_rows = {}
     market_summaries = {}
-    for market_code in (0, 1, 2, 4):
+    for market_code in (0, 1, 2, 4, 18):
         params = dict(PARAMS)
         params["market"] = str(market_code)
         response = requests.get(f"{BASE}/ClosingPrice/GetMarketWatch",
@@ -42,9 +42,10 @@ def main():
                 all_rows[code] = row
         market_summaries[str(market_code)] = {
             "raw_rows": len(rows),
+            "yval_counts_all_instruments": dict(sorted(Counter(str(r.get("yVal", r.get("yval", "MISSING"))) for r in rows).items())),
+            "flow_counts_all_instruments": dict(sorted(Counter(str(r.get("flow", "MISSING")) for r in rows).items())),
             "common_stock_yval_300_unique_inscodes": len(unique),
-            "flow_counts": dict(sorted(Counter(str(r.get("flow", "MISSING")) for r in unique.values()).items())),
-            "flow_title_counts": dict(sorted(Counter(str(r.get("flowTitle", "MISSING")) for r in unique.values()).items())),
+            "common_stock_flow_counts": dict(sorted(Counter(str(r.get("flow", "MISSING")) for r in unique.values()).items())),
         }
 
     stocks = list(all_rows.values())
@@ -58,7 +59,7 @@ def main():
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
-        "requested_market_codes": [0, 1, 2, 4],
+        "requested_market_codes": [0, 1, 2, 4, 18],
         "per_market_parameter": market_summaries,
         "union_common_stock_yval_300_unique_inscodes": len(stocks),
         "union_flow_counts": count("flow"),
