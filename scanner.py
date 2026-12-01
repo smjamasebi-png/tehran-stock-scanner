@@ -30,6 +30,7 @@ from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
+from data.chart_reports import generate_chart_pack
 
 
 MIN_HISTORY = 60
@@ -780,6 +781,13 @@ def main():
     print("CODAL DISCLOSURE DISCOVERY:", json.dumps(codal_ingestion, ensure_ascii=False), flush=True)
     breadth_snapshot = market_breadth(market)
     breadth_snapshot["market_regime"] = classify_market_regime(breadth_snapshot, benchmark_status)
+    chart_history_cache = {
+        str(item.get("ins_code", "")).strip(): item.get("_indicators")
+        for item in results
+        if str(item.get("ins_code", "")).strip()
+        and isinstance(item.get("_indicators"), pd.DataFrame)
+        and not item.get("_indicators").empty
+    }
     for item in results:
         advanced = item.get("advanced_analysis")
         if isinstance(advanced, dict):
@@ -860,6 +868,29 @@ def main():
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     candidate_lists = build_candidate_lists(scored, REPORT_DIR)
     report["summary"]["candidate_lists"] = candidate_lists
+
+    # Render charts for the union of the top-20 list and the independent
+    # ready-for-entry-review list (which can include names outside top 20).
+    stock_chart_candidates = []
+    seen_stock_codes = set()
+    for list_name in ("top_20_stocks", "ready_for_entry_review_10"):
+        for candidate in candidate_lists.get("lists", {}).get(list_name, []):
+            code = str(candidate.get("ins_code", "")).strip()
+            if code and code not in seen_stock_codes:
+                seen_stock_codes.add(code)
+                stock_chart_candidates.append(candidate)
+    stock_chart_report = generate_chart_pack(
+        stock_chart_candidates, chart_history_cache,
+        REPORT_DIR / "charts" / "stocks", "stock",
+    )
+    report["summary"]["stock_chart_report"] = stock_chart_report
+    print("STOCK CHART PACK:", json.dumps({
+        "requested": len(stock_chart_candidates),
+        "generated": stock_chart_report["charts_generated"],
+        "failed": stock_chart_report["charts_failed"],
+        "manifest": stock_chart_report["manifest_json"],
+    }, ensure_ascii=False), flush=True)
+
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
     summary = report["summary"]
@@ -878,6 +909,36 @@ def main():
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
+
+    # Fund charts use the same price-channel/scenario engine but remain in
+    # a separate output directory and are never mixed with stock rankings.
+    fund_chart_candidates = fund_summary.get("candidates", [])
+    fund_chart_history_cache = {}
+    for candidate in fund_chart_candidates:
+        code = str(candidate.get("ins_code", "")).strip()
+        if not code:
+            continue
+        try:
+            raw_fund_history = get_daily_history(code, pause=0, preserve_invalid=True)
+            valid_fund_history, _ = prepare_valid_history(raw_fund_history)
+            if len(valid_fund_history) >= 60:
+                fund_chart_history_cache[code] = calculate_indicators(valid_fund_history)
+        except Exception as exc:
+            print(f"FUND CHART HISTORY ERROR {candidate.get('symbol', code)}: {type(exc).__name__}: {exc}", flush=True)
+    fund_chart_report = generate_chart_pack(
+        fund_chart_candidates, fund_chart_history_cache,
+        REPORT_DIR / "charts" / "funds", "fund",
+    )
+    fund_summary["chart_report"] = fund_chart_report
+    (REPORT_DIR / "fund_summary.json").write_text(
+        json.dumps(fund_summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("FUND CHART PACK:", json.dumps({
+        "requested": len(fund_chart_candidates),
+        "generated": fund_chart_report["charts_generated"],
+        "failed": fund_chart_report["charts_failed"],
+        "manifest": fund_chart_report["manifest_json"],
+    }, ensure_ascii=False), flush=True)
     print("\nFUND SCAN SUMMARY")
     print("Fund units scanned:", fund_summary["fund_units_scanned"])
     print("Funds scored:", fund_summary["funds_scored"])
