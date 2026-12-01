@@ -624,3 +624,24 @@ making another code change.
   the regular-stock count, TAL count, requested fund groups, artifacts and
   30-minute cap. If it fails, inspect the next exact symbol/stage.
 - PR #1 remains open/draft/unmerged; PR #4 remains open/unmerged. Do not merge.
+
+
+### TAL split validation update
+
+- The final regression-test commit `49df778a30bf97c29c1a9691fe78074ca5ee4c56`
+  passed both suites:
+  - Technical Scoring Tests:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626441967
+  - Test Market Data:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626441870
+- The earlier Test Market Data run on code-only commit `3489ea4`
+  failed because it ran the pre-update assertion that expected the old
+  universe-count schema. The subsequent test commit updated the assertion and
+  added explicit ASCII/Persian suffix-3 cases; both final suites passed.
+- Full scanner on the TAL-split code commit `3489ea404540bda1429f2dfefc7a09c12c1f5d32`
+  is running:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626433224
+  Job `142569276678`; setup, dependencies and TSETMC probe passed. Scanner
+  step is in progress. Logs are not yet available from the GitHub log endpoint.
+- Test success verifies the split helper and regression cases only. It does
+  not yet verify a full-market run or resolve the prior native crash.
