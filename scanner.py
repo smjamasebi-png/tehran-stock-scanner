@@ -844,7 +844,20 @@ def main():
     _write_scan_progress("market_watch_complete", instruments=len(all_instruments))
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
-    # Resolve blank market-title metadata for suffix-3 common stocks using the\n    # official instrument search endpoint. A result is accepted only on exact insCode.\n    common_stock_universe = all_instruments[\n        pd.to_numeric(all_instruments["yVal"], errors="coerce") == COMMON_STOCK_YVAL\n    ].copy().reset_index(drop=True)\n    common_stock_universe, market3_metadata_audit = enrich_market3_metadata(\n        common_stock_universe, get_instrument_search\n    )\n    title_by_code = common_stock_universe.set_index("ins_code")["cgrValCotTitle"].to_dict()\n    all_instruments["cgrValCotTitle"] = all_instruments["ins_code"].map(title_by_code).combine_first(\n        all_instruments.get("cgrValCotTitle", pd.Series(index=all_instruments.index, dtype=object))\n    )\n    universe_counts = count_instrument_universes(all_instruments)\n    # TAL is a separate market-3 instrument, not an ordinary continuous-market
+    # Resolve blank market-title metadata for suffix-3 common stocks using the
+    # official instrument search endpoint. A result is accepted only on exact insCode.
+    common_stock_universe = all_instruments[
+        pd.to_numeric(all_instruments["yVal"], errors="coerce") == COMMON_STOCK_YVAL
+    ].copy().reset_index(drop=True)
+    common_stock_universe, market3_metadata_audit = enrich_market3_metadata(
+        common_stock_universe, get_instrument_search
+    )
+    title_by_code = common_stock_universe.set_index("ins_code")["cgrValCotTitle"].to_dict()
+    all_instruments["cgrValCotTitle"] = all_instruments["ins_code"].map(title_by_code).combine_first(
+        all_instruments.get("cgrValCotTitle", pd.Series(index=all_instruments.index, dtype=object))
+    )
+    universe_counts = count_instrument_universes(all_instruments)
+    # TAL is a separate market-3 instrument, not an ordinary continuous-market
     # trade. Split its market-3 ticker rows before any daily-history scoring.
     # Keep the rows available as a separate audit universe; do not merge their
     # prices or volumes into the underlying regular-market ticker.
@@ -852,6 +865,7 @@ def main():
         all_instruments["yVal"] == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
     market, tal_market, unresolved_market3, market3_audit = split_tal_instruments(common_stock_universe)
+    market3_audit["metadata_enrichment"] = market3_metadata_audit
     market = market.reset_index(drop=True)
     tal_market = tal_market.reset_index(drop=True)
     unresolved_market3 = unresolved_market3.reset_index(drop=True)
@@ -861,6 +875,9 @@ def main():
     unresolved_market3.to_csv(REPORT_DIR / "unclassified_suffix3_instruments.csv", index=False, encoding="utf-8-sig")
     (REPORT_DIR / "market3_classification_audit.json").write_text(
         json.dumps(market3_audit, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (REPORT_DIR / "market3_metadata_enrichment_audit.json").write_text(
+        json.dumps(market3_metadata_audit, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
     funds, fund_universe_filter = build_target_fund_universe(all_instruments)
@@ -1097,7 +1114,8 @@ def main():
     ].sort_values(["score", "available_points"], ascending=[False, False])
     display = scored.head(TOP_N)
 
-    print("\nTOP TECHNICAL CANDIDATES")
+    print("
+TOP TECHNICAL CANDIDATES")
     if display.empty:
         print("No symbols had sufficient validated data for scoring.")
     else:
@@ -1106,14 +1124,16 @@ def main():
             "points", "available_points",
         ]
         print(display[columns].to_string(index=False))
-        print("\nTRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
+        print("
+TRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
         for _, item in display.iterrows():
             plan = item.get("trade_plan")
             quality = item.get("signal_quality_score")
             composite = item.get("composite_score")
             coverage = item.get("composite_coverage_pct")
             print(
-                f"\n{item['symbol']} | technical={item.get('score')} | "
+                f"
+{item['symbol']} | technical={item.get('score')} | "
                 f"signal_quality={quality} ({item.get('signal_quality_label', 'unavailable')}) | "
                 f"composite={composite} | coverage={coverage}%"
             )
@@ -1220,7 +1240,8 @@ def main():
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
     summary = report["summary"]
-    print("\nSCAN SUMMARY")
+    print("
+SCAN SUMMARY")
     print("Market instruments:", summary["market_instruments"])
     print("Scored symbols:", summary["scored_symbols"])
     print("Strong:", summary["strong_symbols"])
@@ -1229,7 +1250,8 @@ def main():
     print("Errors:", summary["errors"])
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
-    print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
+    print("
+Separate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
     fund_scan_started = time.perf_counter()
     _write_scan_progress("fund_scan_start", funds=len(funds))
     print("Scanning fund units separately (yVal=303)...", flush=True)
@@ -1272,7 +1294,8 @@ def main():
         "failed": fund_chart_report["charts_failed"],
         "manifest": fund_chart_report["manifest_json"],
     }, ensure_ascii=False), flush=True)
-    print("\nFUND SCAN SUMMARY")
+    print("
+FUND SCAN SUMMARY")
     print("Fund units scanned:", fund_summary["fund_units_scanned"])
     print("Funds scored:", fund_summary["funds_scored"])
     print("Strong funds:", fund_summary["strong_funds"])
