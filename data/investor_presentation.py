@@ -308,17 +308,42 @@ def _score_multi_timeframe_structure(history: pd.DataFrame) -> dict:
 
 
 def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
+    from matplotlib.collections import PolyCollection
+
     data = frame.tail(max_bars).reset_index(drop=True)
     if data.empty:
         ax.set_title(title + " | داده کافی نیست")
         return
-    for i, row in data.iterrows():
-        o, h, l, c = [float(row[k]) for k in ("open", "high", "low", "close")]
-        ax.vlines(i, l, h, linewidth=0.7)
-        bottom, height = min(o, c), max(abs(c-o), max(abs(c), 1.0)*0.0005)
-        ax.add_patch(__import__("matplotlib").patches.Rectangle(
-            (i-0.28, bottom), 0.56, height, fill=(c >= o), alpha=0.65, linewidth=0.45
+
+    # Batch all candle bodies into one collection instead of creating hundreds
+    # of individual Rectangle patches per panel. This avoids excessive native
+    # Matplotlib path/Bezier work during 20 multi-panel investor dashboards.
+    highs = pd.to_numeric(data["high"], errors="coerce").to_numpy(dtype=float)
+    lows = pd.to_numeric(data["low"], errors="coerce").to_numpy(dtype=float)
+    opens = pd.to_numeric(data["open"], errors="coerce").to_numpy(dtype=float)
+    closes = pd.to_numeric(data["close"], errors="coerce").to_numpy(dtype=float)
+    x = np.arange(len(data), dtype=float)
+    ax.vlines(x, lows, highs, linewidth=0.7)
+
+    bodies = []
+    facecolors = []
+    for i, (o, h, low, close_value) in enumerate(zip(opens, highs, lows, closes)):
+        if not all(math.isfinite(value) for value in (o, h, low, close_value)):
+            continue
+        bottom = min(o, close_value)
+        height = max(abs(close_value-o), max(abs(close_value), 1.0)*0.0005)
+        top = bottom + height
+        bodies.append([
+            (i-0.28, bottom), (i-0.28, top),
+            (i+0.28, top), (i+0.28, bottom),
+        ])
+        facecolors.append("C0" if close_value >= o else "none")
+    if bodies:
+        ax.add_collection(PolyCollection(
+            bodies, facecolors=facecolors, edgecolors="C0",
+            linewidths=0.45, alpha=0.65,
         ))
+
     close = data["close"].astype(float)
     if len(close) >= 20:
         ax.plot(np.arange(len(close)), close.rolling(20).mean(), linewidth=0.9, label="SMA20")
