@@ -220,6 +220,24 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     }
 
 
+def extract_horizon_history_cache(results: list[dict]) -> dict:
+    """Retain compact 120-session OHLCV history for every scanned symbol.
+
+    Indicator frames remain capped to TOP_N for memory-safe chart rendering;
+    horizon ranking needs a compact price/volume window for the whole universe.
+    """
+    cache = {}
+    for item in results:
+        code = str(item.get("ins_code", "")).strip()
+        history = item.pop("_horizon_history", None)
+        if (
+            code and isinstance(history, pd.DataFrame) and not history.empty
+            and {"date", "close", "volume"}.issubset(history.columns)
+        ):
+            cache[code] = history[["date", "close", "volume"]].tail(120).copy()
+    return cache
+
+
 def _symbol_stage(symbol: str, stage: str) -> None:
     """Emit a flushed breadcrumb so a native crash can be tied to one symbol and stage."""
     print(f"SYMBOL_STAGE: {symbol} | {stage} | {datetime.now(timezone.utc).isoformat()}", flush=True)
@@ -262,6 +280,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         history, audit = prepare_valid_history(raw)
         symbol_events = corporate_action_events if isinstance(corporate_action_events, dict) else {}
         history, adjustment_audit = apply_inferred_price_adjustments(history, symbol_events)
+        result["_horizon_history"] = history[["date", "close", "volume"]].tail(120).copy()
         result["history_records"] = len(history)
         result["history_quality_status"] = audit.get("history_quality_status", "insufficient")
         result["audit"] = audit
@@ -1020,6 +1039,11 @@ def main():
         and isinstance(item.get("_indicators"), pd.DataFrame)
         and not item.get("_indicators").empty
     }
+    horizon_history_cache = extract_horizon_history_cache(results)
+    print(
+        f"HORIZON_HISTORY_CACHE: {len(horizon_history_cache)} symbols with compact 120-session history",
+        flush=True,
+    )
     for item in results:
         advanced = item.get("advanced_analysis")
         if isinstance(advanced, dict):
@@ -1113,7 +1137,7 @@ def main():
 
     # Independent rankings for the requested 1-2 week and 3-6 month horizons.
     # Attached daily trade plans remain references, not horizon-optimized plans.
-    trade_horizon_report = build_trade_horizon_rankings(scored, chart_history_cache, REPORT_DIR)
+    trade_horizon_report = build_trade_horizon_rankings(scored, horizon_history_cache, REPORT_DIR)
     report["summary"]["trade_horizon_rankings"] = {
         "summary_json": trade_horizon_report["summary_json"],
         "rankings": {
