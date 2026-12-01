@@ -325,6 +325,8 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
     pa = _obj(candidate.get("price_action"))
     fib = _obj(candidate.get("fibonacci"))
     flow = _obj(candidate.get("money_flow"))
+    divergences = _obj(candidate.get("divergences"))
+    advanced = _obj(candidate.get("advanced_analysis"))
     fundamental = _obj(candidate.get("fundamental_analysis"))
     plan = _obj(candidate.get("trade_plan"))
     elliott = patterns.get("elliott") or []
@@ -338,6 +340,19 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
     adjustment_status = history_horizons.get("adjustment_status", "not_verified")
     elliott_diag = patterns.get("elliott_diagnostics") or {}
     integrity = _obj(candidate.get("data_integrity"))
+    mtf = _obj(advanced.get("multi_timeframe"))
+    risk = _obj(advanced.get("risk"))
+    vp = _obj(advanced.get("volume_profile"))
+    rs = _obj(advanced.get("relative_strength"))
+    benchmark_rows = rs.get("benchmarks") or {}
+    rs_parts = []
+    for benchmark_name, benchmark in benchmark_rows.items():
+        windows = (benchmark or {}).get("windows") or {}
+        excess = (windows.get("60") or {}).get("excess_return_pct")
+        if excess is not None:
+            rs_parts.append(f"{benchmark_name} مازاد بازده ۶۰روزه {_fmt(excess,2)}٪")
+    divergence_signals = divergences.get("signals") or []
+    divergence_text = "، ".join(f"{x.get('name')} روی {x.get('oscillator')} ({x.get('bars_since_confirmation')} جلسه قبل)" for x in divergence_signals) or "واگرایی تأییدشده اخیر ثبت نشده"
     confirmed = [x for x in classical if x.get("status") == "confirmed"]
     active_elliott = [x for x in elliott if x.get("status") in {"forming", "confirmed_candidate", "completed_unconfirmed"}]
     fib_levels = fib.get("retracements") or []
