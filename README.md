@@ -75,10 +75,11 @@ and corporate-action adjustment status before acting.
 
 ## Multi-horizon history and corporate-action diagnostics
 
-For each instrument, the scanner now reports actual daily-record coverage over rolling
-3-month, 6-month, 1-year, 3-year and 5-year windows. Each available window receives
-an independent technical diagnostic score; unavailable windows remain null and show
-their actual record count. The scanner also reports the oldest/latest available dates
+For each instrument, the scanner reports actual daily-record coverage over rolling
+1-week, 1-month, 3-month, 6-month, 1-year, 3-year, 5-year, 10-year, 15-year and
+20-year windows. These are diagnostic return/trend/coverage views; the core
+indicator score is not recalculated independently for every horizon. Unavailable
+windows remain null and show their actual record count. The scanner also reports the oldest/latest available dates
 and approximate calendar years available. It does not claim five years of coverage
 when TSETMC returns less history.
 
@@ -104,6 +105,30 @@ certified, so the status remains **source-reported / unverified**. They do not
 replace Codal notice validation or an independently verified total-return adjusted
 price series. The inferred fallback must not be treated as verified for historical
 return/backtest calculations.
+
+## Staged-exit walk-forward experiment
+
+Alongside the historical fixed-close baseline, the backtest now runs a separate
+mechanical staged-exit experiment. It enters at the next session open, sets an
+initial stop at 1.5 x ATR(14) measured on the signal date (with a conservative
+2% price fallback only if ATR is unavailable), and allocates 40%/30%/30% of
+position size to 2R/3R/4R targets. Any remainder exits at the end of the tested
+5/10/20-session horizon.
+
+Daily OHLC cannot reveal the true intraday path. If a bar touches both stop and
+target, the simulation assumes the stop happened first. A gap through the stop
+fills at the open; target fills are conservatively assumed at the target price.
+This still does not model price-limit queues, order-book depth, partial real fills,
+market impact or exchange execution priority. The staged result is therefore a
+stress-test approximation, not an executable strategy or a claim of achievable
+returns.
+
+The runner exports `backtest_staged_exit_summary.csv` and
+`backtest_cost_sensitivity.csv`. Composite-score results are also pooled into
+`composite_score_pooled_calibration.csv` to reveal whether higher score buckets
+actually show stronger forward returns. These pooled buckets remain shortlist-
+biased, overlapping time-series observations; they are diagnostics only. The
+weights and score thresholds are not automatically refit from this sample.
 
 ## Reward-to-risk reporting
 
