@@ -405,6 +405,37 @@ def analyze_fund_symbol(symbol_row: pd.Series) -> dict:
         return result
 
 
+def _build_multi_horizon_rows(frame: pd.DataFrame, instrument_type: str) -> list[dict]:
+    """Flatten rolling horizon diagnostics and long regression channels for CSV."""
+    rows = []
+    if frame is None or frame.empty:
+        return rows
+    for _, item in frame.iterrows():
+        report = item.get("history_horizons")
+        if not isinstance(report, dict):
+            continue
+        base = {
+            "instrument_type": instrument_type,
+            "symbol": str(item.get("symbol", "")),
+            "ins_code": str(item.get("ins_code", "")),
+            "latest_date": report.get("latest_date", item.get("date")),
+            "oldest_date": report.get("oldest_date"),
+            "calendar_years_available": report.get("calendar_years_available"),
+            "adjustment_status": report.get("adjustment_status", item.get("corporate_actions_status", "not_verified")),
+        }
+        for horizon, metrics in (report.get("horizons") or {}).items():
+            rows.append({
+                **base, "view_type": "rolling_horizon", "horizon": horizon,
+                **(metrics if isinstance(metrics, dict) else {}),
+            })
+        for horizon, metrics in (report.get("channels") or {}).items():
+            rows.append({
+                **base, "view_type": "regression_channel", "horizon": horizon,
+                **(metrics if isinstance(metrics, dict) else {}),
+            })
+    return rows
+
+
 def _write_fund_reports(frame: pd.DataFrame) -> dict:
     """Write fund-only ranking artifacts, never mixing funds with stocks."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -414,6 +445,10 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
     display = scored.head(TOP_N).copy()
     csv_path = REPORT_DIR / "fund_candidates.csv"
     display.to_csv(csv_path, index=False, encoding="utf-8-sig")
+    horizon_csv_path = REPORT_DIR / "fund_multi_horizon_diagnostics.csv"
+    pd.DataFrame(_build_multi_horizon_rows(display, "fund")).to_csv(
+        horizon_csv_path, index=False, encoding="utf-8-sig"
+    )
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "fund_units_scanned": int(len(frame)),
@@ -424,6 +459,7 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
         "errors": int(frame["error"].notna().sum()) if not frame.empty else 0,
         "top_n": int(len(display)),
         "nav_status": "not_included_no_verified_nav_feed",
+        "multi_horizon_diagnostics_csv": str(horizon_csv_path),
         "notes": [
             "This is a fund-only ranking and is not mixed with common-stock technical scores.",
             "NAV premium/discount is not included because no verified NAV feed is connected.",
@@ -443,7 +479,8 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
         summary["candidates"].append(item)
     json_path = REPORT_DIR / "fund_summary.json"
     json_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"csv": str(csv_path), "json": str(json_path), "summary": summary}
+    return {"csv": str(csv_path), "json": str(json_path),
+            "multi_horizon_csv": str(horizon_csv_path), "summary": summary}
 
 
 def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
@@ -490,6 +527,10 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
                 )
     csv_path = REPORT_DIR / "top_candidates.csv"
     display.to_csv(csv_path, index=False, encoding="utf-8-sig")
+    horizon_csv_path = REPORT_DIR / "stock_multi_horizon_diagnostics.csv"
+    pd.DataFrame(_build_multi_horizon_rows(summary_display, "stock")).to_csv(
+        horizon_csv_path, index=False, encoding="utf-8-sig"
+    )
 
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -501,6 +542,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         "insufficient_history": int((frame["rating"] == "insufficient_history").sum()),
         "errors": int((frame["rating"] == "error").sum()),
         "top_n": int(min(TOP_N, len(display))),
+        "multi_horizon_diagnostics_csv": str(horizon_csv_path),
         "candidates": [],
         "market_context": market_context or {"status": "not_available"},
         "notes": [
@@ -556,7 +598,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         json.dumps(summary, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    return {"csv": str(csv_path), "json": str(json_path), "summary": summary}
+    return {"csv": str(csv_path), "json": str(json_path),
+            "multi_horizon_csv": str(horizon_csv_path), "summary": summary}
 
 
 def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
