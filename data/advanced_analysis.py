@@ -24,7 +24,13 @@ def _valid_ohlcv(history: pd.DataFrame) -> pd.DataFrame:
     data = data[(data["high"] >= data["low"]) &
                 data["open"].between(data["low"], data["high"]) &
                 data["close"].between(data["low"], data["high"])]
-    return data.drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
+    # prepare_valid_history() already supplies ascending, de-duplicated dates.
+    # Preserve that fast path instead of invoking pandas/numpy argsort for every
+    # diagnostic (the scanner calls this from concurrent symbol workers).
+    data = data.drop_duplicates("date", keep="last")
+    if not data["date"].is_monotonic_increasing:
+        data = data.sort_values("date", kind="mergesort")
+    return data.reset_index(drop=True)
 
 
 def multi_timeframe_trend(history: pd.DataFrame) -> dict:
