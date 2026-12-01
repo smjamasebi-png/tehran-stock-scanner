@@ -50,7 +50,8 @@ Unavailable pillars are excluded from the weighted mean and lower the reported e
 - `reports/watchlist_5.csv`
 - `reports/top_candidates.csv`
 - `reports/scan_summary.json`
-- Separate fund-only outputs and walk-forward backtest artifacts, including composite-score bucket summaries (`reports/composite_score_walkforward_buckets.csv`).
+- Separate fund-only outputs, plus `reports/stock_multi_horizon_diagnostics.csv` and `reports/fund_multi_horizon_diagnostics.csv` with flattened rolling horizons and regression-channel diagnostics.
+- Walk-forward backtest artifacts, including staged exits, liquidity participation, cost sensitivity and pooled composite-score bucket summaries.
 
 
 
