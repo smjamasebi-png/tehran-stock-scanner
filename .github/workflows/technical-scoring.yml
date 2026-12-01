@@ -56,3 +56,6 @@ jobs:
 
       - name: Run three-list candidate report tests
         run: python test_candidate_lists.py
+
+      - name: Run automatic chart report tests
+        run: python test_chart_reports.py
