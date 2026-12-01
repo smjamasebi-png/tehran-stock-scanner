@@ -468,3 +468,42 @@ Inspect run `46622863549` after completion. If it succeeds, verify all 674
 common stocks, only the requested fund groups, report contents, and total
 runtime. If it fails, capture the new last symbol/stage and stack before
 making another code change.
+
+
+## Follow-up checkpoint — 2026-12-01 (run 46622863549 failed)
+
+- Full scan on mitigation commit `392cb272d32bbd355009a419efa7b4b6f6213ef3`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46622863549
+  completed with failure. Job `142556872231`, scan step failed with exit
+  code 139 (native segmentation fault); TSETMC probe, dependency installation,
+  and artifact upload all succeeded.
+- The mitigation did change the failure location/progress:
+  - The prior run failed after 576/674 at symbol `دتماد`, stage
+    `indicators_start`, stack frame pandas `internals/managers.py:363 apply`.
+  - This run reached 155/674 before failing, with last symbol `بکاب`,
+    last breadcrumb `indicators_start`, and faulthandler's final visible
+    native frame in `pandas/core/internals/blocks.py`.
+  - The 0:05:00 message is the configured faulthandler periodic traceback
+    dump, not the GitHub job timeout. The actual failure is exit 139 at
+    approximately 5 minutes, not the 30-minute scanner timeout.
+- Important: the frame-wide `DataFrame.replace` operation was removed, but
+  the crash persists. This disproves the idea that this one call alone was
+  the root cause. The new per-column cleanup performs pandas column
+  assignment (`data[column] = values`) only for columns containing
+  infinities; that assignment is now a candidate because the latest visible
+  frame is in pandas `blocks.py`, but it is not proven. A broader pandas/
+  NumPy native instability or another indicator operation remains possible.
+- Indicator Tests, Test Market Data and Technical Scoring Tests all passed
+  on commit `392cb27`; these unit/integration tests do not reproduce the
+  full-market native crash.
+- Partial reports artifact:
+  `tehran-stock-screener-reports`, artifact ID `15474046297`, expires
+  2026-12-15. It contains four files and was uploaded successfully.
+- Do not claim the mitigation fixed the crash. Next investigation should
+  isolate the failing cleanup/indicator operation with a focused diagnostic
+  for symbol `بکاب` and compare against an ordinary healthy symbol, while
+  retaining the full indicator set. Avoid random dependency upgrades or
+  removing features. Consider a clean process per instrument / process
+  isolation if native library state accumulates across hundreds of symbols.
+- Keep 30-minute scanner-step limit and do not spend time on block/canceled
+  trade detail at the expense of scanner stability.
