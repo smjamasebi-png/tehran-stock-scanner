@@ -152,6 +152,69 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     pd.DataFrame(all_composite_summaries).to_csv(composite_summary_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(all_composite_buckets).to_csv(composite_buckets_path, index=False, encoding="utf-8-sig")
 
+    # Separate staged-exit evaluation and cost sensitivity. These results use
+    # conservative daily-bar fills and remain distinct from fixed-close baseline.
+    staged_frame = pd.DataFrame(all_trades)
+    staged_summary_rows = []
+    cost_sensitivity_rows = []
+    if not staged_frame.empty and "staged_gross_return_pct" in staged_frame.columns:
+        staged_frame = staged_frame.dropna(subset=["staged_gross_return_pct"])
+        for (instrument_type, horizon), group in staged_frame.groupby(["instrument_type", "horizon_sessions"]):
+            gross = pd.to_numeric(group["staged_gross_return_pct"], errors="coerce").dropna()
+            for cost_bps in (50, 100, 150, 200):
+                net = gross - cost_bps / 100.0
+                cost_sensitivity_rows.append({
+                    "instrument_type": instrument_type,
+                    "horizon_sessions": int(horizon),
+                    "cost_bps_round_trip": cost_bps,
+                    "observations": int(len(net)),
+                    "mean_net_return_pct": round(float(net.mean()), 4) if len(net) else None,
+                    "median_net_return_pct": round(float(net.median()), 4) if len(net) else None,
+                    "win_rate_pct": round(float((net > 0).mean() * 100), 2) if len(net) else None,
+                })
+            net = gross - round_trip_cost_bps / 100.0
+            staged_summary_rows.append({
+                "instrument_type": instrument_type,
+                "horizon_sessions": int(horizon),
+                "observations": int(len(net)),
+                "mean_staged_gross_return_pct": round(float(gross.mean()), 4) if len(gross) else None,
+                "mean_staged_net_return_pct": round(float(net.mean()), 4) if len(net) else None,
+                "median_staged_net_return_pct": round(float(net.median()), 4) if len(net) else None,
+                "win_rate_pct": round(float((net > 0).mean() * 100), 2) if len(net) else None,
+                "stop_exit_pct": round(float((group["staged_exit_reason"] == "stop").mean() * 100), 2),
+                "assumption": "daily OHLC; stop first on same-bar stop/target; gap stop at open; target at limit; 40/30/30 at 2R/3R/4R",
+            })
+    staged_summary_path = REPORT_DIR / "backtest_staged_exit_summary.csv"
+    cost_sensitivity_path = REPORT_DIR / "backtest_cost_sensitivity.csv"
+    pd.DataFrame(staged_summary_rows).to_csv(staged_summary_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(cost_sensitivity_rows).to_csv(cost_sensitivity_path, index=False, encoding="utf-8-sig")
+
+    # Pool per-symbol score buckets to expose whether higher scores actually
+    # correspond to better forward outcomes; do not auto-fit weights on this
+    # shortlist-biased sample.
+    pooled_calibration_rows = []
+    bucket_frame = pd.DataFrame(all_composite_trades)
+    if not bucket_frame.empty:
+        bucket_frame["score_bucket"] = pd.cut(
+            pd.to_numeric(bucket_frame["composite_score"], errors="coerce"),
+            bins=[0, 50, 60, 70, 80, 101],
+            labels=["<50", "50-59.9", "60-69.9", "70-79.9", "80-100"],
+            right=False,
+        )
+        for (horizon, bucket), group in bucket_frame.groupby(["horizon_sessions", "score_bucket"], observed=True):
+            returns = pd.to_numeric(group["net_return_pct"], errors="coerce").dropna()
+            pooled_calibration_rows.append({
+                "horizon_sessions": int(horizon),
+                "score_bucket": str(bucket),
+                "observations": int(len(returns)),
+                "mean_net_return_pct": round(float(returns.mean()), 4) if len(returns) else None,
+                "median_net_return_pct": round(float(returns.median()), 4) if len(returns) else None,
+                "win_rate_pct": round(float((returns > 0).mean() * 100), 2) if len(returns) else None,
+                "mean_score": round(float(pd.to_numeric(group["composite_score"], errors="coerce").mean()), 2),
+            })
+    calibration_path = REPORT_DIR / "composite_score_pooled_calibration.csv"
+    pd.DataFrame(pooled_calibration_rows).to_csv(calibration_path, index=False, encoding="utf-8-sig")
+
     report = {
         "status": "completed",
         "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
@@ -166,7 +229,10 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "cost_assumption_note": "Configurable research stress assumption; verify actual broker/exchange fees and slippage separately.",
             "horizons_sessions": [5, 10, 20],
             "entry": "next session open",
-            "exit": "close after N holding sessions",
+            "baseline_exit": "close after N holding sessions",
+            "staged_exit": "40/30/30 at 2R/3R/4R; ATR(14)*1.5 initial stop; same-bar stop-first; gap stop at open; target at limit; remaining size at horizon close",
+            "staged_exit_note": "OHLC bar simulation is conservative but cannot model intraday path, price-limit queues, order-book depth or partial real-world fills.",
+            "cost_sensitivity_bps": [50, 100, 150, 200],
         },
         "processed_instruments": processed,
         "error_count": len(errors),
@@ -177,6 +243,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "summary_rows": len(all_composite_summaries),
             "score_bucket_rows": len(all_composite_buckets),
             "score_buckets_csv": str(composite_buckets_path),
+            "pooled_calibration_csv": str(calibration_path),
+            "pooled_calibration_rows": len(pooled_calibration_rows),
             "trades_csv": str(composite_trades_path),
             "summary_csv": str(composite_summary_path),
             "purpose": "Evaluate provisional composite score buckets with prefix-only data; not a validated strategy.",
@@ -198,6 +266,9 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "composite_score_trades_csv": str(composite_trades_path),
             "composite_score_summary_csv": str(composite_summary_path),
             "composite_score_buckets_csv": str(composite_buckets_path),
+            "staged_exit_summary_csv": str(staged_summary_path),
+            "cost_sensitivity_csv": str(cost_sensitivity_path),
+            "pooled_score_calibration_csv": str(calibration_path),
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
     }
