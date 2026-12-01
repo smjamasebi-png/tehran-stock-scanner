@@ -519,7 +519,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "history_horizons"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "history_horizons", "adjustment_audit", "audit"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -581,6 +581,9 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "composite_rating": row.get("composite_rating"),
             "composite_components": row.get("composite_components"),
             "data_integrity": row.get("data_integrity"),
+            "corporate_actions_status": row.get("corporate_actions_status", "unverified"),
+            "adjustment_audit": row.get("adjustment_audit"),
+            "history_quality_audit": row.get("audit"),
             "price_patterns": row.get("price_patterns"),
             "history_horizons": row.get("history_horizons"),
             "price_action": row.get("price_action"),
