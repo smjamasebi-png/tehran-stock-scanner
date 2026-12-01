@@ -386,3 +386,36 @@ isolation. Do not make additional broad changes or merge experimental PRs.
   `dcaacc638affa10781e749510da58ec59096ebd4`.
 - Tests passing confirms the unit/regression suites, including the nullable
   OHLC case, but does not prove the full-market native crash is fixed.
+
+
+## Continuity checkpoint — 2026-12-01 (run 46618475126)
+
+- Full scanner run:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475126
+  Run ID `46618475126`, job ID `142541655498`, code commit tested:
+  `91d7898df646a6e1a5b396a5640662b34796f848`.
+- Conclusion: **failure**, exit code 139 (native Segmentation fault).
+  TSETMC connection, dependency installation, and artifact upload succeeded.
+  The scan reached 161/674 common-stock instruments (last progress
+  heartbeat); last instrument logged was `وتوسم`, at
+  `indicators_start`. Faulthandler stack ended in NumPy
+  `numpy/_core/_methods.py:64 in _any`. The 5-minute faulthandler message is
+  diagnostic only; it is not the GitHub job timeout.
+- Artifact ID `15471193394`, name
+  `tehran-stock-screener-reports`; partial output only, not a successful scan.
+- Focused code change committed:
+  `abae512c16b88637544a467af42e0d4a4948c88b` —
+  `data/indicators.py` now selects the anchored-VWAP 60-session low using
+  scalar Python filtering/minimum rather than `Series.notna().any()` and
+  `np.nanargmin()`. Both can enter NumPy's array-wide `_any` reduction,
+  which matches the native stack and the fact the crash occurred during
+  `indicators_start`. This is a strong, testable lead, **not yet a proven
+  root cause or confirmed fix**. No analysis feature was removed.
+- User priority clarified: block trades and canceled trades are only
+  secondary confidence/risk factors. Keep their implementation lightweight;
+  do not spend extended time on deep trade-history audits while scanner
+  stability and signal/report quality remain unfinished.
+- Next: inspect the new commit's technical-scoring and market-data test runs,
+  then run the full scanner. If the crash persists, use the new exact
+  instrument/stage and stack to isolate the next NumPy/pandas reduction.
+  Preserve the 30-minute scanner limit and do not merge experimental PRs.
