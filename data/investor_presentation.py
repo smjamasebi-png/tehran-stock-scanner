@@ -344,7 +344,11 @@ def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
             linewidths=0.45, alpha=0.65,
         ))
 
-    close = data["close"].astype(float)
+    close = pd.to_numeric(data["close"], errors="coerce").to_numpy(dtype=float)
+    # Keep the actual close series visible even where historical OHLC fields
+    # are incomplete; missing candle bodies must not make a timeframe appear empty.
+    ax.plot(x, close, linewidth=0.65, alpha=0.75, label="Close")
+    close = pd.Series(close)
     if len(close) >= 20:
         ax.plot(np.arange(len(close)), close.rolling(20).mean(), linewidth=0.9, label="SMA20")
     if len(close) >= 50:
@@ -428,6 +432,27 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
+
+    def valid_ohlc_count(frame):
+        if frame is None or frame.empty:
+            return 0
+        columns = ["open", "high", "low", "close"]
+        available = frame.reindex(columns=columns).apply(pd.to_numeric, errors="coerce")
+        return int(available.dropna(subset=columns).shape[0])
+
+    return {
+        "timeframe_bars": {
+            "daily_short": int(len(daily.tail(60))),
+            "daily_medium": int(len(daily.tail(252))),
+            "weekly": int(len(weekly)),
+            "monthly": int(len(monthly)),
+        },
+        "valid_ohlc_bars": {
+            "daily": valid_ohlc_count(daily),
+            "weekly": valid_ohlc_count(weekly),
+            "monthly": valid_ohlc_count(monthly),
+        },
+    }
 
 
 def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: list[dict], mtf_structure: dict) -> str:
@@ -564,10 +589,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         if isinstance(history, pd.DataFrame) and not history.empty:
             chart_path = root / "investor_charts" / f"{code}.png"
             try:
-                _render_dashboard(history, candidate, chart_path, technical_windows)
+                dashboard_diagnostics = _render_dashboard(history, candidate, chart_path, technical_windows)
                 file_validation = validate_png_file(chart_path)
                 charts.append({"symbol": symbol, "path": str(chart_path.relative_to(root)),
-                               "file_validation": file_validation})
+                               "file_validation": file_validation,
+                               **dashboard_diagnostics})
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
         else:
