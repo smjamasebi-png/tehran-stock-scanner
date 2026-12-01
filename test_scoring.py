@@ -19,6 +19,7 @@ def bullish_row():
         "AD_LINE": 3000.0, "AD_LINE_EMA_20": 2500.0,
         "RELATIVE_VOLUME_20": 1.5, "MFI_14": 60.0,
         "BB_WIDTH_PERCENTILE_120": 0.2, "PULLBACK_QUALITY": 0.7,
+        "STOCH_K": 65.0, "STOCH_D": 60.0, "CCI_20": 85.0, "WILLIAMS_R": -30.0,
     }])
 
 
@@ -28,8 +29,10 @@ def test_all_bullish_families_receive_a_high_but_not_automatic_maximum():
     assert 75 < result["score"] < 100
     assert result["available_points"] == MAX_SCORE
     assert result["rating"] == "strong"
-    assert result["signal_quality_score"] == result["score"]
-    assert result["signal_quality_label"] == "not_calibrated"
+    assert result["signal_quality_score"] != result["score"]
+    assert result["signal_quality_calibration"] == "uncalibrated_not_probability"
+    assert result["signal_quality_label"] in {"high_heuristic", "moderate_heuristic", "low_heuristic"}
+    assert result["components"]["oscillator_consensus"] is not None
     assert all(result["family_scores"][name]["score"] < 100
                for name in ("trend", "momentum", "participation", "trend_strength"))
     assert sum(FAMILY_WEIGHTS.values()) == 100
@@ -85,9 +88,10 @@ def test_failed_breakout_reduces_signal_quality_not_raw_technical_score():
     row["FAILED_UPSIDE_BREAKOUT"] = True
     row["CONFIRMED_UPSIDE_BREAKOUT"] = False
     result = score_latest_signal(row)
-    assert result["signal_quality_score"] == max(0.0, result["score"] - 12.0)
+    assert result["signal_quality_score"] < score_latest_signal(row.drop(columns=["FAILED_UPSIDE_BREAKOUT", "CONFIRMED_UPSIDE_BREAKOUT"]))["signal_quality_score"]
     assert result["score"] > result["signal_quality_score"]
     assert result["breakout_status"] == "failed_upside_breakout"
+    assert result["signal_quality_calibration"] == "uncalibrated_not_probability"
 
 
 def test_volume_average_uses_twenty_sessions():
