@@ -10,6 +10,7 @@ on:
       - "data/fund_universe.py"
       - "data/trade_horizon_ranking.py"
       - "data/market_classification.py"
+      - "data/market3_metadata.py"
       - "data/chart_reports.py"
       - "tests/**"
       - "scanner.py"
@@ -57,6 +58,7 @@ jobs:
           python -u -m unittest discover -s tests -p "test_fund_universe.py"
           python -u -m unittest discover -s tests -p "test_trade_horizon_ranking.py"
           python -u -m unittest discover -s tests -p "test_market_classification.py"
+          python -u -m unittest discover -s tests -p "test_market3_metadata.py"
           python -u -m unittest discover -s tests -p "test_chart_reports.py"
       - name: Probe TSETMC market watch
         timeout-minutes: 2
