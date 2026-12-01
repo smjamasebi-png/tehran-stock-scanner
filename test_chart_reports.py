@@ -1,10 +1,12 @@
 """Unit tests for automatic channel and scenario chart calculations."""
 import unittest
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from data.chart_reports import calculate_channel_projection
+from data.chart_reports import calculate_channel_projection, render_symbol_chart, generate_chart_pack
 
 
 class ChartReportTests(unittest.TestCase):
@@ -40,6 +42,30 @@ class ChartReportTests(unittest.TestCase):
     def test_insufficient_history_is_rejected(self):
         with self.assertRaises(ValueError):
             calculate_channel_projection(self.make_history(20), 60, 15)
+
+    def test_render_chart_creates_png_and_manifest(self):
+        history = self.make_history()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            chart = root / "sample.png"
+            rendered = render_symbol_chart(
+                history, "TEST", "123456", chart,
+                {"entry_reference": 1200, "stop_loss_reference": 1100,
+                 "target_1_2R": 1400, "target_2_3R": 1500,
+                 "target_3_4R": 1600, "support_20": 1150,
+                 "resistance_20": 1300},
+            )
+            self.assertTrue(chart.exists())
+            self.assertGreater(chart.stat().st_size, 1000)
+            self.assertEqual(len(rendered["horizons"]), 3)
+
+            pack = generate_chart_pack(
+                [{"symbol": "TEST", "ins_code": "123456"}],
+                {"123456": history}, root / "pack", "stock",
+            )
+            self.assertEqual(pack["charts_generated"], 1)
+            self.assertEqual(pack["charts_failed"], 0)
+            self.assertTrue(Path(pack["manifest_json"]).exists())
 
 
 if __name__ == "__main__":
