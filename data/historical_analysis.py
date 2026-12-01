@@ -286,7 +286,8 @@ def analyze_history_horizons(
         window = data.loc[data["_parsed_date"] >= start_date]
         count = len(window)
         first_close = float(window["close"].iloc[0]) if count else None
-        available = count >= minimum_records
+        required_records = 3 if label == "1w" else 10 if label == "1m" else minimum_records
+        available = count >= required_records
         ret = ((latest_close / first_close) - 1) * 100 if available and first_close else None
         trend = "unknown"
         sma20 = sma50 = sma200 = None
@@ -305,7 +306,7 @@ def analyze_history_horizons(
             "calendar_days": days, "records": int(count),
             "first_date": int(window["_date_num"].iloc[0]) if count else None,
             "last_date": int(window["_date_num"].iloc[-1]) if count else None,
-            "available": bool(available), "return_pct": round(float(ret), 2) if ret is not None else None,
+            "available": bool(available), "minimum_records": required_records, "return_pct": round(float(ret), 2) if ret is not None else None,
             "trend": trend,
             "sma20": round(sma20, 4) if sma20 is not None else None,
             "sma50": round(sma50, 4) if sma50 is not None else None,
