@@ -39,6 +39,8 @@ class InvestorPresentationTests(unittest.TestCase):
         paragraph = _paragraph(candidate, [{"horizon": "20y", "score": None}])
         self.assertIn("شمارش موج ایمپالس معتبر شناسایی نشده", paragraph)
         self.assertIn("20y=داده ناکافی", paragraph)
+        self.assertIn("حمایت ۲۰جلسه‌ای", paragraph)
+        self.assertIn("ریسک یک‌درصدی", paragraph)
 
     def test_elliott_diagnostics_are_explicit_when_no_count_exists(self):
         n = 120
