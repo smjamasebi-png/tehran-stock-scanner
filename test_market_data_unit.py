@@ -511,6 +511,27 @@ def test_market_watch_filters_common_stocks_only():
     print("Market-watch explicit multi-universe selection: PASSED")
 
 
+def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
+    """A zero/missing Market Watch quote must not hide a symbol with daily history."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "2001", "lva": "نماد_ناقص", "lvc": "نماد ناقص",
+                "pcl": 0, "pf": 0, "py": 1000,
+                "pmn": 0, "pmx": 0, "qtj": 0, "qtc": 0, "vc": 0,
+                "yVal": 300,
+            }]}
+
+    with patch("data.market_data.requests.get", return_value=FakeResponse()):
+        result = get_market_watch()
+    assert len(result) == 1
+    assert result.iloc[0]["ins_code"] == "2001"
+    assert result.iloc[0]["close"] == 0
+    assert result.iloc[0]["marketwatch_price_status"] == "incomplete_use_daily_history"
+
+
 def test_market_watch_fails_closed_without_type_metadata():
     """Never silently rank mixed instruments when yVal is missing."""
     class FakeResponse:
@@ -547,5 +568,6 @@ test_sar_reference_and_invariants()
 test_trade_history_reconciliation()
 test_trade_history_transient_retry()
 test_market_watch_filters_common_stocks_only()
+test_market_watch_keeps_instruments_with_incomplete_snapshot_prices()
 test_market_watch_fails_closed_without_type_metadata()
 print("===== ALL DETERMINISTIC MARKET-DATA TESTS PASSED =====")
