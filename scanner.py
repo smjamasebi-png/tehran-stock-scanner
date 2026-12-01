@@ -1071,13 +1071,6 @@ def main():
     _write_scan_progress("stock_analysis_complete", symbols=len(results))
     breadth_snapshot = market_breadth(market)
     breadth_snapshot["market_regime"] = classify_market_regime(breadth_snapshot, benchmark_status)
-    chart_history_cache = {
-        str(item.get("ins_code", "")).strip(): item.get("_indicators")
-        for item in results
-        if str(item.get("ins_code", "")).strip()
-        and isinstance(item.get("_indicators"), pd.DataFrame)
-        and not item.get("_indicators").empty
-    }
     horizon_history_cache = extract_horizon_history_cache(results)
     print(
         f"HORIZON_HISTORY_CACHE: {len(horizon_history_cache)} symbols with compact 120-session history",
