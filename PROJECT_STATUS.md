@@ -559,3 +559,29 @@ making another code change.
   the bounded-cache full scan completes. If the crash persists, inspect
   process RSS and native stack, then test clean-process isolation.
 - Preserve all technical indicators and the 30-minute scanner-step limit.
+
+
+### Validation update — commit 77ee2a7
+
+- Corrected the pruning counter so frames discarded for missing/unusable
+  scores are included in `pruned_this_pass`. This was a reporting/test
+  accounting correction; frame selection behavior is unchanged.
+- Technical Scoring Tests:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624761077
+  — success on `77ee2a76fcfc39141a5963e8036ae6ddec729764`, including
+  `test_scanner.py` and the new bounded-cache test.
+- Test Market Data:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624761206
+  — success on the same commit.
+- Full scanner:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624761042
+  — in progress at this update. Job `142563627080`; dependencies and
+  TSETMC connection probe passed, market scanner step running. Full job logs
+  are not yet available from the GitHub log endpoint while the step runs.
+- An earlier full scan on `d0cd358` was canceled when the corrected commit
+  was pushed; it is not counted as a failure or a completed validation.
+- Next: check run `46624761042` after completion. Verify that
+  `INDICATOR_CACHE` stays at 20, that all 674 stocks and the selected fund
+  groups complete, that stock/fund reports and chart packs are produced,
+  and that the scanner step stays below 30 minutes. Only then conclude
+  whether bounded memory retention resolved the native crash.
