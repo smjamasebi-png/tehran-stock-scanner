@@ -439,6 +439,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     payload = {
         "candidate_count": len(candidates),
         "horizon_labels": [x[0] for x in HORIZON_SPECS],
+        "indicator_values_file": "investor_indicator_values.csv",
+        "indicator_fields": INDICATOR_FIELDS,
         "paragraphs": paragraphs,
         "charts": charts,
         "chart_errors": errors,
