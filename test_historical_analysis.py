@@ -77,3 +77,31 @@ def test_tsetmc_price_adjustment_and_share_change_events_are_combined_once():
     assert audit["inferred_reference_breaks"] == 0
     assert audit["event_count"] == 2
     assert audit["status"] == "tsetmc_events_applied_source_unverified"
+
+
+
+def test_adjustment_audit_cross_checks_close_outliers_against_events():
+    from data.historical_analysis import apply_inferred_price_adjustments
+
+    frame = pd.DataFrame({
+        "date": [20260101, 20260102, 20260103],
+        "open": [100.0, 100.0, 50.0],
+        "high": [102.0, 102.0, 52.0],
+        "low": [98.0, 98.0, 48.0],
+        "last": [100.0, 101.0, 50.0],
+        "close": [100.0, 110.0, 50.0],
+        "volume": [1000.0, 1200.0, 1300.0],
+        "price_yesterday": [100.0, 100.0, 50.0],
+    })
+    events = {
+        "price_adjustments": [{
+            "dEven": 20260103, "pClosing": 50.0, "pClosingNotAdjusted": 100.0
+        }],
+        "share_changes": [],
+    }
+    _, audit = apply_inferred_price_adjustments(frame, events)
+    assert audit["raw_close_outside_range_records"] == 1
+    assert audit["raw_close_outside_range_nonzero_volume_records"] == 1
+    assert audit["raw_close_outside_range_last_inside_records"] == 1
+    assert audit["raw_close_outside_range_event_nearby_7d"] == 1
+    assert audit["event_crosscheck_status"] == "correlated_unverified"
