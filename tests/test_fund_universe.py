@@ -107,5 +107,33 @@ class FundUniverseTests(unittest.TestCase):
         self.assertIn("/Fund/GetFunds/6", http_get.call_args.args[0])
 
 
+    def test_limits_equity_funds_to_top_ten_by_trade_count_but_keeps_all_targets(self):
+        rows = []
+        funds = []
+        for i in range(12):
+            code = str(1000 + i)
+            rows.append({"ins_code": code, "symbol": f"سهامی{i}", "name": f"صندوق سهامی{i}",
+                         "trades": i + 1, "value": (i + 1) * 1000})
+            funds.append({"insCode": code, "mfName": f"صندوق سهامی{i}", "regNo": i})
+        rows.extend([
+            {"ins_code": "2000", "symbol": "اهرم", "name": "صندوق اهرمی", "trades": 1, "value": 1},
+            {"ins_code": "3000", "symbol": "زعفران", "name": "صندوق زعفران", "trades": 1, "value": 1},
+        ])
+
+        def loader(fund_type):
+            if fund_type == 6:
+                return pd.DataFrame(funds + [{"insCode": "2000", "mfName": "صندوق اهرمی", "regNo": 20}])
+            return pd.DataFrame([{"insCode": "3000", "mfName": "صندوق زعفران", "regNo": 30}])
+
+        selected, audit = build_target_fund_universe(pd.DataFrame(rows), loader)
+        equity = selected[selected["fund_category"] == "equity"]
+        self.assertEqual(len(equity), 10)
+        self.assertNotIn("1000", set(equity["ins_code"]))
+        self.assertIn("1011", set(equity["ins_code"]))
+        self.assertEqual(set(selected[selected["fund_category"] == "leveraged"]["ins_code"]), {"2000"})
+        self.assertEqual(set(selected[selected["fund_category"] == "saffron"]["ins_code"]), {"3000"})
+        self.assertEqual(audit["equity_candidates_ranked"][0]["ins_code"], "1011")
+
+
 if __name__ == "__main__":
     unittest.main()
