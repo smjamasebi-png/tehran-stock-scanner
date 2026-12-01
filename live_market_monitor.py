@@ -97,6 +97,7 @@ def poll_once(candidates: list[dict], snapshot_path: Path, events_path: Path) ->
                 "last": quote.get("last_trade_price"),
                 "official_close": quote.get("official_closing_price"),
                 "trade_count": quote.get("trade_count"),
+                "quote_freshness": quote.get("freshness"),
                 "quote_status": quote.get("status"),
                 "execution_status": status,
             }, ensure_ascii=False),
