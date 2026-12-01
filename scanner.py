@@ -739,6 +739,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     for _, row in summary_display.iterrows():
         item = {
             "symbol": str(row["symbol"]),
+            "ins_code": str(row.get("ins_code", "")),
             "date": int(row["date"]),
             "close": float(row["close"]),
             "score": float(row["score"]),
