@@ -147,6 +147,88 @@ def _aggregate(trades: list[dict]) -> list[dict]:
     return summary
 
 
+
+def simulate_staged_exit(
+    history: pd.DataFrame,
+    entry_index: int,
+    direction: str,
+    entry_price: float,
+    risk_per_share: float,
+    horizon_sessions: int,
+    exit_weights=(0.40, 0.30, 0.30),
+    reward_multiples=(2.0, 3.0, 4.0),
+) -> dict:
+    """Conservative OHLC simulation of 40/30/30 exits at 2R/3R/4R.
+
+    If stop and target are both touched in one daily bar, stop is assumed first.
+    A gap through the stop is filled at that day's open; target gaps are filled
+    at the target (conservative limit-fill assumption). Remaining size exits at
+    the horizon close. This is a bar-based approximation, not queue simulation.
+    """
+    if direction not in {"bullish", "bearish"}:
+        raise ValueError("direction must be bullish or bearish")
+    if not _valid_price(entry_price) or not _valid_price(risk_per_share):
+        return {"status": "invalid_risk_or_entry"}
+    if horizon_sessions <= 0 or len(exit_weights) != 3 or len(reward_multiples) != 3:
+        raise ValueError("invalid staged-exit configuration")
+    if not math.isclose(sum(exit_weights), 1.0, abs_tol=1e-9):
+        raise ValueError("exit_weights must sum to 1")
+    sign = 1 if direction == "bullish" else -1
+    stop = entry_price - sign * risk_per_share
+    targets = [entry_price + sign * risk_per_share * multiple for multiple in reward_multiples]
+    remaining = 1.0
+    realized_return = 0.0
+    fills = []
+    end = min(len(history), entry_index + horizon_sessions)
+    exit_date = None
+    exit_reason = "time_exit"
+    for idx in range(entry_index, end):
+        bar = history.iloc[idx]
+        op, hi, lo, cl = (float(bar[k]) for k in ("open", "high", "low", "close"))
+        stop_hit = (lo <= stop) if sign == 1 else (hi >= stop)
+        if stop_hit:
+            fill = min(op, stop) if sign == 1 else max(op, stop)
+            realized_return += remaining * sign * (fill / entry_price - 1.0)
+            fills.append({"date": int(bar["date"]), "kind": "stop", "weight": remaining, "price": fill})
+            remaining = 0.0
+            exit_date, exit_reason = int(bar["date"]), "stop"
+            break
+        for target, weight, multiple in zip(targets, exit_weights, reward_multiples):
+            if remaining <= 1e-12:
+                break
+            already_filled = sum(1 for fill in fills if fill["kind"] == f"target_{multiple:g}R")
+            if already_filled:
+                continue
+            target_hit = (hi >= target) if sign == 1 else (lo <= target)
+            if target_hit:
+                qty = min(weight, remaining)
+                realized_return += qty * sign * (target / entry_price - 1.0)
+                remaining -= qty
+                fills.append({"date": int(bar["date"]), "kind": f"target_{multiple:g}R", "weight": qty, "price": target})
+                exit_date = int(bar["date"])
+                exit_reason = "targets_and_time" if remaining <= 1e-12 else "partial_targets"
+    if remaining > 1e-12:
+        last_idx = end - 1
+        if last_idx >= entry_index:
+            close = float(history.iloc[last_idx]["close"])
+            realized_return += remaining * sign * (close / entry_price - 1.0)
+            fills.append({"date": int(history.iloc[last_idx]["date"]), "kind": "time_exit", "weight": remaining, "price": close})
+            exit_date = int(history.iloc[last_idx]["date"])
+    return {
+        "status": "completed",
+        "gross_return_pct": round(realized_return * 100, 4),
+        "exit_date": exit_date,
+        "exit_reason": exit_reason,
+        "stop_price": round(stop, 6),
+        "target_1_price": round(targets[0], 6),
+        "target_2_price": round(targets[1], 6),
+        "target_3_price": round(targets[2], 6),
+        "remaining_weight_pct": round(remaining * 100, 4),
+        "fills": fills,
+        "assumption": "daily_OHLC_stop_first_gap_stop_at_open_targets_at_limit_price",
+    }
+
+
 def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "stock",
                               round_trip_cost_bps: float = 0.0,
                               horizons=DEFAULT_HORIZONS,
@@ -258,6 +340,14 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
                     continue
                 gross = sign * (float(exit_close) / float(entry_open) - 1) * 100
                 net = gross - float(round_trip_cost_bps) / 100
+                atr_value = None
+                if "ATR_14" in indicators.columns:
+                    atr_value = pd.to_numeric(indicators["ATR_14"].iloc[-1], errors="coerce")
+                risk_distance = float(atr_value) * 1.5 if _valid_price(atr_value) else float(entry_open) * 0.02
+                staged = simulate_staged_exit(
+                    data, entry_idx, direction, float(entry_open),
+                    max(risk_distance, float(entry_open) * 0.005), horizon,
+                )
                 trades.append({
                     "instrument_type": instrument_type,
                     "source": signal.get("source"),
@@ -274,6 +364,16 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
                     "net_return_pct": round(net, 4),
                     "signal_confidence": signal.get("confidence"),
                     "signal_details": signal,
+                    "staged_exit_status": staged.get("status"),
+                    "staged_gross_return_pct": staged.get("gross_return_pct"),
+                    "staged_exit_date": staged.get("exit_date"),
+                    "staged_exit_reason": staged.get("exit_reason"),
+                    "staged_stop_price": staged.get("stop_price"),
+                    "staged_target_1_price": staged.get("target_1_price"),
+                    "staged_target_2_price": staged.get("target_2_price"),
+                    "staged_target_3_price": staged.get("target_3_price"),
+                    "staged_fills": staged.get("fills"),
+                    "staged_execution_assumption": staged.get("assumption"),
                 })
 
     return {
