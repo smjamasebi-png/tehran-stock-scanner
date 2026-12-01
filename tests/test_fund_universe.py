@@ -17,7 +17,7 @@ class FundUniverseTests(unittest.TestCase):
             fund_loader=lambda _kind: (_ for _ in ()).throw(AssertionError("must not query broad registry")),
         )
         self.assertEqual(set(funds["ins_code"]), {item["ins_code"] for item in FIXED_FUNDS})
-        self.assertEqual(audit["included_by_type"], {"equity": 8, "leveraged": 0, "saffron": 2})
+        self.assertEqual(audit["included_by_type"], {"equity": 8, "leveraged": 5, "saffron": 2})
         self.assertEqual(audit["status"], "available")
 
     def test_missing_fixed_fund_is_reported_not_fuzzy_matched(self):
@@ -39,10 +39,12 @@ class FundUniverseTests(unittest.TestCase):
         self.assertNotIn(item["ins_code"], set(funds["ins_code"]))
         self.assertEqual(audit["duplicate_ins_code_matches"][0]["matches"], 2)
 
-    def test_universe_is_exactly_eight_equity_and_two_saffron(self):
-        self.assertEqual(len(FIXED_FUNDS), 10)
+    def test_universe_is_exactly_eight_equity_two_saffron_and_five_leveraged(self):
+        self.assertEqual(len(FIXED_FUNDS), 15)
         self.assertEqual(sum(x["fund_category"] == "equity" for x in FIXED_FUNDS), 8)
         self.assertEqual(sum(x["fund_category"] == "saffron" for x in FIXED_FUNDS), 2)
+        self.assertEqual(sum(x["fund_category"] == "leveraged" for x in FIXED_FUNDS), 5)
+        self.assertNotIn("رشد", {x["symbol"] for x in FIXED_FUNDS})
 
 
 if __name__ == "__main__":
