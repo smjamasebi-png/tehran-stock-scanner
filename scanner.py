@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_search
+from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info
 from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
@@ -844,13 +844,13 @@ def main():
     _write_scan_progress("market_watch_complete", instruments=len(all_instruments))
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
-    # Resolve blank market-title metadata for suffix-3 common stocks using the
-    # official instrument search endpoint. A result is accepted only on exact insCode.
+    # Resolve blank market-title metadata through the exact-code instrument-info
+    # endpoint. Broad flow codes are not sufficient to classify suffix-3 rows.
     common_stock_universe = all_instruments[
         pd.to_numeric(all_instruments["yVal"], errors="coerce") == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
     common_stock_universe, market3_metadata_audit = enrich_market3_metadata(
-        common_stock_universe, get_instrument_search
+        common_stock_universe, get_instrument_info
     )
     for metadata_column in ("cgrValCotTitle", "cgrValCot", "flowTitle", "flow"):
         metadata_by_code = common_stock_universe.set_index("ins_code")[metadata_column].to_dict()
