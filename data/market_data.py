@@ -59,6 +59,7 @@ def _http_get(url, *, timeout, endpoint, instrument=None, params=None):
 
 
 BASE_URL = "https://cdn.tsetmc.com/api"
+MIRROR_BASE_URL = "https://cdn10.tsetmc.com/api"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
@@ -75,7 +76,6 @@ def get_market_watch(instrument_types=(300,)):
     or an iterable such as (300, 302) to select explicit instrument families.
     """
 
-    url = f"{BASE_URL}/ClosingPrice/GetMarketWatch"
     params = {
         "market": 0,
         "industrialGroup": "",
@@ -86,21 +86,46 @@ def get_market_watch(instrument_types=(300,)):
         "RefID": 0,
     }
 
-    # TSETMC's bulk market-watch response can be slow, especially from
-    # non-Iranian GitHub runners. Use explicit connect/read bounds and the
-    # documented query shape; connection retries are bounded in the adapter.
-    response = _http_get(
-        url, params=params, timeout=(12, 25), endpoint="market_watch"
-    )
-    response.raise_for_status()
-
-    data = response.json()
-    rows = data.get("marketwatch", [])
+    # Try the primary CDN first, then its documented mirror. A mirror is
+    # accepted only when it returns a non-empty, structurally valid MarketWatch.
+    rows = None
+    marketwatch_source = None
+    last_error = None
+    for source_name, base_url in (
+        ("cdn.tsetmc.com", BASE_URL),
+        ("cdn10.tsetmc.com", MIRROR_BASE_URL),
+    ):
+        url = f"{base_url}/ClosingPrice/GetMarketWatch"
+        try:
+            response = _http_get(
+                url, params=params, timeout=(12, 25),
+                endpoint=f"market_watch_{source_name}",
+            )
+            response.raise_for_status()
+            payload = response.json()
+            candidate_rows = payload.get("marketwatch", []) if isinstance(payload, dict) else []
+            if not candidate_rows:
+                raise ValueError(f"{source_name} returned an empty MarketWatch.")
+            rows = candidate_rows
+            marketwatch_source = source_name
+            break
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            last_error = exc
+            print(
+                "MARKETWATCH_SOURCE_FAILED: "
+                + json.dumps({"source": source_name, "error": f"{type(exc).__name__}: {exc}"},
+                             ensure_ascii=False),
+                flush=True,
+            )
 
     if not rows:
-        raise ValueError("فهرست بازار خالی است.")
+        raise RuntimeError(
+            "Both TSETMC MarketWatch sources failed or returned empty data; "
+            f"last_error={type(last_error).__name__}: {last_error}"
+        )
 
     df = pd.DataFrame(rows)
+    df["marketwatch_source"] = marketwatch_source
 
     # yVal is TSETMC's instrument-type code. Fail closed if it is absent:
     # silently scanning all market instruments would mix stocks with rights,
