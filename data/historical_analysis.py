@@ -15,6 +15,7 @@ HORIZONS_DAYS = {
     "15y": 5475, "20y": 7300,
 }
 CHANNEL_HORIZONS_YEARS = (1, 3, 5, 10, 15, 20)
+PRICE_COLUMNS = ("open", "high", "low", "last", "close")
 
 
 def apply_inferred_price_adjustments(
