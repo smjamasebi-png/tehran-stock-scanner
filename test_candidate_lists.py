@@ -27,6 +27,14 @@ def row(symbol, score, rating="strong", coverage=100, volume="verified", plan=Tr
             "stop_loss_reference": 90,
             "target_1_2R": 120,
             "target_2_3R": 130,
+            "pullback_entry_status": "available",
+            "pullback_entry_low": 96,
+            "pullback_entry_high": 98,
+            "pullback_stop_loss": 92,
+            "pullback_target_1_zone_low": 106,
+            "pullback_target_2_zone_low": 112,
+            "pullback_reward_risk_target_1": 2.0,
+            "breakout_status": "confirmed_close_required",
         } if plan else None),
     }
 
@@ -81,15 +89,34 @@ def test_strong_but_unverified_is_watch_not_ready(tmp_path):
 
 def test_invalid_trade_levels_prevent_ready_classification(tmp_path):
     item = row("A", 90)
-    item["trade_plan"]["stop_loss_reference"] = 105
+    item["trade_plan"]["pullback_stop_loss"] = 97
     result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
     assert result["counts"]["ready_for_entry_review_10"] == 0
     assert result["counts"]["watchlist_5"] == 1
 
 
-def test_overhead_or_equal_resistance_prevents_ready_classification(tmp_path):
+def test_legacy_levels_do_not_make_waiting_pullback_ready(tmp_path):
     item = row("A", 90)
-    item["trade_plan"]["resistance_20"] = 100
+    item["trade_plan"]["pullback_entry_status"] = "wait_for_deeper_pullback"
+    result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
+    assert result["counts"]["ready_for_entry_review_10"] == 0
+    assert result["counts"]["watchlist_5"] == 1
+    assert result["counts"]["no_entry_10"] == 0
+
+
+def test_breakout_requires_confirmed_retest_not_just_close_above_resistance(tmp_path):
+    item = row("A", 90)
+    plan = item["trade_plan"]
+    plan["pullback_entry_status"] = "wait_for_deeper_pullback"
+    plan["breakout_status"] = "close_above_resistance_needs_retest"
+    plan.update({
+        "breakout_retest_zone_low": 99,
+        "breakout_retest_zone_high": 101,
+        "breakout_stop_loss": 95,
+        "breakout_target_1_zone_low": 110,
+        "breakout_target_2_zone_low": 120,
+        "breakout_reward_risk_target_1": 2.0,
+    })
     result = build_candidate_lists(pd.DataFrame([item]), tmp_path)
     assert result["counts"]["ready_for_entry_review_10"] == 0
     assert result["counts"]["watchlist_5"] == 1
