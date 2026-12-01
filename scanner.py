@@ -6,6 +6,7 @@ not personalized advice or automatic orders.
 from __future__ import annotations
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -17,7 +18,7 @@ from data.market_data import get_market_watch, get_daily_history, get_trade_hist
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
-from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth, relative_strength
+from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth, relative_strength, classify_market_regime
 from data.flow_analysis import index_client_type_rows, summarize_client_type
 from data.price_patterns import analyze_price_patterns
 from data.price_action import analyze_price_action
@@ -573,8 +574,16 @@ def main():
                 benchmark_frame["close"] = pd.to_numeric(benchmark_frame["close"], errors="coerce")
                 benchmark_frame = benchmark_frame.dropna().query("date > 0 and close > 0").drop_duplicates("date").sort_values("date")
                 if len(benchmark_frame) >= 61:
-                    benchmark_histories[benchmark_name] = benchmark_frame.reset_index(drop=True)
-                    benchmark_status[benchmark_name] = {"status": "available", "records": int(len(benchmark_frame))}
+                    benchmark_frame = benchmark_frame.reset_index(drop=True)
+                    benchmark_histories[benchmark_name] = benchmark_frame
+                    close_series = benchmark_frame["close"].astype(float)
+                    benchmark_status[benchmark_name] = {
+                        "status": "available", "records": int(len(benchmark_frame)),
+                        "return_20d_pct": round(float((close_series.iloc[-1] / close_series.iloc[-21] - 1) * 100), 3),
+                        "return_60d_pct": round(float((close_series.iloc[-1] / close_series.iloc[-61] - 1) * 100), 3),
+                        "trend_20d": "positive" if close_series.iloc[-1] > close_series.iloc[-21] else "negative",
+                        "trend_60d": "positive" if close_series.iloc[-1] > close_series.iloc[-61] else "negative",
+                    }
                 else:
                     benchmark_status[benchmark_name] = {"status": "insufficient_history", "records": int(len(benchmark_frame))}
             else:
@@ -676,9 +685,21 @@ def main():
     print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates...", flush=True)
     for index in shortlist_indices:
         validate_trade_volume(results[index])
-    codal_ingestion = enrich_shortlist_with_codal(results, limit=TOP_N)
+    # Codal is an optional enrichment source, never a dependency of the core scan.
+    # Default OFF prevents network timeouts/rate limits from delaying market reports.
+    codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if codal_enabled:
+        codal_ingestion = enrich_shortlist_with_codal(results, limit=10)
+    else:
+        codal_ingestion = {
+            "status": "skipped_by_default",
+            "checked_symbols": 0,
+            "fundamental_score_applied": False,
+            "note": "Codal enrichment is optional; set SCANNER_ENABLE_CODAL=true to run it. Core market scan does not wait for Codal.",
+        }
     print("CODAL DISCLOSURE DISCOVERY:", json.dumps(codal_ingestion, ensure_ascii=False), flush=True)
     breadth_snapshot = market_breadth(market)
+    breadth_snapshot["market_regime"] = classify_market_regime(breadth_snapshot, benchmark_status)
     for item in results:
         advanced = item.get("advanced_analysis")
         if isinstance(advanced, dict):
@@ -718,7 +739,7 @@ def main():
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
-    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": market_breadth(market), "benchmarks": benchmark_status, "investor_flow": investor_flow_status})
+    report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": breadth_snapshot, "market_regime": breadth_snapshot.get("market_regime"), "benchmarks": benchmark_status, "investor_flow": investor_flow_status})
     report["summary"]["codal_ingestion"] = codal_ingestion
     report["summary"]["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
