@@ -618,7 +618,6 @@ def test_market_watch_uses_cdn10_mirror_after_primary_network_failure():
     ) as mocked:
         result = get_market_watch(instrument_types=None)
 
-    self.assertEqual if False else None
     assert len(result) == 1
     assert result.iloc[0]["symbol"] == "نماد_آینه"
     assert result.iloc[0]["marketwatch_source"] == "cdn10.tsetmc.com"
