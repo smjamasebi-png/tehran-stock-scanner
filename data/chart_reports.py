@@ -73,11 +73,18 @@ def validate_png_file(path: str | Path, min_bytes: int = 1024) -> dict:
     if size < int(min_bytes):
         raise ValueError(f"chart_file_too_small:{size}")
     with target.open("rb") as handle:
-        header = handle.read(24)
-    if len(header) != 24 or header[:8] != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
+        header = handle.read(8)
+    if header != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
         raise ValueError("invalid_png_signature")
-    width = int.from_bytes(header[16:20], "big")
-    height = int.from_bytes(header[20:24], "big")
+    try:
+        from PIL import Image
+        with Image.open(target) as image:
+            if image.format != "PNG":
+                raise ValueError("invalid_png_format")
+            width, height = image.size
+            image.verify()
+    except Exception as exc:
+        raise ValueError(f"invalid_png_image:{type(exc).__name__}: {exc}") from exc
     if width < 100 or height < 100:
         raise ValueError(f"invalid_png_dimensions:{width}x{height}")
     return {"valid": True, "bytes": size, "width": width, "height": height}
