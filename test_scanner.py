@@ -207,7 +207,7 @@ def test_extract_horizon_history_cache_keeps_compact_history_for_all_symbols():
     assert set(cache) == {"123", "456"}
     assert len(cache["123"]) == 120
     assert len(cache["456"]) == 80
-    assert list(cache["123"].columns) == ["date", "close", "volume"]
+    assert list(cache["123"].columns) == ["date", "close", "high", "volume"]
     assert "_horizon_history" not in rows[0]
 
 
