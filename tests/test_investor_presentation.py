@@ -1,0 +1,56 @@
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from data.investor_presentation import _score_horizons, _paragraph
+from data.price_patterns import analyze_price_patterns
+
+
+class InvestorPresentationTests(unittest.TestCase):
+    def test_multi_horizon_scorecard_exposes_all_requested_windows(self):
+        dates = pd.bdate_range("2001-01-01", periods=6500)
+        close = 100 + np.arange(len(dates), dtype=float) * 0.1 + 5 * np.sin(np.arange(len(dates)) / 20)
+        frame = pd.DataFrame({
+            "date": dates.strftime("%Y%m%d").astype(int),
+            "open": close * 0.999,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": np.full(len(dates), 100000.0),
+        })
+        rows = _score_horizons(frame)
+        self.assertEqual(
+            [x["horizon"] for x in rows],
+            ["1w", "1m", "3m", "6m", "1y", "3y", "5y", "10y", "15y", "20y"],
+        )
+        self.assertIsNotNone(next(x for x in rows if x["horizon"] == "20y")["score"])
+        self.assertTrue(all(x.get("score") is None or 0 <= x["score"] <= 100 for x in rows))
+
+    def test_investor_paragraph_never_forces_elliott_count(self):
+        candidate = {
+            "symbol": "نمادآزمایشی", "close": 1000, "score": 75,
+            "price_patterns": {"elliott": [], "classical": []},
+            "price_action": {"market_structure": {"trend": "bullish", "events": []}},
+            "fibonacci": {"retracements": []},
+            "trade_plan": {},
+        }
+        paragraph = _paragraph(candidate, [{"horizon": "20y", "score": None}])
+        self.assertIn("شمارش موج ایمپالس معتبر شناسایی نشده", paragraph)
+        self.assertIn("20y=داده ناکافی", paragraph)
+
+    def test_elliott_diagnostics_are_explicit_when_no_count_exists(self):
+        n = 120
+        close = np.linspace(100, 150, n)
+        frame = pd.DataFrame({
+            "open": close, "high": close + 1, "low": close - 1, "close": close
+        })
+        result = analyze_price_patterns(frame)
+        self.assertIn("elliott_diagnostics", result)
+        self.assertIn(result["elliott_diagnostics"]["status"], {
+            "candidate_found", "no_valid_recent_impulse_count"
+        })
+
+
+if __name__ == "__main__":
+    unittest.main()
