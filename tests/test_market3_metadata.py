@@ -32,7 +32,10 @@ class Market3MetadataTests(unittest.TestCase):
 
 
     def test_placeholder_title_is_not_counted_as_recovered(self):
-        frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
+        frame = pd.DataFrame([{
+            "symbol": "نماد3", "ins_code": "123",
+            "cgrValCotTitle": "-'", "cgrValCot": "-",
+        }])
         enriched, audit = enrich_market3_metadata(
             frame,
             lambda code: {
