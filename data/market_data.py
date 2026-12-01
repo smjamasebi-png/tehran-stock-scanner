@@ -148,7 +148,8 @@ def get_market_watch(instrument_types=(300,)):
     required = ["insCode", "lva", "lvc", "pcl", "pf", "pDrCotVal", "py",
                 "pmn", "pmx", "qtj", "qtc", "vc", "yVal"]
     optional_metadata = ["flow", "flowTitle", "csv", "cgrValCot",
-                         "cgrValCotTitle", "hEven", "lastHEven"]
+                         "cgrValCotTitle", "hEven", "lastHEven",
+                         "marketwatch_source"]
     for col in required:
         if col not in df.columns:
             df[col] = float("nan") if col in {
