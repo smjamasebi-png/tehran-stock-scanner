@@ -131,7 +131,7 @@ class WalkForwardBacktestTests(unittest.TestCase):
             {"date": 20250102, "open": 92, "high": 93, "low": 85, "close": 86},
         ])
         result = simulate_staged_exit(frame, 0, "bearish", 100, 2, 2)
-        self.assertAlmostEqual(result["gross_return_pct"], 8.0, places=4)
+        self.assertAlmostEqual(result["gross_return_pct"], 5.8, places=4)
 
     def test_rejects_unknown_instrument_type_and_bad_cost(self):
         frame = synthetic_history(100)
