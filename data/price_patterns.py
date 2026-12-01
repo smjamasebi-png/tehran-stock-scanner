@@ -10,17 +10,39 @@ import math
 import pandas as pd
 
 
+def _finite_float(value) -> float | None:
+    """Convert one scalar without invoking pandas' array missing-value path."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _last_close(history: pd.DataFrame) -> float | None:
+    if history is None or history.empty or "close" not in history.columns:
+        return None
+    return _finite_float(history["close"].iloc[-1])
+
+
 def _pivots(history: pd.DataFrame, window: int = 3) -> list[dict]:
-    data = history.reset_index(drop=True)
-    highs = pd.to_numeric(data["high"], errors="coerce")
-    lows = pd.to_numeric(data["low"], errors="coerce")
+    # Convert each cell once to a Python scalar. The previous implementation
+    # repeatedly called pandas Series.max/min on overlapping slices for every
+    # bar; those operations repeatedly entered pandas' native missing-value
+    # machinery in the per-symbol hot path.
+    highs = [_finite_float(value) for value in history["high"].tolist()]
+    lows = [_finite_float(value) for value in history["low"].tolist()]
     found = []
-    for i in range(window, len(data) - window):
-        h, lo = highs.iloc[i], lows.iloc[i]
-        if not (math.isfinite(float(h)) and math.isfinite(float(lo))):
+    for i in range(window, len(highs) - window):
+        h, lo = highs[i], lows[i]
+        if h is None or lo is None:
             continue
-        is_high = h >= highs.iloc[i-window:i+window+1].max()
-        is_low = lo <= lows.iloc[i-window:i+window+1].min()
+        high_window = [value for value in highs[i-window:i+window+1] if value is not None]
+        low_window = [value for value in lows[i-window:i+window+1] if value is not None]
+        if not high_window or not low_window:
+            continue
+        is_high = h >= max(high_window)
+        is_low = lo <= min(low_window)
         if is_high and is_low:
             continue
         if is_high:
@@ -79,7 +101,9 @@ def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list
     p = pivots[-6:]
     prices = [x["price"] for x in p]
     kinds = "".join(x["kind"] for x in p)
-    close = float(pd.to_numeric(history["close"], errors="coerce").iloc[-1])
+    close = _last_close(history)
+    if close is None:
+        return found
     if kinds == "LHLHLH":
         l0, h1, l2, h3, l4, h5 = prices
         w1, w3, w5 = h1-l0, h3-l2, h5-l4
@@ -113,7 +137,9 @@ def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list
     found = []
     if not pivots:
         return found
-    close = float(pd.to_numeric(history["close"], errors="coerce").iloc[-1])
+    close = _last_close(history)
+    if close is None:
+        return found
     recent = pivots[-7:]
 
     # Head-and-shoulders / inverse head-and-shoulders.
