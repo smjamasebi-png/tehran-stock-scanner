@@ -13,10 +13,11 @@ import pandas as pd
 
 
 HORIZON_SPECS = [
-    ("1w", "1W", 3), ("1m", "1ME", 10), ("3m", "3ME", 30),
-    ("6m", "6ME", 60), ("1y", "1YE", 120), ("3y", "3YE", 300),
-    ("5y", "5YE", 500), ("10y", "10YE", 900),
-    ("15y", "15YE", 1300), ("20y", "20YE", 1700),
+    ("1w", "D", 5, 5), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
+    ("6m", "D", 120, 120), ("1y", "D", 240, 240),
+    ("3y", "W-FRI", 120, 156), ("5y", "W-FRI", 200, 260),
+    ("10y", "ME", 100, 120), ("15y", "ME", 150, 180),
+    ("20y", "ME", 200, 240),
 ]
 
 
@@ -92,9 +93,10 @@ def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
 def _score_horizons(history: pd.DataFrame) -> list[dict]:
     rows = []
     if history is None or history.empty:
-        return [{"horizon": label, "status": "no_history", "score": None} for label, _, _ in HORIZON_SPECS]
-    for label, rule, minimum in HORIZON_SPECS:
-        sampled = _resample(history, rule)
+        return [{"horizon": label, "status": "no_history", "score": None} for label, _, _, _ in HORIZON_SPECS]
+    for label, rule, minimum, window in HORIZON_SPECS:
+        sampled = history.copy() if rule == "D" else _resample(history, rule)
+        sampled = sampled.tail(window)
         if len(sampled) < minimum:
             rows.append({"horizon": label, "status": "insufficient_history", "score": None, "bars": len(sampled)})
         else:
