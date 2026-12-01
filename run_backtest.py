@@ -322,8 +322,15 @@ def main():
                         help="Maximum daily bars per instrument.")
     parser.add_argument("--cost-bps", type=float, default=DEFAULT_ROUND_TRIP_COST_BPS,
                         help="Round-trip trading cost in basis points; 100 bps = 1%%.")
+    parser.add_argument("--max-daily-participation", type=float, default=DEFAULT_MAX_DAILY_PARTICIPATION,
+                        help="Maximum modeled daily fills as a fraction of daily volume; default 0.01 = 1%.")
+    parser.add_argument("--position-adv-fraction", type=float, default=DEFAULT_POSITION_ADV_FRACTION,
+                        help="Reference position as a fraction of prior 20-session ADV; default 0.01 = 1%.")
     args = parser.parse_args()
-    run_market_backtest(args.max_per_universe, args.lookback, args.cost_bps)
+    run_market_backtest(
+        args.max_per_universe, args.lookback, args.cost_bps,
+        args.max_daily_participation, args.position_adv_fraction,
+    )
 
 
 if __name__ == "__main__":
