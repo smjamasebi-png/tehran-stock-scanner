@@ -177,15 +177,32 @@ def test_prune_indicator_cache_retains_only_top_ranked_frames():
 
 
 def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
-    instruments = pd.DataFrame({"yVal": [300, 300, 301, 302, 303, 303, 310]})
+    instruments = pd.DataFrame({
+        "yVal": [300, 300, 301, 302, 303, 303, 310],
+        "symbol": ["کاذر", "کاذر3", "حق", "حق2", "صندوق", "صندوق2", "اوراق"],
+    })
     counts = count_instrument_universes(instruments)
     assert counts == {
         "common_stocks": 2,
+        "regular_common_stocks": 1,
+        "tal_market_instruments": 1,
         "rights": 1,
         "facility_rights": 1,
         "fund_units": 2,
         "other_instruments": 1,
     }
+
+
+def test_tal_market_three_rows_are_separated_from_regular_stock_scoring():
+    instruments = pd.DataFrame({
+        "symbol": ["کاذر", "کاذر3", "فولاد۳", "شستا"],
+        "yVal": [300, 300, 300, 300],
+        "ins_code": ["1", "2", "3", "4"],
+    })
+    regular, tal = scanner.split_tal_instruments(instruments)
+    assert regular["symbol"].tolist() == ["کاذر", "شستا"]
+    assert tal["symbol"].tolist() == ["کاذر3", "فولاد۳"]
+    assert tal["ins_code"].tolist() == ["2", "3"]
 
 
 def _complete_audit_indicators(daily_volume=150):
