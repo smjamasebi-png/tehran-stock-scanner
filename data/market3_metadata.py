@@ -31,7 +31,8 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         "metadata_records_recovered": 0,
         "no_exact_match": 0,
         "empty_metadata": 0,
-        "errors": [],\n        "skipped_existing_metadata": 0,
+        "errors": [],
+        "skipped_existing_metadata": 0,
     }
     targets = []
     for idx, row in frame.iterrows():
