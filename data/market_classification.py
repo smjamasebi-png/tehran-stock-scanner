@@ -83,5 +83,17 @@ def classify_market3_instruments(instruments: pd.DataFrame):
             for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist()
             if normalize_text(value)
         ) - THIRD_MARKET_GROUP_CODES),
+        "unrecognized_market_group_code_symbols": {
+            code: sorted(unresolved.loc[
+                unresolved.get("cgrValCot", pd.Series(index=unresolved.index, dtype=str)).map(
+                    lambda value: normalize_text(value).upper() == code
+                ), "symbol"
+            ].astype(str).tolist())
+            for code in sorted(set(
+                normalize_text(value).upper()
+                for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist()
+                if normalize_text(value)
+            ) - THIRD_MARKET_GROUP_CODES)
+        },
     }
     return regular, tal, unresolved, audit
