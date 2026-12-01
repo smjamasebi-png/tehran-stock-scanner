@@ -167,15 +167,18 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
 
 
 def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.DataFrame],
-                        output_dir: str | Path, instrument_type: str) -> dict:
+                        output_dir: str | Path, instrument_type: str,
+                        progress_callback=None) -> dict:
     """Generate charts and manifest for a ranked set of stock or fund candidates."""
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
     manifest = []
     errors = []
-    for candidate in candidates:
+    total = len(candidates)
+    for index, candidate in enumerate(candidates, start=1):
         code = str(candidate.get("ins_code", "")).strip()
         symbol = str(candidate.get("symbol", code)).strip() or code
+        print(f"CHART_PROGRESS_START: {instrument_type} {index}/{total} {symbol}", flush=True)
         history = history_by_code.get(code)
         if not code or history is None or history.empty:
             errors.append({"symbol": symbol, "ins_code": code, "error": "history_not_available_in_chart_cache"})
@@ -189,6 +192,28 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
             ))
         except Exception as exc:
             errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
+        finally:
+            # Persist a partial manifest after each instrument so a timed-out
+            # chart stage still leaves an auditable record of completed work.
+            partial_manifest = {
+                "instrument_type": instrument_type,
+                "charts_generated": len(manifest),
+                "charts_failed": len(errors),
+                "processed": index,
+                "total": total,
+                "charts": manifest,
+                "errors": errors,
+            }
+            partial_path = root / "chart_manifest.json"
+            partial_tmp = partial_path.with_suffix(".json.tmp")
+            partial_tmp.write_text(json.dumps(partial_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            partial_tmp.replace(partial_path)
+            if progress_callback is not None:
+                try:
+                    progress_callback(instrument_type, index, total, symbol)
+                except Exception:
+                    pass
+            print(f"CHART_PROGRESS_END: {instrument_type} {index}/{total} {symbol}", flush=True)
 
     manifest_path = root / "chart_manifest.json"
     manifest_path.write_text(json.dumps({
