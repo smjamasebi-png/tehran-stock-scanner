@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 import pandas as pd
+from PIL import Image
 
 from data.chart_reports import recover_missing_chart_histories, validate_png_file
 
@@ -93,14 +94,7 @@ class PngValidationTests(unittest.TestCase):
     def test_accepts_png_signature_and_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.png"
-            header = (
-                bytes([137, 80, 78, 71, 13, 10, 26, 10])
-                + bytes([0, 0, 0, 13])
-                + b"IHDR"
-                + (800).to_bytes(4, "big")
-                + (600).to_bytes(4, "big")
-            )
-            path.write_bytes(header + b"0" * 2048)
+            Image.new("RGB", (800, 600), "white").save(path, format="PNG")
             result = validate_png_file(path)
             self.assertTrue(result["valid"])
             self.assertEqual(result["width"], 800)
