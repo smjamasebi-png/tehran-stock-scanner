@@ -59,7 +59,11 @@ BASE_URL = "https://cdn.tsetmc.com/api"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
-    "Accept": "application/json"
+    "Accept": "application/json",
+    # Diagnostic safeguard: bypass urllib3 native gzip/deflate decompression.
+    # The latest crash occurred in urllib3.response decompress() while reading
+    # a TSETMC daily-history response, not inside pandas/NumPy.
+    "Accept-Encoding": "identity",
 }
 
 
