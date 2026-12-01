@@ -1,0 +1,75 @@
+"""Resolve missing TSETMC metadata for market-3 suffix instruments."""
+from __future__ import annotations
+
+import pandas as pd
+
+from data.market_classification import normalize_text
+
+
+def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
+    """Fill missing cgrValCotTitle only from a search result with exact insCode.
+
+    Fuzzy ticker matches are never accepted. Returns (enriched_frame, audit).
+    """
+    frame = instruments.copy()
+    if "cgrValCotTitle" not in frame.columns:
+        frame["cgrValCotTitle"] = None
+    if "cgrValCot" not in frame.columns:
+        frame["cgrValCot"] = None
+    if "flowTitle" not in frame.columns:
+        frame["flowTitle"] = None
+    if "flow" not in frame.columns:
+        frame["flow"] = None
+
+    audit = {
+        "source": "TSETMC Instrument/GetInstrumentSearch/{symbol}",
+        "attempted": 0,
+        "exact_ins_code_matches": 0,
+        "metadata_titles_recovered": 0,
+        "no_exact_match": 0,
+        "empty_metadata": 0,
+        "errors": [],
+    }
+    for idx, row in frame.iterrows():
+        symbol = normalize_text(row.get("symbol", "")).replace(" ", "")
+        title_now = normalize_text(row.get("cgrValCotTitle", ""))
+        if not symbol.endswith("3") or title_now:
+            continue
+        ins_code = str(row.get("ins_code", "")).strip()
+        if not ins_code or ins_code.lower() == "nan":
+            audit["no_exact_match"] += 1
+            continue
+        audit["attempted"] += 1
+        try:
+            candidates = lookup(symbol)
+            if isinstance(candidates, pd.DataFrame):
+                candidates = candidates.to_dict("records")
+            exact = [
+                item for item in (candidates or [])
+                if str(item.get("insCode", item.get("ins_code", ""))).strip() == ins_code
+            ]
+            if len(exact) != 1:
+                audit["no_exact_match"] += 1
+                continue
+            audit["exact_ins_code_matches"] += 1
+            item = exact[0]
+            title = item.get("cgrValCotTitle")
+            if title is None or not normalize_text(title):
+                audit["empty_metadata"] += 1
+                continue
+            frame.at[idx, "cgrValCotTitle"] = title
+            for column, source in (("cgrValCot", "cgrValCot"), ("flowTitle", "flowTitle"), ("flow", "flow")):
+                if item.get(source) is not None:
+                    frame.at[idx, column] = item[source]
+            audit["metadata_titles_recovered"] += 1
+        except Exception as exc:
+            audit["errors"].append({
+                "symbol": str(row.get("symbol", "")),
+                "ins_code": ins_code,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+    audit["status"] = (
+        "complete" if audit["attempted"] == audit["metadata_titles_recovered"]
+        else "partial" if audit["metadata_titles_recovered"] else "unavailable"
+    )
+    return frame, audit
