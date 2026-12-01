@@ -222,6 +222,24 @@ def test_volume_audit_excludes_volume_rule_when_status_is_unknown():
     assert "volume_expansion" in result["unavailable"]
 
 
+def test_volume_audit_recalculates_signal_quality_after_excluding_volume():
+    indicators = _complete_audit_indicators(150)
+    initial = score_latest_signal(indicators)
+    result = {"ins_code": "123", "_indicators": indicators, **initial}
+    rows = [
+        {"nTran": 1, "qTitTran": 120, "canceled": 0},
+        {"nTran": 2, "qTitTran": 30, "canceled": 1},
+    ]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    recalculated = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
+    assert result["score"] == recalculated["score"]
+    assert result["signal_quality_score"] == recalculated["signal_quality_score"]
+    assert result["signal_quality_label"] == recalculated["signal_quality_label"]
+    assert result["signal_quality_calibration"] == "uncalibrated_not_probability"
+    assert result["breakout_status"] == recalculated["breakout_status"]
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
@@ -233,4 +251,5 @@ if __name__ == "__main__":
     test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile()
     test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
     test_volume_audit_excludes_volume_rule_when_status_is_unknown()
+    test_volume_audit_recalculates_signal_quality_after_excluding_volume()
     print("All scanner pipeline tests passed.")
