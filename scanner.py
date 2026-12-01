@@ -1131,8 +1131,7 @@ def main():
             composite = item.get("composite_score")
             coverage = item.get("composite_coverage_pct")
             print(
-                f"
-{item['symbol']} | technical={item.get('score')} | "
+                f"\n{item['symbol']} | technical={item.get('score')} | "
                 f"signal_quality={quality} ({item.get('signal_quality_label', 'unavailable')}) | "
                 f"composite={composite} | coverage={coverage}%"
             )
