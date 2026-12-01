@@ -120,6 +120,13 @@ def test_write_reports_preserves_structured_json_candidates():
                     "points": 88, "available_points": 100,
                     "reasons": ["روند صعودی"], "error": None,
                     "trade_plan": plan,
+                    "history_horizons": {
+                        "status": "ok", "latest_date": 20261130,
+                        "oldest_date": 20250101, "calendar_years_available": 1.9,
+                        "adjustment_status": "unverified",
+                        "horizons": {"1w": {"available": True, "records": 5, "return_pct": 2.5}},
+                        "channels": {"1y": {"status": "calculated", "direction": "ascending", "lower_channel_now": 90.0}},
+                    },
                 },
                 {
                     "symbol": "OLD", "ins_code": "456", "score": None,
@@ -137,6 +144,10 @@ def test_write_reports_preserves_structured_json_candidates():
             assert candidate["trade_plan"] == plan
             assert summary["insufficient_history"] == 1
             assert summary["errors"] == 0
+            assert summary["multi_horizon_diagnostics_csv"] == str(Path(temp_dir) / "stock_multi_horizon_diagnostics.csv")
+            horizon_rows = pd.read_csv(Path(temp_dir) / "stock_multi_horizon_diagnostics.csv")
+            assert set(horizon_rows["view_type"]) == {"rolling_horizon", "regression_channel"}
+            assert set(horizon_rows["horizon"]) == {"1w", "1y"}
         finally:
             scanner.REPORT_DIR = original_report_dir
 
