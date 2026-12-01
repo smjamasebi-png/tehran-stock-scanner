@@ -1,4 +1,4 @@
-"""Resolve missing TSETMC metadata for market-3 suffix instruments."""
+"""Resolve missing TSETMC metadata by the exact instrument code."""
 from __future__ import annotations
 
 import pandas as pd
@@ -8,96 +8,77 @@ from data.market_classification import normalize_text
 
 
 def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
-    """Fill missing cgrValCotTitle only from a search result with exact insCode.
+    """Fill market metadata using Instrument/GetInstrumentInfo/{insCode}.
 
-    Fuzzy ticker matches are never accepted. Returns (enriched_frame, audit).
+    The lookup is keyed by exact ins_code. A response is accepted only when
+    its own insCode equals the requested code; related/legacy code fields are
+    never treated as identity matches.
     """
     frame = instruments.copy()
-    if "cgrValCotTitle" not in frame.columns:
-        frame["cgrValCotTitle"] = None
-    if "cgrValCot" not in frame.columns:
-        frame["cgrValCot"] = None
-    if "flowTitle" not in frame.columns:
-        frame["flowTitle"] = None
-    if "flow" not in frame.columns:
-        frame["flow"] = None
+    for column in ("cgrValCotTitle", "cgrValCot", "flowTitle", "flow"):
+        if column not in frame.columns:
+            frame[column] = None
 
     audit = {
-        "source": "TSETMC Instrument/GetInstrumentSearch/{symbol}",
-        "attempted": 0,
-        "exact_ins_code_matches": 0,
-        "metadata_titles_recovered": 0,
-        "metadata_codes_recovered": 0,
-        "metadata_records_recovered": 0,
-        "no_exact_match": 0,
-        "empty_metadata": 0,
-        "errors": [],
-        "skipped_existing_metadata": 0,
+        "source": "TSETMC Instrument/GetInstrumentInfo/{insCode}",
+        "attempted": 0, "exact_ins_code_matches": 0,
+        "metadata_titles_recovered": 0, "metadata_codes_recovered": 0,
+        "metadata_records_recovered": 0, "no_exact_match": 0,
+        "empty_metadata": 0, "errors": [], "skipped_existing_metadata": 0,
+        "missing_ins_code": 0,
     }
     targets = []
     for idx, row in frame.iterrows():
         symbol = normalize_text(row.get("symbol", "")).replace(" ", "")
-        title_now = normalize_text(row.get("cgrValCotTitle", ""))
-        group_now = normalize_text(row.get("cgrValCot", ""))
         if not symbol.endswith("3"):
             continue
-        if title_now or group_now:
+        if normalize_text(row.get("cgrValCotTitle", "")) or normalize_text(row.get("cgrValCot", "")):
             audit["skipped_existing_metadata"] += 1
             continue
         ins_code = str(row.get("ins_code", "")).strip()
-        if not ins_code or ins_code.lower() == "nan":
-            audit["no_exact_match"] += 1
+        if not ins_code or ins_code.lower() == "nan" or not ins_code.isdigit():
+            audit["missing_ins_code"] += 1
             continue
-        targets.append((idx, row, symbol, ins_code))
+        targets.append((idx, symbol, ins_code))
 
     def perform_lookup(target):
-        idx, row, symbol, ins_code = target
+        idx, symbol, ins_code = target
         try:
-            candidates = lookup(symbol)
-            if isinstance(candidates, pd.DataFrame):
-                candidates = candidates.to_dict("records")
-            exact = [
-                item for item in (candidates or [])
-                if str(item.get("insCode", item.get("ins_code", ""))).strip() == ins_code
-            ]
-            if len(exact) != 1:
+            item = lookup(ins_code)
+            if not isinstance(item, dict):
                 return idx, symbol, ins_code, None, "no_exact_match"
-            item = exact[0]
-            title = item.get("cgrValCotTitle")
-            group_code = item.get("cgrValCot")
-            if (title is None or not normalize_text(title)) and (group_code is None or not normalize_text(group_code)):
+            returned_code = str(item.get("insCode", item.get("ins_code", ""))).strip()
+            if returned_code != ins_code:
+                return idx, symbol, ins_code, None, "no_exact_match"
+            if not normalize_text(item.get("cgrValCotTitle")) and not normalize_text(item.get("cgrValCot")):
                 return idx, symbol, ins_code, item, "empty_metadata"
             return idx, symbol, ins_code, item, "recovered"
         except Exception as exc:
             return idx, symbol, ins_code, None, f"error:{type(exc).__name__}: {exc}"
 
-    # Bounded parallelism keeps 300+ per-symbol metadata lookups within the
-    # scanner's 30-minute ceiling without flooding TSETMC.
     audit["attempted"] = len(targets)
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = [pool.submit(perform_lookup, target) for target in targets]
         for future in as_completed(futures):
             idx, symbol, ins_code, item, status = future.result()
             if status == "recovered":
-                frame.at[idx, "cgrValCotTitle"] = item.get("cgrValCotTitle")
-                for column, source in (("cgrValCot", "cgrValCot"), ("flowTitle", "flowTitle"), ("flow", "flow")):
-                    if item.get(source) is not None:
-                        frame.at[idx, column] = item[source]
                 audit["exact_ins_code_matches"] += 1
                 audit["metadata_records_recovered"] += 1
-                if item.get("cgrValCotTitle") is not None and normalize_text(item.get("cgrValCotTitle")):
+                for column in ("cgrValCotTitle", "cgrValCot", "flowTitle", "flow"):
+                    if item.get(column) is not None:
+                        frame.at[idx, column] = item.get(column)
+                if normalize_text(item.get("cgrValCotTitle")):
                     audit["metadata_titles_recovered"] += 1
-                if item.get("cgrValCot") is not None and normalize_text(item.get("cgrValCot")):
+                if normalize_text(item.get("cgrValCot")):
                     audit["metadata_codes_recovered"] += 1
-            elif status == "no_exact_match":
-                audit["no_exact_match"] += 1
             elif status == "empty_metadata":
                 audit["exact_ins_code_matches"] += 1
                 audit["empty_metadata"] += 1
+            elif status == "no_exact_match":
+                audit["no_exact_match"] += 1
             else:
                 audit["errors"].append({
-                    "symbol": symbol,
-                    "ins_code": ins_code,
+                    "symbol": symbol, "ins_code": ins_code,
                     "error": status.removeprefix("error:"),
                 })
     audit["status"] = (
