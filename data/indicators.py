@@ -159,8 +159,17 @@ def calculate_indicators(df):
     for i in range(len(data)):
         start = max(0, i - 59)
         window_low = low.iloc[start:i + 1]
-        if window_low.notna().any():
-            anchor_pos = int(np.nanargmin(window_low.to_numpy())) + start
+        # Avoid ndarray.any()/np.nanargmin() in this per-row hot path.
+        # The full-market runner has shown a native NumPy _any segmentation
+        # fault; select the minimum finite value with scalar Python operations.
+        valid_lows = [
+            (offset, float(value))
+            for offset, value in enumerate(window_low.tolist())
+            if value is not None and np.isfinite(value)
+        ]
+        if valid_lows:
+            anchor_offset, _ = min(valid_lows, key=lambda item: item[1])
+            anchor_pos = start + anchor_offset
             pv = (typical.iloc[anchor_pos:i + 1] * volume.iloc[anchor_pos:i + 1]).sum()
             vv = volume.iloc[anchor_pos:i + 1].sum()
             if vv > 0:
