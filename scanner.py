@@ -264,7 +264,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         "reasons": [],
         "error": None,
         "_indicators": None,
-        "volume_audit_status": "not_checked",
+        "volume_audit_status": "deferred_by_project_scope",
         "volume_audit": None,
         "volume_rule_included": None,
         "block_trade_status": "not_assessed",
@@ -979,35 +979,34 @@ def main():
         ["score", "available_points"], ascending=[False, False]
     )
     shortlist_indices = initial_scored.head(TOP_N).index.tolist()
-    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using 4 bounded workers...", flush=True)
-    if shortlist_indices:
-        with ThreadPoolExecutor(max_workers=1) as audit_executor:
-            audit_futures = {
-                audit_executor.submit(validate_trade_volume, results[index]): index
-                for index in shortlist_indices
-            }
-            audited = 0
-            for future in as_completed(audit_futures):
-                index = audit_futures[future]
-                try:
-                    results[index] = future.result()
-                except Exception as exc:
-                    results[index]["volume_audit_status"] = "unavailable"
-                    results[index]["volume_rule_included"] = False
-                    results[index]["volume_audit"] = {"error": f"{type(exc).__name__}: {exc}"}
-                audited += 1
-                print(
-                    f"VOLUME_AUDIT_PROGRESS: {audited}/{len(shortlist_indices)} "
-                    f"| symbol={results[index].get('symbol')} "
-                    f"| status={results[index].get('volume_audit_status')}",
-                    flush=True,
-                )
-                _write_scan_progress(
-                    "trade_volume_audit",
-                    completed=audited, total=len(shortlist_indices),
-                    last_symbol=results[index].get("symbol"),
-                    last_status=results[index].get("volume_audit_status"),
-                )
+    # Detailed trade-row reconciliation (including canceled/unknown trades) is
+    # explicitly deferred by project scope. Do not query or classify those rows
+    # in the current production scan. Remove volume expansion from the shortlist
+    # score until that future audit is implemented and independently validated.
+    print("TRADE_DETAIL_AUDIT: deferred_by_project_scope; no block/canceled-trade processing", flush=True)
+    for index in shortlist_indices:
+        item = results[index]
+        indicators = item.get("_indicators")
+        if isinstance(indicators, pd.DataFrame) and not indicators.empty:
+            signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
+            item.update({
+                "score": signal["score"],
+                "signal_quality_score": signal["signal_quality_score"],
+                "signal_quality_label": signal["signal_quality_label"],
+                "signal_quality_calibration": signal.get("signal_quality_calibration"),
+                "signal_quality_method": signal.get("signal_quality_method"),
+                "breakout_status": signal["breakout_status"],
+                "rating": signal["rating"],
+                "points": signal["points"],
+                "available_points": signal["available_points"],
+                "family_scores": signal["family_scores"],
+                "technical_components": signal["components"],
+                "reasons": signal["reasons"],
+                "unavailable": signal["unavailable"],
+                "volume_audit_status": "deferred_by_project_scope",
+                "volume_audit": None,
+                "volume_rule_included": False,
+            })
     # Codal is an optional enrichment source, never a dependency of the core scan.
     # Default OFF prevents network timeouts/rate limits from delaying market reports.
     codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -1045,7 +1044,7 @@ def main():
 
     scored = frame[
         frame["score"].notna()
-        & frame["volume_audit_status"].isin(["verified", "unverified", "unavailable"])
+        & frame["volume_audit_status"].isin(["verified", "unverified", "unavailable", "deferred_by_project_scope"])
     ].sort_values(["score", "available_points"], ascending=[False, False])
     display = scored.head(TOP_N)
 
