@@ -73,14 +73,47 @@ for target in TARGETS:
                 "marketwatch_matches": len(watch_by_code.get(code, [])),
             })
         item["candidates"] = candidates
-        item["status"] = "unique_marketwatch_match" if sum(
-            1 for c in candidates if c["marketwatch_matches"] > 0
-        ) == 1 else "needs_review"
+        # Ignore derivatives and unrelated instruments returned by broad text search.
+        # A candidate qualifies only when its normalized ticker is exactly the
+        # requested ticker, it belongs to a non-derivative market flow, and it
+        # appears exactly once in the current MarketWatch snapshot.
+        exact = [
+            c for c in candidates
+            if norm(c.get("symbol")) == norm(target["requested"])
+            and c.get("flow") in (1, 2, 7)
+            and c.get("marketwatch_matches") == 1
+        ]
+        item["exact_marketwatch_candidates"] = exact
+        item["status"] = "unique_exact_marketwatch_match" if len(exact) == 1 else "needs_review"
     except Exception as exc:
         item["status"] = "search_error"
         item["error"] = f"{type(exc).__name__}: {exc}"
     results.append(item)
     time.sleep(0.7)
+
+# Cross-check the selected symbols against TSETMC's dedicated fund registry.
+# Keep the raw matched rows for manual review; do not infer a fund category from
+# the search endpoint's text match alone.
+fund_registry_audit = {"type_5_commodity": [], "type_6_stock": [], "errors": []}
+registry_terms = [norm(t["requested"]) for t in TARGETS]
+for fund_type, bucket in ((5, "type_5_commodity"), (6, "type_6_stock")):
+    try:
+        response = session.get(f"{BASE}/Fund/GetFunds/{fund_type}", timeout=(8, 25))
+        response.raise_for_status()
+        payload = response.json()
+        fund_rows = payload.get("funds")
+        if not isinstance(fund_rows, list):
+            raise ValueError("funds missing or not a list")
+        fund_registry_audit[bucket + "_count"] = len(fund_rows)
+        for row in fund_rows:
+            serialized = norm(json.dumps(row, ensure_ascii=False))
+            if any(term and term in serialized for term in registry_terms):
+                fund_registry_audit[bucket].append(row)
+    except Exception as exc:
+        fund_registry_audit["errors"].append({
+            "fund_type": fund_type,
+            "error": f"{type(exc).__name__}: {exc}",
+        })
 
 report = {
     "source": "TSETMC CDN API",
@@ -88,6 +121,7 @@ report = {
     "marketwatch_endpoint": "/ClosingPrice/GetMarketWatch",
     "marketwatch_rows": len(watch_rows),
     "targets": results,
+    "fund_registry_audit": fund_registry_audit,
 }
 with open("tsetmc_fund_id_audit.json", "w", encoding="utf-8") as handle:
     json.dump(report, handle, ensure_ascii=False, indent=2)
