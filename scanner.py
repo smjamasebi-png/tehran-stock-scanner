@@ -1115,8 +1115,7 @@ def main():
     ].sort_values(["score", "available_points"], ascending=[False, False])
     display = scored.head(TOP_N)
 
-    print("
-TOP TECHNICAL CANDIDATES")
+    print("\nTOP TECHNICAL CANDIDATES")
     if display.empty:
         print("No symbols had sufficient validated data for scoring.")
     else:
@@ -1125,8 +1124,7 @@ TOP TECHNICAL CANDIDATES")
             "points", "available_points",
         ]
         print(display[columns].to_string(index=False))
-        print("
-TRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
+        print("\nTRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
         for _, item in display.iterrows():
             plan = item.get("trade_plan")
             quality = item.get("signal_quality_score")
@@ -1241,8 +1239,7 @@ TRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
     summary = report["summary"]
-    print("
-SCAN SUMMARY")
+    print("\nSCAN SUMMARY")
     print("Market instruments:", summary["market_instruments"])
     print("Scored symbols:", summary["scored_symbols"])
     print("Strong:", summary["strong_symbols"])
@@ -1251,8 +1248,7 @@ SCAN SUMMARY")
     print("Errors:", summary["errors"])
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
-    print("
-Separate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
+    print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
     fund_scan_started = time.perf_counter()
     _write_scan_progress("fund_scan_start", funds=len(funds))
     print("Scanning fund units separately (yVal=303)...", flush=True)
@@ -1295,8 +1291,7 @@ Separate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302
         "failed": fund_chart_report["charts_failed"],
         "manifest": fund_chart_report["manifest_json"],
     }, ensure_ascii=False), flush=True)
-    print("
-FUND SCAN SUMMARY")
+    print("\nFUND SCAN SUMMARY")
     print("Fund units scanned:", fund_summary["fund_units_scanned"])
     print("Funds scored:", fund_summary["funds_scored"])
     print("Strong funds:", fund_summary["strong_funds"])
