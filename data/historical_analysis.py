@@ -148,11 +148,16 @@ def apply_inferred_price_adjustments(
     )
     # Cross-check suspicious official-close rows against source-reported or
     # inferred adjustment events. This is correlation evidence only, not proof.
-    close_values = pd.to_numeric(data.get("raw_close"), errors="coerce")
-    last_values = pd.to_numeric(data.get("raw_last"), errors="coerce")
-    high_values = pd.to_numeric(data.get("raw_high"), errors="coerce")
-    low_values = pd.to_numeric(data.get("raw_low"), errors="coerce")
-    volume_values = pd.to_numeric(data.get("volume"), errors="coerce")
+    def numeric_column(name):
+        if name in data.columns:
+            return pd.to_numeric(data[name], errors="coerce")
+        return pd.Series(float("nan"), index=data.index, dtype=float)
+
+    close_values = numeric_column("raw_close")
+    last_values = numeric_column("raw_last")
+    high_values = numeric_column("raw_high")
+    low_values = numeric_column("raw_low")
+    volume_values = numeric_column("volume")
     suspicious_close = (
         close_values.notna() & high_values.notna() & low_values.notna()
         & ((close_values < low_values) | (close_values > high_values))
