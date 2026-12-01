@@ -206,7 +206,7 @@ def simulate_staged_exit(
                 remaining -= qty
                 fills.append({"date": int(bar["date"]), "kind": f"target_{multiple:g}R", "weight": qty, "price": target})
                 exit_date = int(bar["date"])
-                exit_reason = "targets_and_time" if remaining <= 1e-12 else "partial_targets"
+                exit_reason = "all_targets" if remaining <= 1e-12 else "partial_targets"
     if remaining > 1e-12:
         last_idx = end - 1
         if last_idx >= entry_index:
@@ -346,7 +346,7 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
                 risk_distance = float(atr_value) * 1.5 if _valid_price(atr_value) else float(entry_open) * 0.02
                 staged = simulate_staged_exit(
                     data, entry_idx, direction, float(entry_open),
-                    max(risk_distance, float(entry_open) * 0.005), horizon,
+                    min(max(risk_distance, float(entry_open) * 0.005), float(entry_open) * 0.80), horizon,
                 )
                 trades.append({
                     "instrument_type": instrument_type,
