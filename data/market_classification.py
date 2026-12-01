@@ -6,7 +6,6 @@ universe and are never silently scored as regular shares.
 """
 from __future__ import annotations
 
-import re
 import pandas as pd
 
 CONFIRMED_TAL_SYMBOLS = {"کاذر3"}
@@ -19,7 +18,9 @@ REGULAR_TITLE_MARKERS = (
 
 
 def normalize_text(value) -> str:
-    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    if value is None or pd.isna(value):
+        value = ""
+    text = str(value).strip().replace("ي", "ی").replace("ك", "ک")
     return text.translate(str.maketrans({"۳": "3", "٣": "3", "۰": "0", "٠": "0"}))
 
 
