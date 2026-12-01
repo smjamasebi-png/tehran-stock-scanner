@@ -20,10 +20,12 @@ def get_market_watch(instrument_types=(300,)):
 
     url = f"{BASE_URL}/ClosingPrice/GetMarketWatch"
 
+    # Keep both connection and response waits bounded. A scalar timeout can
+    # permit a slow connection phase to consume the full allowance separately.
     response = requests.get(
         url,
         headers=HEADERS,
-        timeout=30
+        timeout=(5, 15)
     )
     response.raise_for_status()
 
