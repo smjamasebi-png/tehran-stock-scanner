@@ -16,7 +16,7 @@ on:
 
 # Avoid duplicate full-market scans competing for TSETMC requests.
 concurrency:
-  group: tehran-stock-scanner-${{ github.workflow }}-${{ github.ref }}
+  group: tehran-stock-scanner-v2-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
