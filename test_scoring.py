@@ -63,7 +63,7 @@ def test_missing_indicators_are_not_counted_as_bearish():
     result = score_latest_signal(row)
     assert result["ready"] is True
     assert result["components"]["ichimoku_bullish"] is None
-    assert result["family_scores"]["trend"]["components_available"] == 4
+    assert result["family_scores"]["trend"]["components_available"] == 6
 
 
 def test_excluded_volume_rule_does_not_exclude_other_participation_evidence():
