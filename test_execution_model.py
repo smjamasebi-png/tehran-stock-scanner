@@ -39,6 +39,6 @@ def test_low_volume_caps_fills_and_unfilled_shares_receive_no_credit():
 
 
 def test_liquidity_model_discloses_insufficient_adv_history():
-    history = pd.DataFrame({"date": [20250101, 20250102], "volume": [1000, 1000]})
+    history = pd.DataFrame({"date": [20250120, 20250121], "volume": [1000, 1000]})
     result = apply_liquidity_execution_audit(_trade(), history)
     assert result["liquidity_status"] == "insufficient_20d_adv"
