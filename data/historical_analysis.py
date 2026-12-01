@@ -149,12 +149,41 @@ def apply_inferred_price_adjustments(
         if inferred_events else
         "no_reference_break_detected_unverified"
     )
+    # Cross-check suspicious official-close rows against source-reported or
+    # inferred adjustment events. This is correlation evidence only, not proof.
+    close_values = pd.to_numeric(data.get("raw_close"), errors="coerce")
+    last_values = pd.to_numeric(data.get("raw_last"), errors="coerce")
+    high_values = pd.to_numeric(data.get("raw_high"), errors="coerce")
+    low_values = pd.to_numeric(data.get("raw_low"), errors="coerce")
+    volume_values = pd.to_numeric(data.get("volume"), errors="coerce")
+    suspicious_close = (
+        close_values.notna() & high_values.notna() & low_values.notna()
+        & ((close_values < low_values) | (close_values > high_values))
+    )
+    traded_suspicious = suspicious_close & volume_values.fillna(0).gt(0)
+    last_inside = last_values.between(low_values, high_values, inclusive="both")
+    suspicious_dates = [
+        int(value) for value in raw_dates[traded_suspicious].dropna().tolist()
+    ]
+    event_dates = [int(event["date"]) for event in all_events]
+    matched_suspicious_dates = [
+        date for date in suspicious_dates
+        if any(abs(date - event_date) <= 7 for event_date in event_dates)
+    ]
+
     return data, {
         "status": status,
         "price_adjustment_events": len(price_dates),
         "share_change_events": sum(event["source"] == "tsetmc_share_change" for event in applied_events),
         "inferred_reference_breaks": len(inferred_events),
         "event_count": len(all_events),
+        "raw_close_outside_range_records": int(suspicious_close.sum()),
+        "raw_close_outside_range_nonzero_volume_records": int(traded_suspicious.sum()),
+        "raw_close_outside_range_last_inside_records": int((traded_suspicious & last_inside).sum()),
+        "raw_close_outside_range_event_nearby_7d": len(matched_suspicious_dates),
+        "raw_close_outside_range_without_event_nearby_7d": max(0, len(suspicious_dates) - len(matched_suspicious_dates)),
+        "event_crosscheck_status": "correlated_unverified" if event_dates and suspicious_dates else "unavailable_or_no_matches",
+        "event_crosscheck_note": "A date within seven days of a reported/inferred event is a correlation flag only; it does not verify the adjustment.",
         "events": [
             {**event, "ratio": round(float(event["ratio"]), 8)}
             for event in all_events

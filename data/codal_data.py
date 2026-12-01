@@ -176,7 +176,7 @@ def search_company_filings(
         if _last_request_at and wait > 0:
             time.sleep(wait)
         response = client.get(
-            SEARCH_URL, params=params, headers=HEADERS, timeout=(8, 20)
+            SEARCH_URL, params=params, headers=HEADERS, timeout=(3, 6)
         )
         _last_request_at = time.monotonic()
         if response.status_code == 429:

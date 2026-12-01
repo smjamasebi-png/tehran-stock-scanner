@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from data.advanced_analysis import (
-    market_breadth, multi_timeframe_trend, relative_strength,
+    classify_market_regime, market_breadth, multi_timeframe_trend, relative_strength,
     risk_diagnostics, volume_profile,
 )
 
@@ -65,3 +65,18 @@ def test_market_breadth_reports_industry_sector_groups():
     result = market_breadth(frame)
     assert result["sector_breadth"]["27"]["advancers"] == 1
     assert result["sector_breadth"]["28"]["advancers"] == 2
+
+
+
+def test_market_regime_requires_breadth_and_confirms_with_index_direction():
+    breadth = {"status": "ok", "advance_pct": 68.0}
+    benchmarks = {
+        "tedpix": {"status": "available", "return_20d_pct": 4.2},
+        "equal_weighted": {"status": "available", "return_20d_pct": 2.1},
+    }
+    assert classify_market_regime(breadth, benchmarks)["label"] == "bullish"
+    assert classify_market_regime(
+        {"status": "ok", "advance_pct": 32.0},
+        {"tedpix": {"status": "available", "return_20d_pct": -3.0}},
+    )["label"] == "bearish"
+    assert classify_market_regime({"status": "unavailable"})["label"] == "unknown"

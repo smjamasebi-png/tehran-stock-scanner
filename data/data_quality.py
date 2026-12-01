@@ -15,6 +15,10 @@ def check_history(df):
         "invalid_prices": 0,
         "invalid_ohlc": 0,
         "close_outside_range": 0,
+        "close_outside_range_with_volume": 0,
+        "close_outside_range_last_inside_range": 0,
+        "last_outside_range": 0,
+        "nonzero_volume_records": 0,
         "warnings": []
     }
 
@@ -64,6 +68,14 @@ def check_history(df):
         | (data["close"] > data["high"])
     )
     report["close_outside_range"] = int(close_outside.sum())
+    nonzero_volume = data["volume"] > 0
+    last_inside = data["last"].between(data["low"], data["high"], inclusive="both")
+    report["nonzero_volume_records"] = int(nonzero_volume.sum())
+    report["close_outside_range_with_volume"] = int((close_outside & nonzero_volume).sum())
+    report["close_outside_range_last_inside_range"] = int(
+        (close_outside & nonzero_volume & last_inside).sum()
+    )
+    report["last_outside_range"] = int((~last_inside & data["last"].notna()).sum())
 
     warning_map = [
         ("invalid_dates", "Invalid or missing dates found."),
