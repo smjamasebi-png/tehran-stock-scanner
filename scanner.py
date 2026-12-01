@@ -500,6 +500,9 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "date": int(row["date"]),
             "close": float(row["close"]),
             "score": float(row["score"]),
+            "signal_quality_score": row.get("signal_quality_score"),
+            "signal_quality_label": row.get("signal_quality_label", "unavailable"),
+            "breakout_status": row.get("breakout_status", "unavailable"),
             "rating": str(row["rating"]),
             "points": int(row["points"]),
             "available_points": int(row["available_points"]),
@@ -730,15 +733,48 @@ def main():
             "points", "available_points",
         ]
         print(display[columns].to_string(index=False))
-        print("\nTRADE-LEVEL REFERENCES")
+        print("\\nTRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
         for _, item in display.iterrows():
             plan = item.get("trade_plan")
+            quality = item.get("signal_quality_score")
+            composite = item.get("composite_score")
+            coverage = item.get("composite_coverage_pct")
+            print(
+                f"\\n{item['symbol']} | technical={item.get('score')} | "
+                f"signal_quality={quality} ({item.get('signal_quality_label', 'unavailable')}) | "
+                f"composite={composite} | coverage={coverage}%"
+            )
             if isinstance(plan, dict):
                 print(
-                    f"{item['symbol']}: entry-ref={plan['entry_reference']} | "
-                    f"support={plan['support_20']} | resistance={plan['resistance_20']} | "
-                    f"stop-ref={plan['stop_loss_reference']} | "
-                    f"T1={plan['target_1_2R']} | T2={plan['target_2_3R']}"
+                    f"  Reference: close={plan.get('entry_reference')} | "
+                    f"S20={plan.get('support_20')} | R20={plan.get('resistance_20')} | "
+                    f"ATR14={plan.get('atr_14')}"
+                )
+                print(
+                    f"  Reference risk: stop={plan.get('stop_loss_reference')} | "
+                    f"T1={plan.get('target_1_2R')} (R/R={plan.get('legacy_reward_risk_target_1')}) | "
+                    f"T2={plan.get('target_2_3R')} (R/R={plan.get('legacy_reward_risk_target_2')})"
+                )
+                if plan.get("pullback_entry_status") == "available":
+                    print(
+                        f"  PULLBACK: entry={plan.get('pullback_entry_low')}–{plan.get('pullback_entry_high')} | "
+                        f"stop={plan.get('pullback_stop_loss')} | "
+                        f"T1={plan.get('pullback_target_1_zone_low')}–{plan.get('pullback_target_1_zone_high')} "
+                        f"(R/R={plan.get('pullback_reward_risk_target_1')}) | "
+                        f"T2={plan.get('pullback_target_2_zone_low')}–{plan.get('pullback_target_2_zone_high')} "
+                        f"(R/R={plan.get('pullback_reward_risk_target_2')})"
+                    )
+                else:
+                    print(f"  PULLBACK: unavailable ({plan.get('pullback_entry_status')})")
+                print(
+                    f"  BREAKOUT: status={plan.get('breakout_status')} | "
+                    f"trigger={plan.get('breakout_trigger')} | "
+                    f"retest={plan.get('breakout_retest_zone_low')}–{plan.get('breakout_retest_zone_high')} | "
+                    f"stop={plan.get('breakout_stop_loss')} | "
+                    f"T1={plan.get('breakout_target_1_zone_low')}–{plan.get('breakout_target_1_zone_high')} "
+                    f"(R/R={plan.get('breakout_reward_risk_target_1')}) | "
+                    f"T2={plan.get('breakout_target_2_zone_low')}–{plan.get('breakout_target_2_zone_high')} "
+                    f"(R/R={plan.get('breakout_reward_risk_target_2')})"
                 )
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
