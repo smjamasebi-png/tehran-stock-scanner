@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from data.chart_reports import validate_png_file
+
 
 # Chart-history/lookback windows only; these labels are not holding horizons.
 TECHNICAL_LOOKBACK_SPECS = [
@@ -538,7 +540,9 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             chart_path = root / "investor_charts" / f"{code}.png"
             try:
                 _render_dashboard(history, candidate, chart_path, technical_windows)
-                charts.append({"symbol": symbol, "path": str(chart_path.relative_to(root))})
+                file_validation = validate_png_file(chart_path)
+                charts.append({"symbol": symbol, "path": str(chart_path.relative_to(root)),
+                               "file_validation": file_validation})
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
         else:
@@ -567,6 +571,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "indicator_fields": INDICATOR_FIELDS,
         "paragraphs": paragraphs,
         "charts": charts,
+        "charts_validated": sum(1 for item in charts if item.get("file_validation", {}).get("valid")),
         "charts_expected": len(candidates),
         "chart_missing": chart_missing,
         "chart_errors": errors,
@@ -595,6 +600,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": str(root / "investor_charts"),
         "charts_generated": len(charts),
+        "charts_validated": sum(1 for item in charts if item.get("file_validation", {}).get("valid")),
         "charts_expected": len(candidates),
         "charts_missing": len(chart_missing),
         "charts_failed": len(errors),
