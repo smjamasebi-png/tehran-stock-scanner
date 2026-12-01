@@ -3,6 +3,58 @@ import requests
 import pandas as pd
 import time
 
+import json
+import threading
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+# One reusable keep-alive session per worker thread; never share Session
+# instances across concurrent workers.
+_HTTP_LOCAL = threading.local()
+
+def _get_http_session():
+    session = getattr(_HTTP_LOCAL, "session", None)
+    if session is None:
+        session = requests.Session()
+        retry = Retry(
+            total=2, connect=2, read=1, status=1, backoff_factor=0.25,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset(("GET",)),
+            respect_retry_after_header=True,
+        )
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=4,
+                              pool_maxsize=4, pool_block=True)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        session.headers.update(HEADERS)
+        _HTTP_LOCAL.session = session
+    return session
+
+def _http_get(url, *, timeout, endpoint, instrument=None):
+    """GET via a per-thread keep-alive session with bounded diagnostics."""
+    started = time.monotonic()
+    try:
+        response = _get_http_session().get(url, timeout=timeout)
+        elapsed = time.monotonic() - started
+        if elapsed >= 3.0:
+            print("HTTP_TIMING: " + json.dumps({
+                "endpoint": endpoint,
+                "instrument": str(instrument) if instrument is not None else None,
+                "elapsed_seconds": round(elapsed, 3),
+                "status_code": int(response.status_code),
+            }, ensure_ascii=False), flush=True)
+        return response
+    except requests.RequestException as exc:
+        elapsed = time.monotonic() - started
+        print("HTTP_ERROR: " + json.dumps({
+            "endpoint": endpoint,
+            "instrument": str(instrument) if instrument is not None else None,
+            "elapsed_seconds": round(elapsed, 3),
+            "error": f"{type(exc).__name__}: {exc}",
+        }, ensure_ascii=False), flush=True)
+        raise
+
+
 BASE_URL = "https://cdn.tsetmc.com/api"
 
 HEADERS = {
@@ -22,11 +74,7 @@ def get_market_watch(instrument_types=(300,)):
 
     # Keep both connection and response waits bounded. A scalar timeout can
     # permit a slow connection phase to consume the full allowance separately.
-    response = requests.get(
-        url,
-        headers=HEADERS,
-        timeout=(5, 15)
-    )
+    response = _http_get(url, timeout=(5, 15), endpoint="market_watch")
     response.raise_for_status()
 
     data = response.json()
@@ -117,11 +165,7 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
 
     # Bound connection/read time so a single slow symbol cannot stall the
     # complete market scan for an excessive period.
-    response = requests.get(
-        url,
-        headers=HEADERS,
-        timeout=(5, 15)
-    )
+    response = _http_get(url, timeout=(5, 15), endpoint="daily_history", instrument=ins_code)
     response.raise_for_status()
 
     data = response.json()
@@ -205,7 +249,7 @@ def get_trade_history(ins_code, date, mode="false"):
     response = None
     for attempt in range(4):
         try:
-            response = requests.get(url, headers=HEADERS, timeout=(8, 20))
+            response = _http_get(url, timeout=(8, 20), endpoint="trade_history", instrument=ins_code)
             if response.status_code in transient_statuses and attempt < 3:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
@@ -228,7 +272,7 @@ def get_trade_history(ins_code, date, mode="false"):
 def get_client_type_all():
     """Fetch the bulk TSETMC individual/legal investor snapshot once per run."""
     url = f"{BASE_URL}/ClientType/GetClientTypeAll"
-    response = requests.get(url, headers=HEADERS, timeout=(8, 25))
+    response = _http_get(url, timeout=(8, 25), endpoint="client_type")
     response.raise_for_status()
     payload = response.json()
     rows = payload.get("clientTypeAllDto", [])
@@ -257,7 +301,7 @@ def get_corporate_action_events():
         )
         for kind, url, key in requests_to_make:
             try:
-                response = requests.get(url, headers=HEADERS, timeout=(8, 25))
+                response = _http_get(url, timeout=(8, 25), endpoint=kind)
                 response.raise_for_status()
                 payload = response.json()
                 rows = payload.get(key, [])
