@@ -1,0 +1,69 @@
+import tempfile
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from data.trade_horizon_ranking import HORIZONS, build_trade_horizon_rankings, score_horizon
+
+
+def history(length=140, drift=0.4):
+    x = np.arange(length, dtype=float)
+    close = 100 + drift * x + 2 * np.sin(x / 4)
+    return pd.DataFrame({
+        "date": 14000101 + x.astype(int),
+        "close": close,
+        "high": close + 1.5,
+        "low": close - 1.5,
+        "volume": 100000 + (x % 9) * 5000,
+    })
+
+
+class TradeHorizonRankingTests(unittest.TestCase):
+    def test_short_and_medium_horizons_use_different_windows(self):
+        frame = history(140)
+        short = score_horizon(frame, HORIZONS[0])
+        medium = score_horizon(frame, HORIZONS[1])
+        self.assertEqual(short["window_bars"], 10)
+        self.assertEqual(medium["window_bars"], 120)
+        self.assertIsNotNone(short["score"])
+        self.assertIsNotNone(medium["score"])
+
+    def test_medium_horizon_requires_sufficient_history(self):
+        result = score_horizon(history(45), HORIZONS[1])
+        self.assertEqual(result["status"], "insufficient_history")
+        self.assertIsNone(result["score"])
+
+    def test_rankings_are_independent_and_preserve_trade_plan_caveat(self):
+        strong = history(140, drift=0.8)
+        weak = history(140, drift=-0.2)
+        candidates = pd.DataFrame([
+            {"symbol": "STRONG", "ins_code": "1", "score": 70,
+             "composite_score": 68, "signal_quality_score": 65, "close": strong.close.iloc[-1],
+             "trade_plan": {"pullback_entry_status": "wait_for_deeper_pullback",
+                            "entry_reference": float(strong.close.iloc[-1])}},
+            {"symbol": "WEAK", "ins_code": "2", "score": 60,
+             "composite_score": 55, "signal_quality_score": 52, "close": weak.close.iloc[-1],
+             "trade_plan": None},
+        ])
+        with tempfile.TemporaryDirectory() as folder:
+            result = build_trade_horizon_rankings(
+                candidates, {"1": strong, "2": weak}, folder, top_n=2
+            )
+            short = result["rankings"]["short_term_1_2w"]["candidates"]
+            medium = result["rankings"]["medium_term_3_6m"]["candidates"]
+            self.assertEqual(short[0]["symbol"], "STRONG")
+            self.assertEqual(medium[0]["symbol"], "STRONG")
+            self.assertEqual(short[0]["trade_plan_status"], "wait_for_deeper_pullback")
+            self.assertEqual(short[0]["trade_plan_basis"], "shared_daily_trade_plan_not_horizon_specific")
+            self.assertIn("uncalibrated_diagnostic_not_probability", short[0]["calibration"])
+
+    def test_missing_volume_reduces_coverage_without_zero_score_penalty(self):
+        frame = history(140).drop(columns=["volume"])
+        result = score_horizon(frame, HORIZONS[1])
+        self.assertEqual(result["coverage_pct"], 90.0)
+        self.assertIsNone(result["volume_score"])
+
+
+if __name__ == "__main__":
+    unittest.main()
