@@ -63,6 +63,37 @@ def _json_safe(value):
     return value
 
 
+def _write_checkpoint(processed: int, total: int, started: float,
+                     trades: list, summaries: list, composite_trades: list,
+                     composite_summaries: list, audits: list, errors: list) -> None:
+    """Persist partial backtest output so a timeout never erases completed work."""
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    outputs = {
+        "backtest_trades_partial.csv": trades,
+        "backtest_summary_partial.csv": summaries,
+        "composite_score_walkforward_trades_partial.csv": composite_trades,
+        "composite_score_walkforward_summary_partial.csv": composite_summaries,
+        "backtest_audit_partial.csv": audits,
+    }
+    for filename, rows in outputs.items():
+        target = REPORT_DIR / filename
+        temporary = target.with_suffix(target.suffix + ".tmp")
+        pd.DataFrame(rows).to_csv(temporary, index=False, encoding="utf-8-sig")
+        temporary.replace(target)
+    checkpoint = {
+        "status": "in_progress",
+        "processed_instruments": processed,
+        "total_instruments": total,
+        "error_count": len(errors),
+        "elapsed_seconds": round(time.perf_counter() - started, 2),
+        "errors": errors,
+    }
+    target = REPORT_DIR / "backtest_checkpoint.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(_json_safe(checkpoint), ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
+
+
 def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         lookback: int = DEFAULT_LOOKBACK,
                         round_trip_cost_bps: float = DEFAULT_ROUND_TRIP_COST_BPS,
@@ -92,6 +123,12 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         print(f"Backtesting {instrument_type} shortlist: {len(items)} instruments", flush=True)
         for item in items:
             processed += 1
+            instrument_started = time.perf_counter()
+            print(
+                f"Backtest instrument start: {processed}/{total} | {instrument_type} "
+                f"{item['symbol']} | ins_code={item['ins_code']}",
+                flush=True,
+            )
             try:
                 history = get_daily_history(item["ins_code"], pause=0, preserve_invalid=True)
                 if history.empty:
@@ -152,6 +189,19 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                     "error": f"{type(exc).__name__}: {exc}",
                 })
                 print(f"Backtest error for {item['symbol']}: {errors[-1]['error']}", flush=True)
+
+            elapsed = round(time.perf_counter() - instrument_started, 2)
+            print(
+                f"Backtest instrument end: {processed}/{total} | {item['symbol']} "
+                f"| elapsed_seconds={elapsed}",
+                flush=True,
+            )
+            if processed % 5 == 0 or processed == total:
+                _write_checkpoint(
+                    processed, total, started, all_trades, all_summaries,
+                    all_composite_trades, all_composite_summaries, audits, errors,
+                )
+                print(f"Backtest checkpoint saved: {processed}/{total}", flush=True)
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     trades_path = REPORT_DIR / "backtest_trades.csv"
