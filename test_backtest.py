@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 from unittest.mock import patch
 
-from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
+from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward, simulate_staged_exit
 
 
 def synthetic_history(n=110):
@@ -96,6 +96,42 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(trade["entry_date"], int(frame.iloc[entry_position]["date"]))
         self.assertEqual(trade["exit_date"], int(frame.iloc[exit_position]["date"]))
         self.assertEqual(trade["entry_open"], float(frame.iloc[entry_position]["open"]))
+
+    def test_staged_exit_takes_three_targets_with_40_30_30_weights(self):
+        frame = pd.DataFrame([
+            {"date": 20250101, "open": 100, "high": 109, "low": 99, "close": 108},
+            {"date": 20250102, "open": 108, "high": 113, "low": 107, "close": 112},
+            {"date": 20250103, "open": 112, "high": 117, "low": 111, "close": 116},
+        ])
+        result = simulate_staged_exit(frame, 0, "bullish", 100, 2, 3)
+        self.assertAlmostEqual(result["gross_return_pct"], 8.0, places=4)
+        self.assertEqual([x["weight"] for x in result["fills"][:3]], [0.4, 0.3, 0.3])
+        self.assertEqual(result["exit_reason"], "targets_and_time")
+
+    def test_staged_exit_assumes_stop_first_when_stop_and_target_hit_same_bar(self):
+        frame = pd.DataFrame([
+            {"date": 20250101, "open": 100, "high": 110, "low": 97, "close": 105},
+        ])
+        result = simulate_staged_exit(frame, 0, "bullish", 100, 2, 1)
+        self.assertEqual(result["gross_return_pct"], -2.0)
+        self.assertEqual(result["exit_reason"], "stop")
+        self.assertEqual(result["fills"][0]["kind"], "stop")
+
+    def test_staged_exit_gap_through_stop_fills_at_open(self):
+        frame = pd.DataFrame([
+            {"date": 20250101, "open": 95, "high": 99, "low": 94, "close": 96},
+        ])
+        result = simulate_staged_exit(frame, 0, "bullish", 100, 2, 1)
+        self.assertEqual(result["gross_return_pct"], -5.0)
+        self.assertEqual(result["fills"][0]["price"], 95.0)
+
+    def test_staged_exit_supports_bearish_positions(self):
+        frame = pd.DataFrame([
+            {"date": 20250101, "open": 100, "high": 101, "low": 91, "close": 92},
+            {"date": 20250102, "open": 92, "high": 93, "low": 85, "close": 86},
+        ])
+        result = simulate_staged_exit(frame, 0, "bearish", 100, 2, 2)
+        self.assertAlmostEqual(result["gross_return_pct"], 8.0, places=4)
 
     def test_rejects_unknown_instrument_type_and_bad_cost(self):
         frame = synthetic_history(100)
