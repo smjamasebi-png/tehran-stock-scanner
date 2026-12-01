@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events
+from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_search
+from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
@@ -843,8 +844,7 @@ def main():
     _write_scan_progress("market_watch_complete", instruments=len(all_instruments))
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
-    universe_counts = count_instrument_universes(all_instruments)
-    # TAL is a separate market-3 instrument, not an ordinary continuous-market
+    # Resolve blank market-title metadata for suffix-3 common stocks using the\n    # official instrument search endpoint. A result is accepted only on exact insCode.\n    common_stock_universe = all_instruments[\n        pd.to_numeric(all_instruments["yVal"], errors="coerce") == COMMON_STOCK_YVAL\n    ].copy().reset_index(drop=True)\n    common_stock_universe, market3_metadata_audit = enrich_market3_metadata(\n        common_stock_universe, get_instrument_search\n    )\n    title_by_code = common_stock_universe.set_index("ins_code")["cgrValCotTitle"].to_dict()\n    all_instruments["cgrValCotTitle"] = all_instruments["ins_code"].map(title_by_code).combine_first(\n        all_instruments.get("cgrValCotTitle", pd.Series(index=all_instruments.index, dtype=object))\n    )\n    universe_counts = count_instrument_universes(all_instruments)\n    # TAL is a separate market-3 instrument, not an ordinary continuous-market
     # trade. Split its market-3 ticker rows before any daily-history scoring.
     # Keep the rows available as a separate audit universe; do not merge their
     # prices or volumes into the underlying regular-market ticker.
