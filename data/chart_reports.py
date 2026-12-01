@@ -262,6 +262,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
         partial_manifest = {
             "instrument_type": instrument_type,
             "charts_generated": len(manifest),
+            "charts_validated": sum(1 for row in manifest if row.get("file_validation", {}).get("valid")),
             "charts_failed": len(errors),
             "processed": index,
             "total": total,
