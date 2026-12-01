@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - diagnostic/universe-coverage
+      - feature/investor-ready-multihorizon-report
     paths:
       - 'scanner.py'
       - 'data/**'
+      - 'tests/**'
       - 'requirements.txt'
       - '.github/workflows/full-universe-scanner-diagnostic.yml'
   workflow_dispatch:
