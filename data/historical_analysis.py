@@ -153,8 +153,8 @@ def apply_inferred_price_adjustments(
     # inferred adjustment events. This is correlation evidence only, not proof.
     close_values = pd.to_numeric(data.get("raw_close"), errors="coerce")
     last_values = pd.to_numeric(data.get("raw_last"), errors="coerce")
-    high_values = pd.to_numeric(data.get("high"), errors="coerce")
-    low_values = pd.to_numeric(data.get("low"), errors="coerce")
+    high_values = pd.to_numeric(data.get("raw_high"), errors="coerce")
+    low_values = pd.to_numeric(data.get("raw_low"), errors="coerce")
     volume_values = pd.to_numeric(data.get("volume"), errors="coerce")
     suspicious_close = (
         close_values.notna() & high_values.notna() & low_values.notna()
