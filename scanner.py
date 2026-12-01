@@ -656,7 +656,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     # Keep an untouched copy for JSON: the CSV view below stringifies
     # list/dict columns, which must not erase structured report fields.
     summary_display = scored.head(TOP_N).copy()
-    display = summary_display.drop(columns=["_horizon_history"], errors="ignore").copy()
+    display = summary_display.drop(columns=["_horizon_history", "_score_without_volume"], errors="ignore").copy()
 
     if not display.empty:
         display["reasons"] = display["reasons"].apply(
