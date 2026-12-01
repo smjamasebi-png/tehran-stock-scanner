@@ -160,6 +160,22 @@ def test_write_reports_preserves_structured_json_candidates():
             scanner.REPORT_DIR = original_report_dir
 
 
+def test_prune_indicator_cache_retains_only_top_ranked_frames():
+    results = [
+        {"symbol": "A", "score": 70, "available_points": 90, "_indicators": pd.DataFrame({"x": [1]})},
+        {"symbol": "B", "score": 95, "available_points": 80, "_indicators": pd.DataFrame({"x": [2]})},
+        {"symbol": "C", "score": 85, "available_points": 95, "_indicators": pd.DataFrame({"x": [3]})},
+        {"symbol": "D", "score": None, "available_points": 0, "_indicators": pd.DataFrame({"x": [4]})},
+    ]
+    retained, pruned = scanner._prune_indicator_cache(results, keep=2)
+    assert retained == 2
+    assert pruned == 2
+    assert "_indicators" not in results[0]
+    assert "_indicators" in results[1]
+    assert "_indicators" in results[2]
+    assert "_indicators" not in results[3]
+
+
 def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
     instruments = pd.DataFrame({"yVal": [300, 300, 301, 302, 303, 303, 310]})
     counts = count_instrument_universes(instruments)
@@ -266,6 +282,7 @@ if __name__ == "__main__":
     test_trade_plan_requires_sufficient_history_and_atr()
     test_write_reports_preserves_structured_json_candidates()
     test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds()
+    test_prune_indicator_cache_retains_only_top_ranked_frames()
     test_trade_history_audit_separates_valid_canceled_unknown_and_duplicates()
     test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile()
     test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
