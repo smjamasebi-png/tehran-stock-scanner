@@ -326,7 +326,9 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
             },
         }
         _symbol_stage(symbol, "scoring_start")
-        signal = score_latest_signal(indicators)
+        # Trade-row reconciliation is deferred; do not score volume expansion
+        # until cancellation-aware validation is implemented.
+        signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
         _symbol_stage(symbol, "analysis_complete")
@@ -985,28 +987,9 @@ def main():
     # score until that future audit is implemented and independently validated.
     print("TRADE_DETAIL_AUDIT: deferred_by_project_scope; no block/canceled-trade processing", flush=True)
     for index in shortlist_indices:
-        item = results[index]
-        indicators = item.get("_indicators")
-        if isinstance(indicators, pd.DataFrame) and not indicators.empty:
-            signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
-            item.update({
-                "score": signal["score"],
-                "signal_quality_score": signal["signal_quality_score"],
-                "signal_quality_label": signal["signal_quality_label"],
-                "signal_quality_calibration": signal.get("signal_quality_calibration"),
-                "signal_quality_method": signal.get("signal_quality_method"),
-                "breakout_status": signal["breakout_status"],
-                "rating": signal["rating"],
-                "points": signal["points"],
-                "available_points": signal["available_points"],
-                "family_scores": signal["family_scores"],
-                "technical_components": signal["components"],
-                "reasons": signal["reasons"],
-                "unavailable": signal["unavailable"],
-                "volume_audit_status": "deferred_by_project_scope",
-                "volume_audit": None,
-                "volume_rule_included": False,
-            })
+        results[index]["volume_audit_status"] = "deferred_by_project_scope"
+        results[index]["volume_audit"] = None
+        results[index]["volume_rule_included"] = False
     # Codal is an optional enrichment source, never a dependency of the core scan.
     # Default OFF prevents network timeouts/rate limits from delaying market reports.
     codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}
