@@ -197,6 +197,10 @@ def test_confirmed_kazer3_tal_is_excluded_but_other_suffix3_is_retained():
     assert regular["symbol"].tolist() == ["نماد3", "فولاد"]
     assert tal["symbol"].tolist() == ["کاذر۳"]
     assert tal["tal_classification_source"].iloc[0] == "user_confirmed_symbol_override"
+    counts = count_instrument_universes(instruments)
+    assert counts["suffix3_candidates_observed"] == 2
+    assert counts["suffix3_candidates_retained"] == 1
+    assert counts["confirmed_tal_excluded"] == 1
 
 
 def _complete_audit_indicators(daily_volume=150):
