@@ -283,6 +283,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
     manifest_path.write_text(json.dumps({
         "instrument_type": instrument_type,
         "charts_generated": len(manifest),
+        "charts_validated": sum(1 for row in manifest if row.get("file_validation", {}).get("valid")),
         "charts_failed": len(errors),
         "charts": manifest,
         "errors": errors,
@@ -296,6 +297,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
     return {
         "instrument_type": instrument_type,
         "charts_generated": len(manifest),
+        "charts_validated": sum(1 for row in manifest if row.get("file_validation", {}).get("valid")),
         "charts_failed": len(errors),
         "manifest_json": str(manifest_path).replace("\\", "/"),
         "manifest_csv": str(root / "chart_manifest.csv").replace("\\", "/"),
