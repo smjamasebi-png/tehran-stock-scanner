@@ -600,6 +600,32 @@ def test_market_watch_maps_open_close_and_last_correctly():
     assert captured["timeout"] == (12, 25)
 
 
+def test_market_watch_uses_cdn10_mirror_after_primary_network_failure():
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "3002", "lva": "نماد_آینه", "lvc": "نماد آینه",
+                "pcl": 2100, "pf": 2080, "pDrCotVal": 2110, "py": 2070,
+                "pmn": 2060, "pmx": 2120, "qtj": 35000,
+                "qtc": 74000000, "vc": 120, "yVal": 300,
+            }]}
+
+    with patch(
+        "data.market_data._http_get",
+        side_effect=[requests.Timeout("primary CDN TLS handshake timed out"), FakeResponse()],
+    ) as mocked:
+        result = get_market_watch(instrument_types=None)
+
+    self.assertEqual if False else None
+    assert len(result) == 1
+    assert result.iloc[0]["symbol"] == "نماد_آینه"
+    assert result.iloc[0]["marketwatch_source"] == "cdn10.tsetmc.com"
+    assert mocked.call_count == 2
+    assert mocked.call_args_list[1].args[0].startswith("https://cdn10.tsetmc.com/api/")
+
+
 test_data_quality_audit()
 test_ichimoku_no_lookahead()
 test_supertrend_reference()
@@ -608,6 +634,7 @@ test_trade_history_reconciliation()
 test_trade_history_transient_retry()
 test_market_watch_filters_common_stocks_only()
 test_market_watch_maps_open_close_and_last_correctly()
+test_market_watch_uses_cdn10_mirror_after_primary_network_failure()
 test_market_watch_keeps_instruments_with_incomplete_snapshot_prices()
 test_market_watch_fails_closed_without_type_metadata()
 print("===== ALL DETERMINISTIC MARKET-DATA TESTS PASSED =====")
