@@ -47,9 +47,16 @@ def classify_market3_instruments(instruments: pd.DataFrame):
         normalized_symbol = symbol.replace(" ", "")
         title = normalize_text(row.get("cgrValCotTitle", "")).lower()
         market_group = normalize_text(row.get("cgrValCot", "")).upper()
+        flow_title = normalize_text(row.get("flowTitle", "")).lower()
+        flow_value = pd.to_numeric(pd.Series([row.get("flow")]), errors="coerce").iloc[0]
         if normalized_symbol in CONFIRMED_TAL_SYMBOLS or any(marker in title for marker in TAL_TITLE_MARKERS):
             tal_idx.append(idx)
-        elif market_group in REGULAR_MARKET_GROUP_CODES or any(marker in title for marker in REGULAR_TITLE_MARKERS):
+        elif market_group in REGULAR_MARKET_GROUP_CODES:
+            regular_idx.append(idx)
+        elif market_group in THIRD_MARKET_GROUP_CODES:
+            unresolved_idx.append(idx)
+        elif (flow_value in (1, 2, 4) or any(marker in title for marker in REGULAR_TITLE_MARKERS)
+              or any(marker in flow_title for marker in ("بازار بورس", "بازار فرابورس", "بازار پایه"))):
             regular_idx.append(idx)
         else:
             unresolved_idx.append(idx)
