@@ -98,6 +98,50 @@ def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     assert plan["breakout_reward_risk_target_3"] == 4.0
 
 
+def test_live_quote_is_separate_from_daily_trade_plan_and_uses_last_trade():
+    result = {
+        "ins_code": "123",
+        "trade_plan": {
+            "pullback_entry_status": "available",
+            "pullback_entry_low": 95.0,
+            "pullback_entry_high": 97.0,
+            "breakout_trigger": 110.0,
+        },
+    }
+    quote = {
+        "ins_code": "123", "last": 96.0, "close": 95.5,
+        "open_price": 94.0, "previous_close": 93.0,
+        "volume": 120000, "trades": 55,
+        "marketwatch_price_status": "valid",
+    }
+    scanner.attach_live_market_quote(result, quote, "2026-12-01T10:00:00+00:00")
+    assert result["live_quote"]["last_trade_price"] == 96.0
+    assert result["live_quote"]["official_closing_price"] == 95.5
+    assert result["live_quote"]["opening_price"] == 94.0
+    assert result["live_execution_status"] == "inside_pullback_entry_zone_review_order_book"
+    assert result["trade_plan"]["pullback_entry_low"] == 95.0
+
+
+def test_live_quote_never_marks_no_trade_symbol_as_executable():
+    result = {"ins_code": "123", "trade_plan": {"pullback_entry_status": "available"}}
+    quote = {
+        "ins_code": "123", "last": 96.0, "close": 95.5,
+        "open_price": 94.0, "previous_close": 93.0,
+        "volume": 0, "trades": 0,
+        "marketwatch_price_status": "valid",
+    }
+    scanner.attach_live_market_quote(result, quote, "2026-12-01T10:00:00+00:00")
+    assert result["live_quote"]["status"] == "no_trade_today"
+    assert result["live_execution_status"] == "not_executable_no_confirmed_trade_today"
+
+
+def test_live_quote_missing_data_is_fail_closed():
+    result = {"ins_code": "123"}
+    scanner.attach_live_market_quote(result, None, "2026-12-01T10:00:00+00:00")
+    assert result["live_quote"]["status"] == "unavailable"
+    assert result["live_execution_status"] == "unavailable_no_live_quote"
+
+
 def test_trade_plan_requires_sufficient_history_and_atr():
     assert build_trade_plan(pd.DataFrame([{"close": 100, "ATR_14": 2}])) is None
     rows = pd.DataFrame([
