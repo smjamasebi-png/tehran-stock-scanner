@@ -58,9 +58,11 @@ jobs:
           assert numpy.__version__ == "1.26.4"
           assert int(os.environ["SCAN_WORKERS"]) == 1
           PY
-      - name: Run unit tests
-        timeout-minutes: 5
-        run: python -m unittest discover -s tests -v
+      - name: Run complete test suite
+        timeout-minutes: 10
+        run: |
+          python -m pip install --no-input --disable-pip-version-check pytest==8.4.2
+          python -m pytest -q
       - name: Probe TSETMC
         run: |
           curl -L --retry 2 --retry-delay 2 --max-time 30 -sS -o /tmp/marketwatch.json -w "HTTP %{http_code} | bytes %{size_download}\n" "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
