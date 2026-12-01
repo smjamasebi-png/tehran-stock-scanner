@@ -68,7 +68,9 @@ def classify_market3_instruments(instruments: pd.DataFrame):
         "user_confirmed_tal_overrides": sorted(CONFIRMED_TAL_SYMBOLS),
         "tal_title_markers": list(TAL_TITLE_MARKERS),
         "regular_title_markers": list(REGULAR_TITLE_MARKERS),
-        "unresolved_market_group_codes": sorted(set(\n            normalize_text(value).upper() for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist() if normalize_text(value)\n        )),
+        "unresolved_market_group_codes": sorted(set(
+            normalize_text(value).upper() for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist() if normalize_text(value)
+        )),
         "third_market_group_codes": sorted(THIRD_MARKET_GROUP_CODES),
     }
     return regular, tal, unresolved, audit
