@@ -1,4 +1,4 @@
-"""Price/liquidity scorer for TSETMC fund units (yVal=302).
+"""Price/liquidity scorer for target funds from TSETMC Fund/GetFunds registry.
 
 This is deliberately separate from the common-stock technical scorer.
 NAV premium/discount is not included until a reliable NAV source is wired in.
