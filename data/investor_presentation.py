@@ -213,7 +213,7 @@ def _horizon_score(frame: pd.DataFrame) -> dict:
     )
     return {
         "status": "diagnostic",
-        "score": round(float(score), 1) if score is not None else None,
+        "score": round(min(99.5, max(0.5, float(score))), 1) if score is not None else None,
         "bars": int(count),
         "last_close": round(last, 4),
         "momentum_bars": int(momentum_bars),
