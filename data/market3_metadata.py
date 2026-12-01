@@ -7,6 +7,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from data.market_classification import normalize_text
 
 
+def _has_metadata_value(value) -> bool:
+    """Return False for blank and TSETMC placeholder values."""
+    normalized = normalize_text(value).strip().lower()
+    return normalized not in {"", "-", "--", "-'", "—", "–", "null", "none", "nan", "n/a", "na"}
+
+
 def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
     """Fill market metadata using Instrument/GetInstrumentInfo/{insCode}.
 
@@ -32,7 +38,7 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         symbol = normalize_text(row.get("symbol", "")).replace(" ", "")
         if not symbol.endswith("3"):
             continue
-        if normalize_text(row.get("cgrValCotTitle", "")) or normalize_text(row.get("cgrValCot", "")):
+        if _has_metadata_value(row.get("cgrValCotTitle", "")) or _has_metadata_value(row.get("cgrValCot", "")):
             audit["skipped_existing_metadata"] += 1
             continue
         ins_code = str(row.get("ins_code", "")).strip()
@@ -50,7 +56,7 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
             returned_code = str(item.get("insCode", item.get("ins_code", ""))).strip()
             if returned_code != ins_code:
                 return idx, symbol, ins_code, None, "no_exact_match"
-            if not normalize_text(item.get("cgrValCotTitle")) and not normalize_text(item.get("cgrValCot")):
+            if not _has_metadata_value(item.get("cgrValCotTitle")) and not _has_metadata_value(item.get("cgrValCot")):
                 return idx, symbol, ins_code, item, "empty_metadata"
             return idx, symbol, ins_code, item, "recovered"
         except Exception as exc:
@@ -67,9 +73,9 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
                 for column in ("cgrValCotTitle", "cgrValCot", "flowTitle", "flow"):
                     if item.get(column) is not None:
                         frame.at[idx, column] = item.get(column)
-                if normalize_text(item.get("cgrValCotTitle")):
+                if _has_metadata_value(item.get("cgrValCotTitle")):
                     audit["metadata_titles_recovered"] += 1
-                if normalize_text(item.get("cgrValCot")):
+                if _has_metadata_value(item.get("cgrValCot")):
                     audit["metadata_codes_recovered"] += 1
             elif status == "empty_metadata":
                 audit["exact_ins_code_matches"] += 1
