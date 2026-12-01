@@ -59,6 +59,7 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertEqual(len(abc), 1)
         self.assertEqual(abc[0]["status"], "confirmed_candidate")
         self.assertEqual(abc[0]["trigger"], 112.0)
+        self.assertEqual(abc[0]["invalidation"], 86.0)
 
     def test_elliott_diagnostics_are_explicit_when_no_count_exists(self):
         n = 120
