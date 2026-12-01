@@ -25,6 +25,20 @@ class Market3ClassificationTests(unittest.TestCase):
         self.assertEqual(len(tal), 0)
         self.assertEqual(len(unresolved), 0)
 
+    def test_explicit_regular_market_group_code_classifies_regular(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCot": "N1", "cgrValCotTitle": ""}])
+        regular, tal, unresolved, _ = classify_market3_instruments(frame)
+        self.assertEqual(len(regular), 1)
+        self.assertTrue(tal.empty)
+        self.assertTrue(unresolved.empty)
+
+    def test_third_market_group_code_is_not_assumed_regular_or_tal(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCot": "F3", "cgrValCotTitle": ""}])
+        regular, tal, unresolved, _ = classify_market3_instruments(frame)
+        self.assertTrue(regular.empty)
+        self.assertTrue(tal.empty)
+        self.assertEqual(len(unresolved), 1)
+
     def test_ambiguous_suffix3_is_not_silently_scored(self):
         frame = pd.DataFrame([{"symbol": "نامشخص3", "cgrValCotTitle": None}])
         regular, tal, unresolved, audit = classify_market3_instruments(frame)
