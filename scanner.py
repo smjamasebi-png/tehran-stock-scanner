@@ -27,6 +27,7 @@ from data.fibonacci import analyze_fibonacci
 from data.divergence import analyze_divergences
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
+from data.fund_universe import build_target_fund_universe
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
@@ -599,7 +600,7 @@ def filter_target_funds(funds: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
 
 def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
-    """Scan yVal=303 investment units independently with bounded parallel requests."""
+    """Scan verified TSETMC Fund API records independently with bounded requests."""
     if funds.empty:
         return pd.DataFrame(columns=["symbol", "ins_code", "ready", "score", "rating", "error"])
     results = []
@@ -694,7 +695,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "Market breadth is calculated on common stocks only; funds, rights and derivatives are excluded from that breadth snapshot.",
             "Codal lookup is limited to the top technical shortlist and may be unavailable due to Codal rate limits or network restrictions.",
             "Technical ranking currently runs only on yVal=300 common stocks.",
-            "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
+            "Target funds are sourced from TSETMC Fund/GetFunds types 6 (stock) and 5 (commodity); yVal=303 alone is reported as unclassified and is never treated as a fund identifier.",
         ],
     }
     for _, row in summary_display.iterrows():
@@ -866,14 +867,15 @@ def main():
         "audit_csv": str(tal_audit_path),
     }, ensure_ascii=False), flush=True)
 
-    all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
-    funds, fund_universe_filter = filter_target_funds(all_funds)
+    funds, fund_universe_filter = build_target_fund_universe(all_instruments)
+    universe_counts["verified_fund_api_records"] = int(sum(fund_universe_filter.get("records_by_type", {}).values()))
+    universe_counts["verified_target_funds"] = int(len(funds))
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
     print(f"All common stocks queued for technical scoring (suffix-3 candidates retained): {len(market)}")
     print(f"Confirmed TAL instruments excluded from common-stock scoring: {len(tal_market)}")
-    print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
-    print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
+    print("TARGET FUND API AUDIT:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
+    print(f"Verified target funds queued (stock/leveraged/saffron): {len(funds)}")
 
     # Fetch benchmark histories once per run, not once per stock. Index volume may
     # be zero, so relative-strength validation intentionally uses date and close only.
@@ -1253,7 +1255,7 @@ def main():
     print("FUND HISTORY SCAN COMPLETE: " + str(len(fund_frame)) + " funds in " + f"{time.perf_counter() - fund_scan_started:.1f}s", flush=True)
     _write_scan_progress("completed", elapsed_seconds=round(time.perf_counter() - run_started, 1))
     print("TOTAL SCAN ELAPSED SECONDS:", round(time.perf_counter() - run_started, 1), flush=True)
-    print("This release scores common stocks (yVal=300) and investment units (yVal=303) separately; rights (yVal=301) scoring remains next.")
+    print("This release scores common stocks (yVal=300) and verified target funds (TSETMC Fund API types 6/5) separately; rights (yVal=301) scoring remains next.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
 
