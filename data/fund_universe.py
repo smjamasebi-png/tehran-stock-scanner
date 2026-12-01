@@ -53,6 +53,10 @@ def build_target_fund_universe(
         "source_types": {"6": "stock", "5": "commodity"},
         "records_by_type": {"6": 0, "5": 0},
         "included_by_type": {"equity": 0, "leveraged": 0, "saffron": 0},
+        "equity_fund_limit": 10,
+        "equity_selection_rule": "top_10_by_marketwatch_trade_count_then_traded_value",
+        "equity_candidates_ranked": [],
+        "equity_candidates_excluded_beyond_limit": [],
         "excluded_non_saffron_commodity": 0,
         "unmatched_records": [],
         "errors": [],
@@ -182,7 +186,48 @@ def build_target_fund_universe(
             audit["included_by_type"][category] += 1
 
     if output:
-        result = pd.DataFrame(output).drop_duplicates(subset=["ins_code"], keep="first").reset_index(drop=True)
+        # Keep every verified leveraged and saffron fund, but limit ordinary
+        # equity funds to the ten most actively traded listed units. Rank by
+        # transaction count first ("پرتراکنش"), then traded value as tie-breaker.
+        # Missing live liquidity is not treated as zero or guessed.
+        unique_output = pd.DataFrame(output).drop_duplicates(subset=["ins_code"], keep="first")
+        liquidity = {}
+        if not watch.empty:
+            for _, item in watch.iterrows():
+                code = str(item.get("ins_code", "") or "").strip()
+                if not code or code.lower() == "nan":
+                    continue
+                trades = pd.to_numeric(pd.Series([item.get("trades")]), errors="coerce").iloc[0]
+                value = pd.to_numeric(pd.Series([item.get("value")]), errors="coerce").iloc[0]
+                liquidity[code] = {
+                    "trades": float(trades) if pd.notna(trades) and trades >= 0 else None,
+                    "value": float(value) if pd.notna(value) and value >= 0 else None,
+                }
+
+        equity = unique_output[unique_output["fund_category"] == "equity"].copy()
+        equity["_trades"] = equity["ins_code"].map(lambda code: liquidity.get(str(code), {}).get("trades"))
+        equity["_value"] = equity["ins_code"].map(lambda code: liquidity.get(str(code), {}).get("value"))
+        ranked = equity[equity["_trades"].notna()].sort_values(
+            ["_trades", "_value"], ascending=[False, False], na_position="last"
+        )
+        selected_equity = ranked.head(10).copy()
+        excluded_equity = ranked.iloc[10:].copy()
+        audit["equity_candidates_ranked"] = [
+            {"symbol": row["symbol"], "ins_code": row["ins_code"],
+             "trades": row["_trades"], "traded_value": row["_value"], "rank": rank}
+            for rank, (_, row) in enumerate(selected_equity.iterrows(), start=1)
+        ]
+        audit["equity_candidates_excluded_beyond_limit"] = [
+            {"symbol": row["symbol"], "ins_code": row["ins_code"],
+             "trades": row["_trades"], "traded_value": row["_value"]}
+            for _, row in excluded_equity.iterrows()
+        ]
+        selected_codes = set(selected_equity["ins_code"].astype(str))
+        retained = unique_output[
+            (unique_output["fund_category"] != "equity")
+            | unique_output["ins_code"].astype(str).isin(selected_codes)
+        ].copy()
+        result = retained.reset_index(drop=True)
         # Recount after deduplication so the audit always matches the final universe.
         audit["included_by_type"] = {
             category: int((result["fund_category"] == category).sum())
