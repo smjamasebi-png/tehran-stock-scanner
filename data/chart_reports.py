@@ -74,7 +74,7 @@ def validate_png_file(path: str | Path, min_bytes: int = 1024) -> dict:
         raise ValueError(f"chart_file_too_small:{size}")
     with target.open("rb") as handle:
         header = handle.read(24)
-    if len(header) != 24 or header[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+    if len(header) != 24 or header[:8] != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
         raise ValueError("invalid_png_signature")
     width = int.from_bytes(header[16:20], "big")
     height = int.from_bytes(header[20:24], "big")
