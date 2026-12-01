@@ -3,6 +3,9 @@ on:
   push:
     branches:
       - diagnostic/universe-coverage
+    paths:
+      - 'scripts/audit_market_universe.py'
+      - '.github/workflows/universe-coverage-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
