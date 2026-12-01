@@ -324,6 +324,9 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         }
         _symbol_stage(symbol, "scoring_start")
         signal = score_latest_signal(indicators)
+        result["_score_without_volume"] = score_latest_signal(
+            indicators, excluded_rules={"volume_expansion"}
+        )
         latest = indicators.iloc[-1]
         plan = build_trade_plan(indicators)
         _symbol_stage(symbol, "analysis_complete")
@@ -353,6 +356,35 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         result["error"] = f"{type(exc).__name__}: {exc}"
         return result
 
+
+
+def apply_unverified_volume_policy(results: list[dict], audited_indices: list[int]) -> None:
+    """Keep the full-market ranking while excluding unverified volume evidence.
+
+    Only the initial top-N shortlist receives raw trade-detail reconciliation.
+    Other scored symbols retain their technical signal with the volume-expansion
+    rule removed, and are explicitly marked as not audited rather than dropped.
+    """
+    audited = set(audited_indices)
+    for index, item in enumerate(results):
+        fallback = item.pop("_score_without_volume", None)
+        if index in audited:
+            continue
+        if isinstance(fallback, dict):
+            for key in (
+                "score", "rating", "points", "available_points", "reasons",
+                "unavailable", "signal_quality_score", "signal_quality_label",
+                "signal_quality_calibration", "breakout_status",
+            ):
+                if key in fallback:
+                    item[key] = fallback[key]
+        item["volume_audit_status"] = "not_audited_volume_rule_excluded"
+        item["volume_rule_included"] = False
+        item["volume_audit"] = {
+            "status": "not_audited",
+            "volume_expansion_rule": "excluded_from_score",
+            "reason": "Raw trade-detail reconciliation is limited to the initial top-N shortlist.",
+        }
 
 
 def validate_trade_volume(result: dict) -> dict:
@@ -663,7 +695,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         "notes": [
             "Scores are based on validated daily closing history.",
             "Entry, support, resistance, stop and targets are mechanical references, not orders.",
-            "The volume-expansion rule is retained only when raw trade rows are complete and valid volume reconciles with daily history.",
+            "The volume-expansion rule is retained only for shortlisted symbols whose raw trade rows fully reconcile; for all other symbols it is excluded from scoring.",
             "Canceled and unknown-status trades are disclosed separately; block instruments are never merged into regular-symbol volume.",
             "Elliott/classical patterns and price-action structures are heuristic evidence only and do not alter the base score pending walk-forward validation.",
             "Fundamental scoring is withheld until comparable Codal statement periods, units, currency and consolidation basis are verified.",
@@ -1016,6 +1048,12 @@ def main():
                     last_symbol=results[index].get("symbol"),
                     last_status=results[index].get("volume_audit_status"),
                 )
+    apply_unverified_volume_policy(results, shortlist_indices)
+    print(
+        "VOLUME_POLICY: raw trade-detail audit for top-N only; "
+        "volume-expansion evidence excluded from all non-audited symbols",
+        flush=True,
+    )
     # Codal is an optional enrichment source, never a dependency of the core scan.
     # Default OFF prevents network timeouts/rate limits from delaying market reports.
     codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -1058,7 +1096,10 @@ def main():
 
     scored = frame[
         frame["score"].notna()
-        & frame["volume_audit_status"].isin(["verified", "unverified", "unavailable"])
+        & frame["volume_audit_status"].isin([
+            "verified", "unverified", "unavailable",
+            "not_audited_volume_rule_excluded",
+        ])
     ].sort_values(["score", "available_points"], ascending=[False, False])
     display = scored.head(TOP_N)
 
