@@ -156,27 +156,34 @@ def calculate_indicators(df):
     )
 
     # Anchored VWAP: re-anchor at the lowest low in the trailing 60 sessions.
-    # Each row uses only data available on or before that row (causal).
-    avwap = pd.Series(np.nan, index=data.index, dtype=float)
+    # Use NumPy arrays and prefix sums: repeated pandas Series.iloc slicing in
+    # this hot loop coincided with native crashes in full-market runs.
+    low_values = low.to_numpy(dtype=float, copy=True)
+    typical_values = typical.to_numpy(dtype=float, copy=True)
+    volume_values = volume.to_numpy(dtype=float, copy=True)
+    flow_values = typical_values * volume_values
+    flow_values = np.where(np.isfinite(flow_values), flow_values, 0.0)
+    safe_volume_values = np.where(np.isfinite(volume_values), volume_values, 0.0)
+    flow_prefix = np.concatenate(([0.0], np.cumsum(flow_values, dtype=float)))
+    volume_prefix = np.concatenate(([0.0], np.cumsum(safe_volume_values, dtype=float)))
+    avwap_values = np.full(len(data), np.nan, dtype=float)
+
     for i in range(len(data)):
         start = max(0, i - 59)
-        window_low = low.iloc[start:i + 1]
-        # Avoid ndarray.any()/np.nanargmin() in this per-row hot path.
-        # The full-market runner has shown a native NumPy _any segmentation
-        # fault; select the minimum finite value with scalar Python operations.
         valid_lows = [
-            (offset, float(value))
-            for offset, value in enumerate(window_low.tolist())
-            if value is not None and np.isfinite(value)
+            (pos, float(low_values[pos]))
+            for pos in range(start, i + 1)
+            if np.isfinite(low_values[pos])
         ]
-        if valid_lows:
-            anchor_offset, _ = min(valid_lows, key=lambda item: item[1])
-            anchor_pos = start + anchor_offset
-            pv = (typical.iloc[anchor_pos:i + 1] * volume.iloc[anchor_pos:i + 1]).sum()
-            vv = volume.iloc[anchor_pos:i + 1].sum()
-            if vv > 0:
-                avwap.iloc[i] = pv / vv
-    data["ANCHORED_VWAP_60L"] = avwap
+        if not valid_lows:
+            continue
+        anchor_pos, _ = min(valid_lows, key=lambda item: item[1])
+        pv = flow_prefix[i + 1] - flow_prefix[anchor_pos]
+        vv = volume_prefix[i + 1] - volume_prefix[anchor_pos]
+        if vv > 0:
+            avwap_values[i] = pv / vv
+
+    data["ANCHORED_VWAP_60L"] = pd.Series(avwap_values, index=data.index)
 
     # Accumulation/Distribution line and its 20-session EMA.
     ad_multiplier = (((close - low) - (high - close)) /
