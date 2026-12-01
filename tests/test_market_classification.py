@@ -32,12 +32,12 @@ class Market3ClassificationTests(unittest.TestCase):
         self.assertTrue(tal.empty)
         self.assertTrue(unresolved.empty)
 
-    def test_flow_code_classifies_base_market_stock_when_group_code_missing(self):
-        frame = pd.DataFrame([{"symbol": "نماد3", "flow": 4, "flowTitle": "بازار پایه", "cgrValCot": ""}])
+    def test_flow_code_alone_is_not_enough_to_classify_suffix3(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "flow": 1, "flowTitle": "بازار بورس", "cgrValCot": ""}])
         regular, tal, unresolved, _ = classify_market3_instruments(frame)
-        self.assertEqual(len(regular), 1)
+        self.assertTrue(regular.empty)
         self.assertTrue(tal.empty)
-        self.assertTrue(unresolved.empty)
+        self.assertEqual(len(unresolved), 1)
 
     def test_third_market_group_code_is_not_assumed_regular_or_tal(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCot": "F3", "cgrValCotTitle": ""}])
