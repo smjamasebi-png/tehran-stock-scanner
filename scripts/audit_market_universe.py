@@ -135,7 +135,7 @@ def main():
             except Exception as exc:
                 fund_detail_probe[str(reg_no)] = {"error": f"{type(exc).__name__}: {exc}"}
             time.sleep(0.15)
-    for term in ("اهرم", "زعفران", "صندوق سهامی", "صندوق کالایی"):
+    for term in ("اهرم", "زعفران", "صندوق سهامی", "صندوق کالایی", "صندوق", "سهامی", "سافرون"):
         try:
             search_response = requests.get(
                 f"{BASE}/Instrument/GetInstrumentSearch/{term}",
