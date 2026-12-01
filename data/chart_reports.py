@@ -218,6 +218,7 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=135, bbox_inches="tight")
     plt.close(fig)
+    file_validation = validate_png_file(output)
     return {
         "symbol": str(symbol),
         "ins_code": str(ins_code),
