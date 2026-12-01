@@ -26,7 +26,9 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         "source": "TSETMC Instrument/GetInstrumentSearch/{symbol}",
         "attempted": 0,
         "exact_ins_code_matches": 0,
-        "metadata_titles_recovered": 0,\n        "metadata_codes_recovered": 0,
+        "metadata_titles_recovered": 0,
+        "metadata_codes_recovered": 0,
+        "metadata_records_recovered": 0,
         "no_exact_match": 0,
         "empty_metadata": 0,
         "errors": [],
@@ -77,7 +79,12 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
                     if item.get(source) is not None:
                         frame.at[idx, column] = item[source]
                 audit["exact_ins_code_matches"] += 1
-                if item.get("cgrValCotTitle") is not None and normalize_text(item.get("cgrValCotTitle")):\n                    audit["metadata_titles_recovered"] += 1\n                if item.get("cgrValCot") is not None and normalize_text(item.get("cgrValCot")):\n                    audit["metadata_codes_recovered"] += 1\n            elif status == "no_exact_match":
+                audit["metadata_records_recovered"] += 1
+                if item.get("cgrValCotTitle") is not None and normalize_text(item.get("cgrValCotTitle")):
+                    audit["metadata_titles_recovered"] += 1
+                if item.get("cgrValCot") is not None and normalize_text(item.get("cgrValCot")):
+                    audit["metadata_codes_recovered"] += 1
+            elif status == "no_exact_match":
                 audit["no_exact_match"] += 1
             elif status == "empty_metadata":
                 audit["exact_ins_code_matches"] += 1
@@ -89,7 +96,7 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
                     "error": status.removeprefix("error:"),
                 })
     audit["status"] = (
-        "complete" if audit["attempted"] == audit["metadata_titles_recovered"] + audit["metadata_codes_recovered"]
-        else "partial" if (audit["metadata_titles_recovered"] or audit["metadata_codes_recovered"]) else "unavailable"
+        "complete" if audit["attempted"] == audit["metadata_records_recovered"]
+        else "partial" if audit["metadata_records_recovered"] else "unavailable"
     )
     return frame, audit
