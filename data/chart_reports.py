@@ -192,8 +192,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
                 ))
             except Exception as exc:
                 errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
-        try:
-            # Persist a partial manifest after each instrument so a timed-out
+        # Persist a partial manifest after each instrument so a timed-out
             # chart stage still leaves an auditable record of completed work.
             partial_manifest = {
                 "instrument_type": instrument_type,
