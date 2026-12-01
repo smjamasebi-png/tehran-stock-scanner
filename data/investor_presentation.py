@@ -470,6 +470,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "Fundamental and Codal analysis is intentionally deferred to a later development phase.",
             "Block-trade assessment and canceled-trade reconciliation are intentionally deferred to a later development phase and are not executed in this version.",
             "Risk/reward references are conditional and not executable orders until entry confirmation.",
+            "Walk-forward backtesting is not executed in this scan; the research module exists but has not yet been integrated into the investor report.",
         ],
     }
     (root / "investor_report.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
