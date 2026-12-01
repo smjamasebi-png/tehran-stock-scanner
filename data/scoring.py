@@ -61,7 +61,7 @@ def _component_values(row):
         "RSI_14", "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW",
         "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN", "SUPERTREND_DIRECTION",
         "SAR_DIRECTION", "ADX_14", "PLUS_DI_14", "MINUS_DI_14",
-        "volume", "VOLUME_SMA_20", "CMF_20", "ROC_12",
+        "volume", "VOLUME_SMA_20", "CMF_20", "ROC_12",\n        "ANCHORED_VWAP_60L", "OBV", "OBV_EMA_20", "AD_LINE",\n        "AD_LINE_EMA_20", "RELATIVE_VOLUME_20", "MFI_14",\n        "BB_WIDTH_PERCENTILE_120", "PULLBACK_QUALITY",
     )}
     out = {}
     out["close_above_sma20"] = _ratio_grade(v["close"], v["SMA_20"], 0.03)
@@ -83,7 +83,7 @@ def _component_values(row):
         out["ichimoku_bullish"] = None
 
     st, sar = v["SUPERTREND_DIRECTION"], v["SAR_DIRECTION"]
-    out["trend_state_consensus"] = (
+    out["anchored_vwap_support"] = _ratio_grade(v["close"], v["ANCHORED_VWAP_60L"], 0.035)\n\n    out["trend_state_consensus"] = (
         (float(st > 0) + float(sar > 0)) / 2
         if st is not None and sar is not None else
         (float(st > 0) if st is not None else
@@ -98,7 +98,7 @@ def _component_values(row):
         max(0.0, min(1.0, 1.0 - abs(v["RSI_14"] - 60.0) / 45.0))
         if v["RSI_14"] is not None else None
     )
-    out["roc_positive"] = (
+    out["mfi_healthy"] = (\n        max(0.0, min(1.0, 1.0 - abs(v["MFI_14"] - 55.0) / 50.0))\n        if v["MFI_14"] is not None else None\n    )\n    out["squeeze_context"] = (\n        max(0.0, min(1.0, 1.0 - v["BB_WIDTH_PERCENTILE_120"]))\n        if v["BB_WIDTH_PERCENTILE_120"] is not None else None\n    )\n    out["roc_positive"] = (
         _signed_grade(v["ROC_12"] / 100.0, 0.10)
         if v["ROC_12"] is not None else None
     )
@@ -106,7 +106,7 @@ def _component_values(row):
         max(0.0, min(1.0, (v["volume"] / v["VOLUME_SMA_20"]) / 2.5))
         if v["volume"] is not None and v["VOLUME_SMA_20"] not in (None, 0) else None
     )
-    out["cmf_positive"] = (
+    out["obv_accumulation"] = (\n        _signed_grade((v["OBV"] - v["OBV_EMA_20"]) / max(abs(v["OBV_EMA_20"]), 1.0), 0.05)\n        if v["OBV"] is not None and v["OBV_EMA_20"] is not None else None\n    )\n    out["ad_accumulation"] = (\n        _signed_grade((v["AD_LINE"] - v["AD_LINE_EMA_20"]) / max(abs(v["AD_LINE_EMA_20"]), 1.0), 0.05)\n        if v["AD_LINE"] is not None and v["AD_LINE_EMA_20"] is not None else None\n    )\n    out["relative_volume"] = (\n        max(0.0, min(1.0, v["RELATIVE_VOLUME_20"] / 2.0))\n        if v["RELATIVE_VOLUME_20"] is not None else None\n    )\n    out["pullback_quality"] = v["PULLBACK_QUALITY"]\n    out["cmf_positive"] = (
         max(0.0, min(1.0, 0.5 + v["CMF_20"] / 0.4))
         if v["CMF_20"] is not None else None
     )
@@ -126,8 +126,8 @@ FAMILY_COMPONENTS = {
         "close_above_sma20", "sma20_above_sma50", "ema12_above_ema26",
         "ichimoku_bullish", "trend_state_consensus",
     ),
-    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive"),
-    "participation": ("volume_expansion", "cmf_positive"),
+    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive", "mfi_healthy", "squeeze_context"),
+    "participation": ("volume_expansion", "relative_volume", "cmf_positive", "obv_accumulation", "ad_accumulation"),
     "trend_strength": ("adx_trend_confirmed",),
 }
 
