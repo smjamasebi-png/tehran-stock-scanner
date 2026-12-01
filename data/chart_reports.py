@@ -1,0 +1,216 @@
+"""Automatic multi-horizon technical chart packs for ranked Tehran candidates.
+
+Charts are descriptive scenario maps, not price guarantees or calibrated probabilities.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+HORIZONS = (
+    ("short_60_sessions", 60, 15),
+    ("medium_120_sessions", 120, 30),
+    ("long_252_sessions", 252, 60),
+)
+
+
+def calculate_channel_projection(history: pd.DataFrame, lookback: int, forecast_steps: int) -> dict:
+    """Calculate log-linear regression channel and volatility-scaled scenarios."""
+    if history is None or history.empty or "close" not in history:
+        raise ValueError("A non-empty close-price history is required.")
+    close = pd.to_numeric(history["close"], errors="coerce").dropna()
+    close = close[close > 0].tail(int(lookback)).reset_index(drop=True)
+    if len(close) < max(30, min(int(lookback), 60)):
+        raise ValueError("Insufficient positive closing prices for channel calculation.")
+
+    x = np.arange(len(close), dtype=float)
+    log_price = np.log(close.to_numpy(dtype=float))
+    slope, intercept = np.polyfit(x, log_price, 1)
+    fitted = intercept + slope * x
+    residual = log_price - fitted
+    sigma = float(np.std(residual, ddof=1)) if len(residual) > 2 else 0.0
+    sigma = max(sigma, 1e-6)
+
+    future_x = np.arange(len(close), len(close) + int(forecast_steps) + 1, dtype=float)
+    base_log = intercept + slope * future_x
+    returns = np.diff(log_price)
+    daily_vol = float(np.std(returns, ddof=1)) if len(returns) > 2 else sigma
+    daily_vol = max(daily_vol, 1e-6)
+    elapsed = np.sqrt(np.arange(len(future_x), dtype=float))
+    scenario_width = daily_vol * elapsed
+    base = np.exp(base_log)
+    bull = np.exp(base_log + scenario_width)
+    bear = np.exp(base_log - scenario_width)
+
+    return {
+        "close": close.to_numpy(dtype=float),
+        "x": x,
+        "regression": np.exp(fitted),
+        "channel_upper": np.exp(fitted + 1.5 * sigma),
+        "channel_lower": np.exp(fitted - 1.5 * sigma),
+        "future_x": future_x,
+        "base": base,
+        "bull": bull,
+        "bear": bear,
+        "slope_pct_per_session": float((np.exp(slope) - 1.0) * 100),
+        "daily_volatility_pct": float((np.exp(daily_vol) - 1.0) * 100),
+        "channel_method": "log_linear_regression_plus_minus_1_5_residual_std",
+        "projection_method": "slope_extrapolation_with_symmetric_sqrt_time_volatility_scenarios",
+    }
+
+
+def _safe_name(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value)).strip("._")
+    return cleaned[:70] or "instrument"
+
+
+def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
+                        output_path: str | Path, trade_plan: dict | None = None) -> dict:
+    """Render one PNG with short/medium/long channels and scenario paths."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    frame = history.copy()
+    for col in ("close", "high", "low"):
+        if col not in frame:
+            frame[col] = pd.to_numeric(frame.get("close"), errors="coerce")
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    frame = frame.dropna(subset=["close"]).query("close > 0").reset_index(drop=True)
+    if len(frame) < 60:
+        raise ValueError(f"{symbol}: fewer than 60 valid closes.")
+
+    fig, axes = plt.subplots(3, 1, figsize=(14, 13), constrained_layout=True)
+    summaries = []
+    for ax, (label, lookback, forecast_steps) in zip(axes, HORIZONS):
+        result = calculate_channel_projection(frame, lookback, forecast_steps)
+        close = result["close"]
+        x = result["x"]
+        ax.plot(x, close, label="Actual close", linewidth=1.35)
+        ax.plot(x, result["regression"], label="Regression midline", linewidth=1.0)
+        ax.fill_between(x, result["channel_lower"], result["channel_upper"],
+                        alpha=0.13, label="Regression channel ±1.5σ")
+
+        # A separate rolling price channel based on recent highs/lows.
+        segment = frame.tail(len(close)).reset_index(drop=True)
+        high = pd.to_numeric(segment["high"], errors="coerce").fillna(segment["close"])
+        low = pd.to_numeric(segment["low"], errors="coerce").fillna(segment["close"])
+        upper = high.rolling(20, min_periods=5).max()
+        lower = low.rolling(20, min_periods=5).min()
+        ax.plot(x, upper, linestyle=":", linewidth=0.8, label="20-session swing channel")
+        ax.plot(x, lower, linestyle=":", linewidth=0.8)
+
+        fx = result["future_x"]
+        ax.plot(fx, result["base"], linestyle="--", linewidth=1.4, label="Base path (trend extrapolation)")
+        ax.plot(fx, result["bull"], linestyle="--", linewidth=1.0, label="Bull scenario")
+        ax.plot(fx, result["bear"], linestyle="--", linewidth=1.0, label="Bear scenario")
+        ax.fill_between(fx, result["bear"], result["bull"], alpha=0.10)
+
+        if label == "short_60_sessions" and isinstance(trade_plan, dict):
+            levels = (
+                ("Entry ref", "entry_reference"),
+                ("Stop", "stop_loss_reference"),
+                ("Target 1", "target_1_2R"),
+                ("Target 2", "target_2_3R"),
+                ("Target 3", "target_3_4R"),
+                ("Support 20", "support_20"),
+                ("Resistance 20", "resistance_20"),
+            )
+            for level_label, key in levels:
+                value = pd.to_numeric(pd.Series([trade_plan.get(key)]), errors="coerce").iloc[0]
+                if pd.notna(value) and value > 0:
+                    ax.axhline(float(value), linewidth=0.7, alpha=0.55, linestyle="-.",
+                               label=f"{level_label}: {float(value):,.0f}")
+
+        last_date = str(frame.iloc[-1].get("date", "latest"))
+        ax.set_title(f"{label.replace('_', ' ').title()} | {lookback} sessions + {forecast_steps}-session scenarios")
+        ax.set_ylabel("Price")
+        ax.grid(True, alpha=0.2)
+        ax.legend(loc="best", fontsize=7, ncol=2)
+        ax.text(0.01, 0.02,
+                f"Trend slope: {result['slope_pct_per_session']:.3f}%/session | "
+                f"daily vol: {result['daily_volatility_pct']:.2f}% | last date: {last_date}",
+                transform=ax.transAxes, fontsize=7)
+        summaries.append({
+            "horizon": label,
+            "lookback_sessions": lookback,
+            "forecast_sessions": forecast_steps,
+            "slope_pct_per_session": round(result["slope_pct_per_session"], 5),
+            "daily_volatility_pct": round(result["daily_volatility_pct"], 4),
+            "base_terminal_price": round(float(result["base"][-1]), 4),
+            "bull_terminal_price": round(float(result["bull"][-1]), 4),
+            "bear_terminal_price": round(float(result["bear"][-1]), 4),
+            "channel_method": result["channel_method"],
+            "projection_method": result["projection_method"],
+        })
+
+    fig.suptitle(f"{symbol} ({ins_code}) — multi-horizon channel & scenario map", fontsize=14)
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=135, bbox_inches="tight")
+    plt.close(fig)
+    return {
+        "symbol": str(symbol),
+        "ins_code": str(ins_code),
+        "chart_file": str(output).replace("\\", "/"),
+        "latest_close": float(frame["close"].iloc[-1]),
+        "latest_date": str(frame.iloc[-1].get("date", "")),
+        "trade_plan_included": isinstance(trade_plan, dict),
+        "horizons": summaries,
+        "interpretation_warning": "Scenario paths are mechanical trend/volatility illustrations, not probabilities, forecasts with guaranteed accuracy, or trade instructions.",
+    }
+
+
+def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.DataFrame],
+                        output_dir: str | Path, instrument_type: str) -> dict:
+    """Generate charts and manifest for a ranked set of stock or fund candidates."""
+    root = Path(output_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    manifest = []
+    errors = []
+    for candidate in candidates:
+        code = str(candidate.get("ins_code", "")).strip()
+        symbol = str(candidate.get("symbol", code)).strip() or code
+        history = history_by_code.get(code)
+        if not code or history is None or history.empty:
+            errors.append({"symbol": symbol, "ins_code": code, "error": "history_not_available_in_chart_cache"})
+            continue
+        file_name = f"{_safe_name(symbol)}_{_safe_name(code)}.png"
+        target = root / file_name
+        try:
+            manifest.append(render_symbol_chart(
+                history, symbol, code, target,
+                candidate.get("trade_plan") if instrument_type == "stock" else None,
+            ))
+        except Exception as exc:
+            errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
+
+    manifest_path = root / "chart_manifest.json"
+    manifest_path.write_text(json.dumps({
+        "instrument_type": instrument_type,
+        "charts_generated": len(manifest),
+        "charts_failed": len(errors),
+        "charts": manifest,
+        "errors": errors,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    pd.DataFrame([
+        {"instrument_type": instrument_type, "symbol": row["symbol"],
+         "ins_code": row["ins_code"], "chart_file": row["chart_file"],
+         "latest_close": row["latest_close"], "latest_date": row["latest_date"]}
+        for row in manifest
+    ]).to_csv(root / "chart_manifest.csv", index=False, encoding="utf-8-sig")
+    return {
+        "instrument_type": instrument_type,
+        "charts_generated": len(manifest),
+        "charts_failed": len(errors),
+        "manifest_json": str(manifest_path).replace("\\", "/"),
+        "manifest_csv": str(root / "chart_manifest.csv").replace("\\", "/"),
+        "chart_directory": str(root).replace("\\", "/"),
+        "charts": manifest,
+        "errors": errors,
+    }
