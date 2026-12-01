@@ -353,6 +353,26 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         json.dumps(_json_safe(report), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    # Finalize the checkpoint as well as the main audit report. The last
+    # periodic checkpoint is otherwise left marked in_progress even after a
+    # successful run, which makes downstream monitoring ambiguous.
+    final_checkpoint = {
+        "status": "completed",
+        "processed_instruments": processed,
+        "total_instruments": total,
+        "error_count": len(errors),
+        "elapsed_seconds": report["elapsed_seconds"],
+        "completed_at_utc": report["generated_at_utc"],
+        "report_file": str(audit_path),
+        "errors": errors,
+    }
+    checkpoint_path = REPORT_DIR / "backtest_checkpoint.json"
+    checkpoint_tmp = checkpoint_path.with_suffix(".json.tmp")
+    checkpoint_tmp.write_text(
+        json.dumps(_json_safe(final_checkpoint), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    checkpoint_tmp.replace(checkpoint_path)
     print(json.dumps({
         "status": report["status"],
         "processed_instruments": processed,
