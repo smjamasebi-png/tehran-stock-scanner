@@ -112,7 +112,7 @@ def test_live_quote_is_separate_from_daily_trade_plan_and_uses_last_trade():
         "ins_code": "123", "last": 96.0, "close": 95.5,
         "open_price": 94.0, "previous_close": 93.0,
         "volume": 120000, "trades": 55,
-        "marketwatch_price_status": "valid",
+        "marketwatch_price_status": "valid", "hEven": "132900",
     }
     scanner.attach_live_market_quote(result, quote, "2026-12-01T10:00:00+00:00")
     assert result["live_quote"]["last_trade_price"] == 96.0
@@ -140,6 +140,42 @@ def test_live_quote_missing_data_is_fail_closed():
     scanner.attach_live_market_quote(result, None, "2026-12-01T10:00:00+00:00")
     assert result["live_quote"]["status"] == "unavailable"
     assert result["live_execution_status"] == "unavailable_no_live_quote"
+
+
+def test_live_quote_stale_trade_time_blocks_entry():
+    result = {"ins_code": "123", "trade_plan": {
+        "pullback_entry_status": "available",
+        "pullback_entry_low": 95.0,
+        "pullback_entry_high": 97.0,
+        "breakout_trigger": 110.0,
+    }}
+    quote = {
+        "ins_code": "123", "last": 96.0, "close": 95.5,
+        "open_price": 94.0, "previous_close": 93.0,
+        "volume": 120000, "trades": 55,
+        "marketwatch_price_status": "valid", "hEven": "120000",
+    }
+    scanner.attach_live_market_quote(result, quote, "2026-12-01T10:00:00+00:00")
+    assert result["live_quote"]["freshness"]["status"] == "stale"
+    assert result["live_execution_status"] == "stale_live_quote_do_not_enter"
+
+
+def test_live_quote_unparseable_trade_time_blocks_entry():
+    result = {"ins_code": "123", "trade_plan": {
+        "pullback_entry_status": "available",
+        "pullback_entry_low": 95.0,
+        "pullback_entry_high": 97.0,
+        "breakout_trigger": 110.0,
+    }}
+    quote = {
+        "ins_code": "123", "last": 96.0, "close": 95.5,
+        "open_price": 94.0, "previous_close": 93.0,
+        "volume": 120000, "trades": 55,
+        "marketwatch_price_status": "valid", "hEven": "unknown",
+    }
+    scanner.attach_live_market_quote(result, quote, "2026-12-01T10:00:00+00:00")
+    assert result["live_quote"]["freshness"]["status"] == "unverified"
+    assert result["live_execution_status"] == "quote_freshness_unverified_do_not_enter"
 
 
 def test_trade_plan_requires_sufficient_history_and_atr():
