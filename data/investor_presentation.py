@@ -401,7 +401,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     root = Path(report_dir)
     root.mkdir(parents=True, exist_ok=True)
     candidates = scored.head(20).to_dict("records") if scored is not None else []
-    score_rows, trade_rows, paragraphs, charts, errors, indicator_rows = [], [], [], [], [], []
+    score_rows, trade_rows, paragraphs, charts, errors, indicator_rows, chart_missing = [], [], [], [], [], [], []
     for position, candidate in enumerate(candidates, start=1):
         candidate = dict(candidate)
         current_rank = candidate.get("rank")
@@ -442,6 +442,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
                 charts.append({"symbol": symbol, "path": str(chart_path.relative_to(root))})
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
+        else:
+            chart_missing.append({"symbol": symbol, "ins_code": code, "reason": "indicator_history_not_retained_or_unavailable"})
     pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(indicator_rows).to_csv(root / "investor_indicator_values.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(trade_rows).to_csv(root / "investor_trade_plans.csv", index=False, encoding="utf-8-sig")
@@ -458,6 +460,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "indicator_fields": INDICATOR_FIELDS,
         "paragraphs": paragraphs,
         "charts": charts,
+        "charts_expected": len(candidates),
+        "chart_missing": chart_missing,
         "chart_errors": errors,
         "scoring_note": "Horizon scores are a transparent moving-average/momentum diagnostic on resampled bars; not the calibrated 100-point daily technical score.",
         "elliott_note": "No Elliott count is forced; absent valid count is reported explicitly.",
@@ -479,6 +483,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "trade_plans_file": str(root / "investor_trade_plans.csv"),
         "json_file": str(root / "investor_report.json"),
         "charts_generated": len(charts),
+        "charts_expected": len(candidates),
+        "charts_missing": len(chart_missing),
         "charts_failed": len(errors),
         "chart_errors": errors,
     }
