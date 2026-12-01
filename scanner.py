@@ -704,6 +704,47 @@ def _write_scan_progress(stage: str, **details) -> None:
     print("SCAN_HEARTBEAT:", json.dumps(payload, ensure_ascii=False), flush=True)
 
 
+def _prune_indicator_cache(results: list[dict], keep: int = TOP_N) -> tuple[int, int]:
+    """Retain indicator frames only for the current top-ranked stock candidates.
+
+    Every result carries a full indicator DataFrame for volume reconciliation
+    and chart rendering. Those consumers use only the initial top-N shortlist;
+    retaining frames for the entire market needlessly grows memory with each
+    processed instrument and can destabilize long scans.
+    """
+    ranked = []
+    for index, item in enumerate(results):
+        indicators = item.get("_indicators")
+        if not isinstance(indicators, pd.DataFrame) or indicators.empty:
+            continue
+        score = item.get("score")
+        if score is None or pd.isna(score):
+            item.pop("_indicators", None)
+            continue
+        try:
+            ranked.append((
+                float(score),
+                float(item.get("available_points") or 0),
+                index,
+            ))
+        except (TypeError, ValueError):
+            item.pop("_indicators", None)
+
+    ranked.sort(reverse=True)
+    retained_indices = {index for _, _, index in ranked[:max(0, int(keep))]}
+    retained = 0
+    pruned = 0
+    for index, item in enumerate(results):
+        if "_indicators" not in item:
+            continue
+        if index in retained_indices:
+            retained += 1
+        else:
+            item.pop("_indicators", None)
+            pruned += 1
+    return retained, pruned
+
+
 def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
     """Persist the best available stock ranking during long market scans."""
     if not results:
@@ -845,6 +886,12 @@ def main():
                         "error": f"{type(exc).__name__}: {exc}",
                     })
                 completed += 1
+            retained_frames, pruned_frames = _prune_indicator_cache(results, keep=TOP_N)
+            print(
+                f"INDICATOR_CACHE: retained={retained_frames} pruned_this_pass={pruned_frames} "
+                f"limit={TOP_N}",
+                flush=True,
+            )
             elapsed = time.perf_counter() - started
             rate = completed / elapsed if elapsed > 0 else 0
             remaining = (total - completed) / rate if rate > 0 else 0
