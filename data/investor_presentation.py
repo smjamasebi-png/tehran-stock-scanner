@@ -495,6 +495,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     )
     payload = {
         "candidate_count": len(candidates),
+        "chart_package_type": "investor_top20_ohlc_dashboards",
+        "chart_directory": "investor_charts/",
         "horizon_labels": [x[0] for x in HORIZON_SPECS],
         "indicator_values_file": "investor_indicator_values.csv",
         "indicator_fields": INDICATOR_FIELDS,
@@ -523,6 +525,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "indicator_values_rows": len(indicator_rows),
         "trade_plans_file": str(root / "investor_trade_plans.csv"),
         "json_file": str(root / "investor_report.json"),
+        "chart_package_type": "investor_top20_ohlc_dashboards",
+        "chart_directory": str(root / "investor_charts"),
         "charts_generated": len(charts),
         "charts_expected": len(candidates),
         "charts_missing": len(chart_missing),
