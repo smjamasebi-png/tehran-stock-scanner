@@ -162,6 +162,22 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizo
                 ax.axhspan(lo, hi, alpha=0.07, label=label)
         except (TypeError, ValueError):
             continue
+    # Explicit three-scenario decision map on the short-term panel.
+    scenario_lines = [
+        ("سناریوی صعودی: هدف۲", plan.get("breakout_target_2_zone_high"), "--"),
+        ("سناریوی پایه: میانه ورود", (
+            (float(plan.get("breakout_retest_zone_low")) + float(plan.get("breakout_retest_zone_high"))) / 2
+            if plan.get("breakout_retest_zone_low") is not None and plan.get("breakout_retest_zone_high") is not None else None
+        ), "-."),
+        ("سناریوی نزولی: ابطال", plan.get("breakout_stop_loss"), ":"),
+    ]
+    for label, value, style in scenario_lines:
+        try:
+            level = float(value)
+            if math.isfinite(level) and level > 0:
+                ax.axhline(level, linestyle=style, linewidth=1.1, label=label)
+        except (TypeError, ValueError):
+            continue
     ax.legend(loc="best", fontsize=6, ncol=2)
 
     symbol = str(candidate.get("symbol", ""))
@@ -227,7 +243,8 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
         f"سطوح فیبوناچی اصلاحی: {fib_text}. اجزای امتیاز تکنیکال (روند/مومنتوم/مشارکت/قدرت روند): {family_text}. " +
         f"امتیاز ترکیبی {_fmt(candidate.get('composite_score'))} با پوشش {_fmt(candidate.get('composite_coverage_pct'))}٪. " +
         f"امتیازهای تشخیصی تایم‌فریم: {horizon_text}. وضعیت تعدیل تاریخچه: {adjustment_status}. "
-        f"{trade_text}. {fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
+        f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
+        f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
         f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}، بلوکی {candidate.get('block_trade_status','نامشخص')}، تعدیل شرکتی {candidate.get('corporate_actions_status','نامشخص')}، بنیادی {integrity.get('fundamental_statements','نامشخص')}. " +
         f"این سناریو مشروط است؛ قبل از سفارش باید اعتبار معاملات عادی، نقدشوندگی، صف، ابطال و تعدیل قیمت بررسی شود."
     )
