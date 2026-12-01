@@ -5,6 +5,7 @@ not personalized advice or automatic orders.
 """
 from __future__ import annotations
 
+import faulthandler
 import json
 import os
 import time
@@ -1056,4 +1057,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # If a provider call or analysis stage stalls, periodically emit every
+    # Python thread's stack to the Actions log so the exact blocking location
+    # can be diagnosed instead of seeing only a long-running step.
+    faulthandler.dump_traceback_later(300, repeat=True)
+    try:
+        main()
+    finally:
+        faulthandler.cancel_dump_traceback_later()
