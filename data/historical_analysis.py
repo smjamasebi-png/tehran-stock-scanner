@@ -137,6 +137,20 @@ def apply_inferred_price_adjustments(
             data[col] = pd.to_numeric(data[col], errors="coerce") * data["adjustment_factor_inferred"]
 
     all_events = applied_events + inferred_events
+    raw_column_coverage = {}
+    for column in PRICE_COLUMNS:
+        raw_name = f"raw_{column}"
+        if raw_name in data.columns:
+            raw_column_coverage[column] = {
+                "present": True,
+                "valid_records": int(pd.to_numeric(data[raw_name], errors="coerce").gt(0).sum()),
+                "total_records": int(len(data)),
+            }
+        else:
+            raw_column_coverage[column] = {
+                "present": False, "valid_records": 0, "total_records": int(len(data)),
+            }
+    missing_raw_columns = [name for name, info in raw_column_coverage.items() if not info["present"]]
     status = (
         "tsetmc_events_plus_reference_fallback_unverified"
         if applied_events and inferred_events else
@@ -179,6 +193,11 @@ def apply_inferred_price_adjustments(
         "share_change_events": sum(event["source"] == "tsetmc_share_change" for event in applied_events),
         "inferred_reference_breaks": len(inferred_events),
         "event_count": len(all_events),
+        "raw_price_column_coverage": raw_column_coverage,
+        "missing_raw_price_columns": missing_raw_columns,
+        "raw_price_audit_status": "complete" if not missing_raw_columns else "partial_missing_source_columns",
+        "adjustment_verification_status": "unverified_provider_events_and_or_reference_inference",
+        "independent_total_return_series_available": False,
         "raw_close_outside_range_records": int(suspicious_close.sum()),
         "raw_close_outside_range_nonzero_volume_records": int(traded_suspicious.sum()),
         "raw_close_outside_range_last_inside_records": int((traded_suspicious & last_inside).sum()),
