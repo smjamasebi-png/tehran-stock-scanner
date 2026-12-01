@@ -120,6 +120,12 @@ def test_write_reports_preserves_structured_json_candidates():
                     "points": 88, "available_points": 100,
                     "reasons": ["روند صعودی"], "error": None,
                     "trade_plan": plan,
+                    "adjustment_audit": {
+                        "status": "inferred_adjustments_applied_unverified",
+                        "raw_price_audit_status": "partial_missing_source_columns",
+                        "missing_raw_price_columns": ["high", "low"],
+                    },
+                    "audit": {"records": 120, "history_quality_status": "verified"},
                     "history_horizons": {
                         "status": "ok", "latest_date": 20261130,
                         "oldest_date": 20250101, "calendar_years_available": 1.9,
@@ -142,6 +148,8 @@ def test_write_reports_preserves_structured_json_candidates():
             candidate = summary["candidates"][0]
             assert candidate["reasons"] == ["روند صعودی"]
             assert candidate["trade_plan"] == plan
+            assert candidate["adjustment_audit"]["raw_price_audit_status"] == "partial_missing_source_columns"
+            assert candidate["history_quality_audit"]["records"] == 120
             assert summary["insufficient_history"] == 1
             assert summary["errors"] == 0
             assert summary["multi_horizon_diagnostics_csv"] == str(Path(temp_dir) / "stock_multi_horizon_diagnostics.csv")
