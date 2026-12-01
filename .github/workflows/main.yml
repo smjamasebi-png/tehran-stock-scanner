@@ -26,7 +26,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 70
     env:
       PYTHONUNBUFFERED: '1'
       PYTHONFAULTHANDLER: '1'
@@ -64,7 +64,7 @@ jobs:
           fi
 
       - name: Run market scanner
-        timeout-minutes: 175
+        timeout-minutes: 65
         shell: bash
         run: |
           set -Eeuo pipefail

@@ -39,7 +39,7 @@ BENCHMARK_INSTRUMENTS = {
     "tedpix": "32097828820363860",
     "equal_weighted": "67130298613737946",
 }
-SCAN_WORKERS = 1  # Diagnostic serial mode to isolate the recurring native crash.
+SCAN_WORKERS = 2  # Conservative parallelism while validating native stability.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
