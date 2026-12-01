@@ -5,6 +5,7 @@ This is a diagnostic adjustment, not an exchange-certified adjusted-price feed.
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from data.indicators import calculate_indicators
@@ -12,13 +13,11 @@ from data.scoring import add_volume_average, score_latest_signal
 
 
 HORIZONS_DAYS = {
-    "3m": 92,
-    "6m": 183,
-    "1y": 365,
-    "3y": 1095,
-    "5y": 1825,
+    "1w": 7, "1m": 30, "3m": 92, "6m": 183,
+    "1y": 365, "3y": 1095, "5y": 1825, "10y": 3650,
+    "15y": 5475, "20y": 7300,
 }
-PRICE_COLUMNS = ("open", "high", "low", "last", "close")
+CHANNEL_HORIZONS_YEARS = (1, 3, 5, 10, 15, 20)
 
 
 def apply_inferred_price_adjustments(
@@ -192,58 +191,145 @@ def apply_inferred_price_adjustments(
         "warning": "TSETMC event feeds may be incomplete; source-reported and inferred events require validation against Codal and official notices.",
     }
 
-def analyze_history_horizons(history: pd.DataFrame, minimum_records: int = 40) -> dict:
-    """Report actual coverage and independently calculate technical scores by horizon."""
-    if history is None or history.empty or "date" not in history.columns:
-        return {"status": "unavailable", "horizons": {}}
+def _regression_channel(window: pd.DataFrame, years: int, adjustment_status: str) -> dict:
+    """Fit a robust parallel log-price regression envelope; never extrapolate."""
+    required = {"date", "close"}
+    if window.empty or not required.issubset(window.columns):
+        return {"status": "insufficient_data", "years": years}
+    close = pd.to_numeric(window["close"], errors="coerce")
+    valid = close.notna() & close.gt(0)
+    data = window.loc[valid].copy()
+    close = close.loc[valid].astype(float)
+    expected_sessions = max(80, int(years * 252 * 0.65))
+    if len(data) < expected_sessions:
+        return {
+            "status": "insufficient_history", "years": years,
+            "records": int(len(data)), "minimum_records": expected_sessions,
+            "available_years": round(len(data) / 252, 2),
+        }
+
+    # Fit log prices to avoid a high nominal price level dominating the channel.
+    x = np.arange(len(close), dtype=float)
+    y = np.log(close.to_numpy())
+    slope, intercept = np.polyfit(x, y, 1)
+    fitted = intercept + slope * x
+    residual = y - fitted
+    lower_offset, upper_offset = np.quantile(residual, [0.10, 0.90])
+    lower_log = fitted + lower_offset
+    upper_log = fitted + upper_offset
+    width = max(float(upper_offset - lower_offset), 1e-9)
+    lower_now = float(np.exp(lower_log[-1]))
+    upper_now = float(np.exp(upper_log[-1]))
+    lower_start = float(np.exp(lower_log[0]))
+    upper_start = float(np.exp(upper_log[0]))
+    last = float(close.iloc[-1])
+    position = (np.log(last) - lower_log[-1]) / width
+    ss_total = float(np.sum((y - y.mean()) ** 2))
+    ss_residual = float(np.sum((y - fitted) ** 2))
+    r_squared = 1.0 - ss_residual / ss_total if ss_total > 0 else None
+    annualized_slope = float(np.exp(slope * 252) - 1)
+    direction = "ascending" if annualized_slope > 0.05 else "descending" if annualized_slope < -0.05 else "sideways"
+    touch_band = max(width * 0.08, 0.002)
+    lower_touches = int(np.sum(np.abs(residual - lower_offset) <= touch_band))
+    upper_touches = int(np.sum(np.abs(residual - upper_offset) <= touch_band))
+    return {
+        "status": "calculated",
+        "method": "log_price_linear_regression_quantile_envelope",
+        "years": years, "records": int(len(data)),
+        "first_date": int(pd.to_numeric(data["date"]).iloc[0]),
+        "last_date": int(pd.to_numeric(data["date"]).iloc[-1]),
+        "direction": direction,
+        "annualized_slope_pct": round(annualized_slope * 100, 2),
+        "lower_channel_now": round(lower_now, 4),
+        "upper_channel_now": round(upper_now, 4),
+        "lower_channel_start": round(lower_start, 4),
+        "upper_channel_start": round(upper_start, 4),
+        "position_pct": round(float(position * 100), 2),
+        "lower_boundary_touches": lower_touches,
+        "upper_boundary_touches": upper_touches,
+        "r_squared": round(float(r_squared), 4) if r_squared is not None else None,
+        "adjustment_status": adjustment_status,
+        "quality": "low" if r_squared is None or r_squared < 0.25 else "moderate" if r_squared < 0.55 else "higher_fit",
+        "warning": "Statistical regression channel, not a manually confirmed pivot channel; corporate-action adjustment is not exchange-certified.",
+    }
+
+
+def analyze_history_horizons(
+    history: pd.DataFrame,
+    minimum_records: int = 20,
+    adjustment_status: str = "not_verified",
+) -> dict:
+    """Fast multi-horizon diagnostics and long-term regression channels.
+
+    This deliberately avoids recalculating the full indicator/scoring stack for
+    every lookback. The core daily score is calculated once by the scanner.
+    """
+    if history is None or history.empty or "date" not in history.columns or "close" not in history.columns:
+        return {"status": "unavailable", "horizons": {}, "channels": {}}
 
     data = history.copy()
-    date_text = pd.to_numeric(data["date"], errors="coerce").astype("Int64").astype(str)
+    data["_date_num"] = pd.to_numeric(data["date"], errors="coerce")
+    date_text = data["_date_num"].astype("Int64").astype(str)
     data["_parsed_date"] = pd.to_datetime(date_text, format="%Y%m%d", errors="coerce")
-    data = data.dropna(subset=["_parsed_date"]).sort_values("_parsed_date")
+    data["close"] = pd.to_numeric(data["close"], errors="coerce")
+    data = data.dropna(subset=["_parsed_date", "close"])
+    data = data[(data["_date_num"] > 0) & (data["close"] > 0)]
+    data = data.drop_duplicates("_date_num", keep="last").sort_values("_parsed_date").reset_index(drop=True)
     if data.empty:
-        return {"status": "unavailable", "horizons": {}}
+        return {"status": "unavailable", "horizons": {}, "channels": {}}
 
-    latest_date = data["_parsed_date"].max()
-    results = {}
+    latest_date = data["_parsed_date"].iloc[-1]
+    latest_close = float(data["close"].iloc[-1])
+    horizons = {}
     for label, days in HORIZONS_DAYS.items():
         start_date = latest_date - pd.Timedelta(days=days)
-        window = data.loc[data["_parsed_date"] >= start_date].drop(columns=["_parsed_date"]).copy()
+        window = data.loc[data["_parsed_date"] >= start_date]
         count = len(window)
-        record = {
-            "calendar_days": days,
-            "records": count,
-            "first_date": int(window["date"].iloc[0]) if count else None,
-            "last_date": int(window["date"].iloc[-1]) if count else None,
-            "available": count >= minimum_records,
-            "technical_score": None,
-            "rating": "insufficient_history",
-            "evidence_coverage": None,
+        first_close = float(window["close"].iloc[0]) if count else None
+        available = count >= minimum_records
+        ret = ((latest_close / first_close) - 1) * 100 if available and first_close else None
+        trend = "unknown"
+        sma20 = sma50 = sma200 = None
+        if available:
+            series = window["close"].astype(float)
+            sma20 = float(series.tail(20).mean()) if count >= 20 else None
+            sma50 = float(series.tail(50).mean()) if count >= 50 else None
+            sma200 = float(series.tail(200).mean()) if count >= 200 else None
+            if sma20 and sma50 and latest_close > sma20 > sma50:
+                trend = "bullish"
+            elif sma20 and sma50 and latest_close < sma20 < sma50:
+                trend = "bearish"
+            else:
+                trend = "mixed"
+        horizons[label] = {
+            "calendar_days": days, "records": int(count),
+            "first_date": int(window["_date_num"].iloc[0]) if count else None,
+            "last_date": int(window["_date_num"].iloc[-1]) if count else None,
+            "available": bool(available), "return_pct": round(float(ret), 2) if ret is not None else None,
+            "trend": trend,
+            "sma20": round(sma20, 4) if sma20 is not None else None,
+            "sma50": round(sma50, 4) if sma50 is not None else None,
+            "sma200": round(sma200, 4) if sma200 is not None else None,
+            "score_status": "diagnostic_only_no_repeated_indicator_scoring" if available else "insufficient_records",
         }
-        if count >= minimum_records:
-            try:
-                indicators = add_volume_average(calculate_indicators(window))
-                signal = score_latest_signal(indicators)
-                record.update({
-                    "technical_score": signal.get("score"),
-                    "rating": signal.get("rating"),
-                    "evidence_coverage": signal.get("available_points"),
-                    "score_status": "calculated",
-                })
-            except Exception as exc:
-                record["score_status"] = f"calculation_error:{type(exc).__name__}"
-        else:
-            record["score_status"] = "insufficient_records"
-        results[label] = record
 
-    oldest = data["_parsed_date"].min()
-    years = max(0.0, (latest_date - oldest).days / 365.25)
+    channels = {}
+    for years in CHANNEL_HORIZONS_YEARS:
+        start_date = latest_date - pd.Timedelta(days=int(years * 365.25))
+        window = data.loc[data["_parsed_date"] >= start_date]
+        channels[f"{years}y"] = _regression_channel(window, years, adjustment_status)
+
+    oldest = data["_parsed_date"].iloc[0]
+    years_available = max(0.0, (latest_date - oldest).days / 365.25)
     return {
         "status": "ok",
-        "latest_date": int(data["date"].iloc[-1]),
-        "oldest_date": int(data["date"].iloc[0]),
-        "calendar_years_available": round(years, 2),
+        "latest_date": int(data["_date_num"].iloc[-1]),
+        "oldest_date": int(data["_date_num"].iloc[0]),
+        "calendar_years_available": round(years_available, 2),
         "total_records": int(len(data)),
-        "horizons": results,
-        "note": "Horizon scores are independent diagnostics; they are not yet additional weighted composite pillars.",
+        "horizons": horizons,
+        "channels": channels,
+        "calculation_method": "single_pass_window_diagnostics_plus_six_regression_channels",
+        "adjustment_status": adjustment_status,
+        "note": "Horizon diagnostics are not separate calibrated buy signals. Channels are calculated only when history coverage meets the minimum session threshold.",
     }
