@@ -59,7 +59,7 @@ class TradeHorizonRankingTests(unittest.TestCase):
             self.assertEqual(short[0]["trade_plan_status"], "wait_for_deeper_pullback")
             self.assertEqual(short[0]["trade_plan_basis"], "shared_daily_trade_plan_not_horizon_specific")
             self.assertIn("uncalibrated_diagnostic_not_probability", short[0]["calibration"])
-            self.assertIsNone(short[0]["volume_score"])
+            self.assertTrue(pd.isna(short[0]["volume_score"]))
             self.assertEqual(short[0]["volume_evidence_status"], "excluded_unverified_or_unavailable")
             weak_rank = next(row for row in short if row["symbol"] == "WEAK")
             self.assertIsNotNone(weak_rank["volume_score"])
