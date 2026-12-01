@@ -186,6 +186,7 @@ def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
         "common_stocks": 2,
         "regular_common_stocks": 1,
         "tal_market_instruments": 1,
+        "unresolved_suffix3_common_stocks": 0,
         "rights": 1,
         "facility_rights": 1,
         "fund_units": 2,
@@ -198,11 +199,14 @@ def test_tal_market_three_rows_are_separated_from_regular_stock_scoring():
         "symbol": ["کاذر", "کاذر3", "فولاد۳", "شستا"],
         "yVal": [300, 300, 300, 300],
         "ins_code": ["1", "2", "3", "4"],
+        "cgrValCotTitle": ["", "", None, ""],
     })
-    regular, tal = scanner.split_tal_instruments(instruments)
+    regular, tal, unresolved, audit = scanner.split_tal_instruments(instruments)
     assert regular["symbol"].tolist() == ["کاذر", "شستا"]
-    assert tal["symbol"].tolist() == ["کاذر3", "فولاد۳"]
-    assert tal["ins_code"].tolist() == ["2", "3"]
+    assert tal["symbol"].tolist() == ["کاذر3"]
+    assert unresolved["symbol"].tolist() == ["فولاد۳"]
+    assert tal["ins_code"].tolist() == ["2"]
+    assert audit["unresolved_suffix3_count"] == 1
 
 
 def _complete_audit_indicators(daily_volume=150):
