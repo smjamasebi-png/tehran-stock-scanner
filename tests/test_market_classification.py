@@ -1,0 +1,45 @@
+import unittest
+import pandas as pd
+
+from data.market_classification import classify_market3_instruments
+
+
+class Market3ClassificationTests(unittest.TestCase):
+    def test_user_confirmed_kazer3_is_tal(self):
+        frame = pd.DataFrame([{"symbol": "کاذر۳", "cgrValCotTitle": ""}])
+        regular, tal, unresolved, audit = classify_market3_instruments(frame)
+        self.assertEqual(len(tal), 1)
+        self.assertEqual(len(regular), 0)
+        self.assertEqual(len(unresolved), 0)
+
+    def test_explicit_tal_title_is_confirmed(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCotTitle": "معاملات پایانی"}])
+        _, tal, unresolved, _ = classify_market3_instruments(frame)
+        self.assertEqual(len(tal), 1)
+        self.assertEqual(len(unresolved), 0)
+
+    def test_explicit_regular_market_title_remains_regular(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCotTitle": "بازار اول"}])
+        regular, tal, unresolved, _ = classify_market3_instruments(frame)
+        self.assertEqual(len(regular), 1)
+        self.assertEqual(len(tal), 0)
+        self.assertEqual(len(unresolved), 0)
+
+    def test_ambiguous_suffix3_is_not_silently_scored(self):
+        frame = pd.DataFrame([{"symbol": "نامشخص3", "cgrValCotTitle": None}])
+        regular, tal, unresolved, audit = classify_market3_instruments(frame)
+        self.assertEqual(len(regular), 0)
+        self.assertEqual(len(tal), 0)
+        self.assertEqual(len(unresolved), 1)
+        self.assertEqual(audit["unresolved_suffix3_count"], 1)
+
+    def test_non_suffix3_is_regular(self):
+        frame = pd.DataFrame([{"symbol": "فولاد", "cgrValCotTitle": ""}])
+        regular, tal, unresolved, _ = classify_market3_instruments(frame)
+        self.assertEqual(len(regular), 1)
+        self.assertTrue(tal.empty)
+        self.assertTrue(unresolved.empty)
+
+
+if __name__ == "__main__":
+    unittest.main()
