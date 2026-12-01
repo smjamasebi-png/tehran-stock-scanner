@@ -14,7 +14,11 @@ def bullish_row():
         "ICHIMOKU_KIJUN": 109.0, "SUPERTREND_DIRECTION": 1,
         "SAR_DIRECTION": 1, "ADX_14": 25.0, "PLUS_DI_14": 30.0,
         "MINUS_DI_14": 12.0, "volume": 1500.0, "VOLUME_SMA_20": 1000.0,
-        "CMF_20": 0.15, "ROC_12": 8.0,\n        "ANCHORED_VWAP_60L": 110.0, "OBV": 5000.0, "OBV_EMA_20": 4000.0,\n        "AD_LINE": 3000.0, "AD_LINE_EMA_20": 2500.0,\n        "RELATIVE_VOLUME_20": 1.5, "MFI_14": 60.0,\n        "BB_WIDTH_PERCENTILE_120": 0.2, "PULLBACK_QUALITY": 0.7,
+        "CMF_20": 0.15, "ROC_12": 8.0,
+        "ANCHORED_VWAP_60L": 110.0, "OBV": 5000.0, "OBV_EMA_20": 4000.0,
+        "AD_LINE": 3000.0, "AD_LINE_EMA_20": 2500.0,
+        "RELATIVE_VOLUME_20": 1.5, "MFI_14": 60.0,
+        "BB_WIDTH_PERCENTILE_120": 0.2, "PULLBACK_QUALITY": 0.7,
     }])
 
 
@@ -23,7 +27,9 @@ def test_all_bullish_families_receive_a_high_but_not_automatic_maximum():
     assert result["ready"] is True
     assert 75 < result["score"] < 100
     assert result["available_points"] == MAX_SCORE
-    assert result["rating"] == "strong"\n    assert result["signal_quality_score"] == result["score"]\n    assert result["signal_quality_label"] == "not_calibrated"
+    assert result["rating"] == "strong"
+    assert result["signal_quality_score"] == result["score"]
+    assert result["signal_quality_label"] == "not_calibrated"
     assert all(result["family_scores"][name]["score"] < 100
                for name in ("trend", "momentum", "participation", "trend_strength"))
     assert sum(FAMILY_WEIGHTS.values()) == 100
@@ -74,7 +80,17 @@ def test_insufficient_history_is_flagged():
     assert result["rating"] == "insufficient_data"
 
 
-def test_failed_breakout_reduces_signal_quality_not_raw_technical_score():\n    row = bullish_row()\n    row["FAILED_UPSIDE_BREAKOUT"] = True\n    row["CONFIRMED_UPSIDE_BREAKOUT"] = False\n    result = score_latest_signal(row)\n    assert result["signal_quality_score"] == max(0.0, result["score"] - 12.0)\n    assert result["score"] > result["signal_quality_score"]\n    assert result["breakout_status"] == "failed_upside_breakout"\n\n\ndef test_volume_average_uses_twenty_sessions():
+def test_failed_breakout_reduces_signal_quality_not_raw_technical_score():
+    row = bullish_row()
+    row["FAILED_UPSIDE_BREAKOUT"] = True
+    row["CONFIRMED_UPSIDE_BREAKOUT"] = False
+    result = score_latest_signal(row)
+    assert result["signal_quality_score"] == max(0.0, result["score"] - 12.0)
+    assert result["score"] > result["signal_quality_score"]
+    assert result["breakout_status"] == "failed_upside_breakout"
+
+
+def test_volume_average_uses_twenty_sessions():
     frame = pd.DataFrame({"volume": range(1, 26)})
     result = add_volume_average(frame)
     assert pd.isna(result.loc[18, "VOLUME_SMA_20"])
@@ -90,7 +106,8 @@ if __name__ == "__main__":
         test_missing_indicators_are_not_counted_as_bearish,
         test_excluded_volume_rule_does_not_exclude_other_participation_evidence,
         test_insufficient_history_is_flagged,
-        test_volume_average_uses_twenty_sessions,\n        test_failed_breakout_reduces_signal_quality_not_raw_technical_score,
+        test_volume_average_uses_twenty_sessions,
+        test_failed_breakout_reduces_signal_quality_not_raw_technical_score,
     ):
         test()
     print("All grouped technical scoring tests passed.")
