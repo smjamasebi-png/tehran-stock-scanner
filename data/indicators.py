@@ -49,8 +49,15 @@ def calculate_indicators(df):
     avg_loss = loss.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
     rs = avg_gain / avg_loss.replace(0, np.nan)
     data["RSI_14"] = 100 - 100 / (1 + rs)
-    data.loc[(avg_loss == 0) & (avg_gain > 0), "RSI_14"] = 100
-    data.loc[(avg_loss == 0) & (avg_gain == 0), "RSI_14"] = 50
+    # Avoid pandas masked scalar writes here: repeated full-market runs
+    # showed a native crash inside pandas' np_can_hold_element during these
+    # writes. Apply the masks to a detached float array, then assign once.
+    rsi_values = data["RSI_14"].to_numpy(dtype=float, copy=True)
+    avg_loss_values = avg_loss.to_numpy(dtype=float, copy=False)
+    avg_gain_values = avg_gain.to_numpy(dtype=float, copy=False)
+    rsi_values[(avg_loss_values == 0) & (avg_gain_values > 0)] = 100.0
+    rsi_values[(avg_loss_values == 0) & (avg_gain_values == 0)] = 50.0
+    data["RSI_14"] = rsi_values
 
     # MACD
     data["MACD"] = data["EMA_12"] - data["EMA_26"]
@@ -143,8 +150,14 @@ def calculate_indicators(df):
     negative_sum = negative_flow.rolling(14).sum()
     money_ratio = positive_sum / negative_sum.replace(0, np.nan)
     data["MFI_14"] = 100 - 100 / (1 + money_ratio)
-    data.loc[(negative_sum == 0) & (positive_sum > 0), "MFI_14"] = 100
-    data.loc[(negative_sum == 0) & (positive_sum == 0), "MFI_14"] = 50
+    # Use NumPy masks rather than pandas .loc writes for the same
+    # native-cast stability reason documented in the RSI block above.
+    mfi_values = data["MFI_14"].to_numpy(dtype=float, copy=True)
+    negative_values = negative_sum.to_numpy(dtype=float, copy=False)
+    positive_values = positive_sum.to_numpy(dtype=float, copy=False)
+    mfi_values[(negative_values == 0) & (positive_values > 0)] = 100.0
+    mfi_values[(negative_values == 0) & (positive_values == 0)] = 50.0
+    data["MFI_14"] = mfi_values
 
     # Chaikin Money Flow
     price_range = (high - low).replace(0, np.nan)
