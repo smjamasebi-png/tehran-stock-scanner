@@ -93,10 +93,16 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     # Expose comparable 0..100 family subscores as first-class CSV columns.
     for family, column in FAMILY_COLUMNS.items():
         def family_score(value):
-            if isinstance(value, dict):
-                score = value.get("score")
-                return pd.to_numeric(pd.Series([score]), errors="coerce").iloc[0]
-            return None
+            if not isinstance(value, dict):
+                return None
+            family_value = value.get(family)
+            if isinstance(family_value, dict):
+                score = family_value.get("score")
+            elif family_value is not None:
+                score = family_value
+            else:
+                score = value.get(column)
+            return pd.to_numeric(pd.Series([score]), errors="coerce").iloc[0]
         data[column] = data["family_scores"].map(family_score)
 
     data["fundamental_score"] = data["fundamental_analysis"].map(
