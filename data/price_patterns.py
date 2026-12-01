@@ -155,10 +155,44 @@ def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list
                     confidence, p, trigger=l5, invalidation=h4,
                     note=f"Recent 5-wave impulse candidate; wave2 retracement={retrace2:.2%}; wave4 does not overlap wave1. Heuristic count, manual review required."
                 ))
-    # Keep only the most recent valid count per direction.
+    # Conservative three-leg ABC correction candidates. A bullish correction
+    # is only considered complete after price reclaims the B pivot; bearish
+    # completion requires a close below the B pivot.
+    if len(pivots) >= 5:
+        p = pivots[-4:]
+        prices = [float(x["price"]) for x in p]
+        kinds = "".join(x["kind"] for x in p)
+        if kinds == "HLHL" and last_bar - int(p[-1]["index"]) <= 60:
+            a0, a1, b1, c1 = prices
+            a_len = a0 - a1
+            b_retrace = (b1 - a1) / a_len if a_len > 0 else 0
+            c_extension = (b1 - c1) / a_len if a_len > 0 else 0
+            prior_low = float(pivots[-5]["price"])
+            if a_len > 0 and 0.382 <= b_retrace <= 0.886 and 0.618 <= c_extension <= 1.618 and c1 > prior_low:
+                found.append(_pattern(
+                    "bullish_elliott_abc_correction", "bullish",
+                    "confirmed_candidate" if close > b1 else "forming",
+                    0.60, p, trigger=b1, invalidation=c1,
+                    note=f"Heuristic A-B-C correction; B retracement={b_retrace:.2%}, C/A={c_extension:.2f}; close above B pivot required."
+                ))
+        elif kinds == "LHLH" and last_bar - int(p[-1]["index"]) <= 60:
+            a0, a1, b1, c1 = prices
+            a_len = a1 - a0
+            b_retrace = (a1 - b1) / a_len if a_len > 0 else 0
+            c_extension = (c1 - b1) / a_len if a_len > 0 else 0
+            prior_high = float(pivots[-5]["price"])
+            if a_len > 0 and 0.382 <= b_retrace <= 0.886 and 0.618 <= c_extension <= 1.618 and c1 < prior_high:
+                found.append(_pattern(
+                    "bearish_elliott_abc_correction", "bearish",
+                    "confirmed_candidate" if close < b1 else "forming",
+                    0.60, p, trigger=b1, invalidation=c1,
+                    note=f"Heuristic A-B-C correction; B retracement={b_retrace:.2%}, C/A={c_extension:.2f}; close below B pivot required."
+                ))
+
+    # Keep the latest valid count for each pattern/direction combination.
     latest = {}
     for item in found:
-        key = item["direction"]
+        key = (item["name"], item["direction"])
         if key not in latest or item["pivot_indices"][-1] > latest[key]["pivot_indices"][-1]:
             latest[key] = item
     return list(latest.values())
