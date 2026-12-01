@@ -6,12 +6,32 @@ import pandas as pd
 from data.investor_presentation import (
     _score_technical_lookbacks, _score_trade_horizons,
     _score_multi_timeframe_structure, _horizon_score, _paragraph,
-    _indicator_snapshot, _indicator_interpretation,
+    _indicator_snapshot, _indicator_interpretation, _draw_candles,
 )
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
 class InvestorPresentationTests(unittest.TestCase):
+    def test_candles_use_batched_collections_not_per_bar_patches(self):
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        n = 180
+        close = 100 + np.arange(n, dtype=float) * 0.1
+        frame = pd.DataFrame({
+            "open": close - 0.2,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "date": pd.bdate_range("2026-01-01", periods=n).strftime("%Y%m%d"),
+        })
+        fig, ax = plt.subplots()
+        _draw_candles(ax, frame, "test", max_bars=180)
+        self.assertEqual(len(ax.patches), 0)
+        self.assertLessEqual(len(ax.collections), 2)
+        plt.close(fig)
+
     def test_chart_lookbacks_are_separate_from_actual_trading_horizons(self):
         dates = pd.bdate_range("2001-01-01", periods=6500)
         close = 100 + np.arange(len(dates), dtype=float) * 0.1 + 5 * np.sin(np.arange(len(dates)) / 20)
