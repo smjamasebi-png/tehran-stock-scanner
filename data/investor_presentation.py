@@ -75,7 +75,8 @@ def _horizon_score(frame: pd.DataFrame) -> dict:
 def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
     frame = history.copy()
     if "date" in frame.columns:
-        date_values = pd.to_numeric(frame["date"], errors="coerce")\n        dates = pd.to_datetime(date_values.round().astype("Int64").astype(str), format="%Y%m%d", errors="coerce")
+        date_values = pd.to_numeric(frame["date"], errors="coerce")
+        dates = pd.to_datetime(date_values.round().astype("Int64").astype(str), format="%Y%m%d", errors="coerce")
         frame = frame.assign(_date=dates).dropna(subset=["_date"]).set_index("_date")
     elif not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
@@ -254,9 +255,17 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
     pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
     (root / "investor_stock_paragraphs.md").write_text(
-        "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
-        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.\n\n"
-        + "\n\n---\n\n".join(paragraphs),
+        "# گزارش تحلیلی نمادهای منتخب بورس تهران
+
+"
+        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.
+
+"
+        + "
+
+---
+
+".join(paragraphs),
         encoding="utf-8",
     )
     payload = {
