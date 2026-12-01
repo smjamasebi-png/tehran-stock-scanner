@@ -159,7 +159,7 @@ FAMILY_COMPONENTS = {
         "close_above_sma20", "sma20_above_sma50", "ema12_above_ema26",
         "ichimoku_bullish", "trend_state_consensus", "anchored_vwap_support", "pullback_quality",
     ),
-    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive", "mfi_healthy", "squeeze_context"),
+    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive", "mfi_healthy"),
     "participation": ("volume_expansion", "relative_volume", "cmf_positive", "obv_accumulation", "ad_accumulation"),
     "trend_strength": ("adx_trend_confirmed",),
 }
