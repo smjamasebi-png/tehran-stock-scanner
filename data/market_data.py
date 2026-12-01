@@ -103,7 +103,7 @@ def get_market_watch(instrument_types=(300,)):
 
     required = ["insCode", "lva", "lvc", "pcl", "pf", "py",
                 "pmn", "pmx", "qtj", "qtc", "vc", "yVal"]
-    optional_metadata = ["flow", "csv", "cgrValCot"]
+    optional_metadata = ["flow", "flowTitle", "csv", "cgrValCot", "cgrValCotTitle"]
     for col in required:
         if col not in df.columns:
             df[col] = 0
