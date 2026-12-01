@@ -88,14 +88,19 @@ def get_market_watch(instrument_types=(300,)):
     ]
 
     for col in numeric_cols:
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+        # Keep missing Market Watch prices as NaN. A zero/incomplete snapshot
+        # must not hide an instrument whose daily history is still available.
+        df[col] = pd.to_numeric(df[col], errors="coerce")
 
-    df = df[
-        (df["ins_code"].notna()) &
-        (df["close"] > 0)
-    ].copy()
-
+    df["ins_code"] = df["ins_code"].astype(str).str.strip()
     df["symbol"] = df["symbol"].astype(str).str.strip()
+    df = df[df["ins_code"].ne("") & df["ins_code"].str.lower().ne("nan")].copy()
+    df["marketwatch_price_status"] = "valid"
+    incomplete_quote = (
+        df["close"].isna() | df["close"].le(0)
+        | df["last"].isna() | df["last"].le(0)
+    )
+    df.loc[incomplete_quote, "marketwatch_price_status"] = "incomplete_use_daily_history"
 
     return df.reset_index(drop=True)
 
