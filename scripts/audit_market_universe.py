@@ -68,6 +68,20 @@ def main():
     if not stocks:
         raise RuntimeError("No yVal=300 common stocks returned by any market parameter")
 
+    # Capture fund-unit labels separately so the scanner classifier can be
+    # calibrated against the actual TSETMC symbol/name fields, not guesses.
+    fund_rows = {}
+    for market_code in (0,):
+        params = dict(PARAMS)
+        params["market"] = str(market_code)
+        payload = get_market_snapshot(params)
+        for row in payload.get("marketwatch", []):
+            if str(row.get("yVal", row.get("yval", ""))).strip() == "303":
+                code = str(row.get("insCode", "")).strip()
+                if code:
+                    fund_rows[code] = row
+    funds = list(fund_rows.values())
+
     def count(field):
         return dict(sorted(Counter(str(r.get(field) if r.get(field) not in (None, "") else "MISSING")
                                    for r in stocks).items()))
@@ -112,6 +126,10 @@ def main():
         "suffix_3_examples": [str(r.get("lva", "")) for r in suffix3[:40]],
         "missing_flow_count": sum(1 for r in stocks if r.get("flow") in (None, "")),
         "missing_board_code_count": sum(1 for r in stocks if r.get("cgrValCot") in (None, "")),
+        "fund_units_yval303": len(funds),
+        "fund_symbol_samples": [str(r.get("lva", "")) for r in funds[:80]],
+        "fund_name_samples": [str(r.get("lvc", "")) for r in funds[:80]],
+        "fund_name_field_counts": dict(sorted(Counter(str(r.get("lvc") if r.get("lvc") not in (None, "") else "MISSING") for r in funds).items())[:100]),
     }
     out = Path("reports/universe_audit")
     out.mkdir(parents=True, exist_ok=True)
@@ -121,6 +139,12 @@ def main():
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(stocks)
+    if funds:
+        fund_fields = sorted({key for row in funds for key in row.keys()})
+        with (out / "fund_units_yval303.csv").open("w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=fund_fields, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(funds)
     if gateway_rows:
         gateway_fields = sorted({key for row in gateway_rows for key in row.keys()})
         with (out / "official_tse_gateway_cash.csv").open("w", newline="", encoding="utf-8-sig") as f:
