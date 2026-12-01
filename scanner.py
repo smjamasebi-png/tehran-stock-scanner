@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -606,6 +606,21 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "multi_horizon_csv": str(horizon_csv_path), "summary": summary}
 
 
+def _write_scan_progress(stage: str, **details) -> None:
+    """Atomically persist a lightweight heartbeat for every long-running stage."""
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "stage": stage,
+        "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+        **details,
+    }
+    target = REPORT_DIR / "scan_progress.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
+    print("SCAN_HEARTBEAT:", json.dumps(payload, ensure_ascii=False), flush=True)
+
+
 def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
     """Persist the best available stock ranking during long market scans."""
     if not results:
@@ -615,6 +630,12 @@ def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
         ["score", "available_points"], ascending=[False, False]
     )
     report = _write_reports(partial, scored_partial, universe_counts=universe_counts)
+    _write_scan_progress(
+        "stock_history_scan",
+        processed=len(results),
+        scored=int(scored_partial["score"].notna().sum()),
+        partial_report=report["csv"],
+    )
     print(
         f"Checkpoint saved: {len(results)} stocks processed; "
         f"reports={report['csv']}, {report['json']}",
@@ -626,8 +647,10 @@ def main():
     run_started = time.perf_counter()
     print("TEHRAN STOCK MARKET — TECHNICAL SCREENER", flush=True)
     print("PERFORMANCE: multi-horizon diagnostics use one-pass calculations; no repeated full indicator scoring per lookback.", flush=True)
-    print("Signals use validated daily closes; trade levels are reference estimates.")
+    print("Signals use validated daily closes; trade levels are reference estimates.", flush=True)
+    _write_scan_progress("market_watch_start")
     all_instruments = get_market_watch(instrument_types=None)
+    _write_scan_progress("market_watch_complete", instruments=len(all_instruments))
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
     universe_counts = count_instrument_universes(all_instruments)
@@ -644,6 +667,7 @@ def main():
     benchmark_histories = {}
     benchmark_status = {}
     for benchmark_name, benchmark_code in BENCHMARK_INSTRUMENTS.items():
+        print(f"BENCHMARK_START: {benchmark_name}", flush=True)
         try:
             benchmark_raw = get_daily_history(benchmark_code, pause=0, preserve_invalid=True)
             if not benchmark_raw.empty and {"date", "close"}.issubset(benchmark_raw.columns):
@@ -668,8 +692,10 @@ def main():
                 benchmark_status[benchmark_name] = {"status": "unavailable", "records": 0}
         except Exception as exc:
             benchmark_status[benchmark_name] = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
+        print(f"BENCHMARK_END: {benchmark_name} | {benchmark_status[benchmark_name].get('status')}", flush=True)
     print("Benchmark history status:", json.dumps(benchmark_status, ensure_ascii=False), flush=True)
 
+    print("CORPORATE_ACTION_FEED_START", flush=True)
     try:
         corporate_action_snapshot = get_corporate_action_events()
         corporate_action_index = corporate_action_snapshot.get("events_by_ins_code", {})
@@ -679,6 +705,7 @@ def main():
             "errors": [f"{type(exc).__name__}: {exc}"],
         }
         corporate_action_index = {}
+    print("CORPORATE_ACTION_FEED_END", flush=True)
     print(
         "CORPORATE ACTION FEED:",
         json.dumps({key: value for key, value in corporate_action_snapshot.items() if key != "events_by_ins_code"}, ensure_ascii=False),
@@ -702,38 +729,51 @@ def main():
             ): index
             for index, (_, row) in enumerate(market.iterrows(), start=1)
         }
+        pending = set(futures)
         completed = 0
-        for future in as_completed(futures):
-            try:
-                results.append(future.result())
-            except Exception as exc:
-                # analyze_symbol normally captures exceptions; retain a final
-                # safety net so one unexpected worker failure cannot abort reports.
-                results.append({
-                    "symbol": f"worker-{futures[future]}",
-                    "ins_code": "",
-                    "score": None,
-                    "rating": "error",
-                    "date": None,
-                    "close": None,
-                    "points": None,
-                    "available_points": None,
-                    "reasons": [],
-                    "error": f"{type(exc).__name__}: {exc}",
-                })
-            completed += 1
-            if completed % 10 == 0 or completed == total:
+        while pending:
+            done, pending = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
+            if not done:
                 elapsed = time.perf_counter() - started
-                rate = completed / elapsed if elapsed > 0 else 0
-                remaining = (total - completed) / rate if rate > 0 else 0
-                print(
-                    f"Progress: {completed}/{total} | "
-                    f"elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
-                    flush=True,
+                _write_scan_progress(
+                    "stock_history_scan_waiting",
+                    completed=completed, total=total, pending=len(pending),
+                    elapsed_seconds=round(elapsed, 1),
+                    pending_instrument_indices=sorted(futures[item] for item in pending)[:20],
                 )
-            # Keep a usable partial ranking on disk so an interrupted long scan
-            # can still upload the candidates already analyzed.
-            if completed % 50 == 0 or completed == total:
+                continue
+            for future in done:
+                try:
+                    results.append(future.result())
+                except Exception as exc:
+                    results.append({
+                        "symbol": f"worker-{futures[future]}",
+                        "ins_code": "",
+                        "score": None,
+                        "rating": "error",
+                        "date": None,
+                        "close": None,
+                        "points": None,
+                        "available_points": None,
+                        "reasons": [],
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
+                completed += 1
+            elapsed = time.perf_counter() - started
+            rate = completed / elapsed if elapsed > 0 else 0
+            remaining = (total - completed) / rate if rate > 0 else 0
+            print(
+                f"Progress: {completed}/{total} | pending={len(pending)} | "
+                f"elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
+                flush=True,
+            )
+            _write_scan_progress(
+                "stock_history_scan",
+                completed=completed, total=total, pending=len(pending),
+                elapsed_seconds=round(elapsed, 1),
+                eta_seconds=round(remaining, 1),
+            )
+            if completed % 25 < len(done) or completed == total:
                 _write_stock_checkpoint(results, universe_counts)
 
     for item in results:
@@ -763,9 +803,35 @@ def main():
         ["score", "available_points"], ascending=[False, False]
     )
     shortlist_indices = initial_scored.head(TOP_N).index.tolist()
-    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates...", flush=True)
-    for index in shortlist_indices:
-        validate_trade_volume(results[index])
+    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using 4 bounded workers...", flush=True)
+    if shortlist_indices:
+        with ThreadPoolExecutor(max_workers=4) as audit_executor:
+            audit_futures = {
+                audit_executor.submit(validate_trade_volume, results[index]): index
+                for index in shortlist_indices
+            }
+            audited = 0
+            for future in as_completed(audit_futures):
+                index = audit_futures[future]
+                try:
+                    results[index] = future.result()
+                except Exception as exc:
+                    results[index]["volume_audit_status"] = "unavailable"
+                    results[index]["volume_rule_included"] = False
+                    results[index]["volume_audit"] = {"error": f"{type(exc).__name__}: {exc}"}
+                audited += 1
+                print(
+                    f"VOLUME_AUDIT_PROGRESS: {audited}/{len(shortlist_indices)} "
+                    f"| symbol={results[index].get('symbol')} "
+                    f"| status={results[index].get('volume_audit_status')}",
+                    flush=True,
+                )
+                _write_scan_progress(
+                    "trade_volume_audit",
+                    completed=audited, total=len(shortlist_indices),
+                    last_symbol=results[index].get("symbol"),
+                    last_status=results[index].get("volume_audit_status"),
+                )
     # Codal is an optional enrichment source, never a dependency of the core scan.
     # Default OFF prevents network timeouts/rate limits from delaying market reports.
     codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -779,6 +845,7 @@ def main():
             "note": "Codal enrichment is optional; set SCANNER_ENABLE_CODAL=true to run it. Core market scan does not wait for Codal.",
         }
     print("CODAL DISCLOSURE DISCOVERY:", json.dumps(codal_ingestion, ensure_ascii=False), flush=True)
+    _write_scan_progress("stock_analysis_complete", symbols=len(results))
     breadth_snapshot = market_breadth(market)
     breadth_snapshot["market_regime"] = classify_market_regime(breadth_snapshot, benchmark_status)
     chart_history_cache = {
@@ -879,6 +946,7 @@ def main():
             if code and code not in seen_stock_codes:
                 seen_stock_codes.add(code)
                 stock_chart_candidates.append(candidate)
+    print(f"STOCK_CHARTS_START: {len(stock_chart_candidates)} candidates", flush=True)
     stock_chart_report = generate_chart_pack(
         stock_chart_candidates, chart_history_cache,
         REPORT_DIR / "charts" / "stocks", "stock",
@@ -905,6 +973,7 @@ def main():
     print("JSON report:", report["json"])
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
     fund_scan_started = time.perf_counter()
+    _write_scan_progress("fund_scan_start", funds=len(funds))
     print("Scanning fund units separately (yVal=303)...", flush=True)
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
@@ -919,12 +988,15 @@ def main():
         if not code:
             continue
         try:
+            print(f"FUND_CHART_HISTORY_START: {candidate.get('symbol', code)}", flush=True)
             raw_fund_history = get_daily_history(code, pause=0, preserve_invalid=True)
             valid_fund_history, _ = prepare_valid_history(raw_fund_history)
             if len(valid_fund_history) >= 60:
                 fund_chart_history_cache[code] = calculate_indicators(valid_fund_history)
         except Exception as exc:
             print(f"FUND CHART HISTORY ERROR {candidate.get('symbol', code)}: {type(exc).__name__}: {exc}", flush=True)
+        finally:
+            print(f"FUND_CHART_HISTORY_END: {candidate.get('symbol', code)}", flush=True)
     fund_chart_report = generate_chart_pack(
         fund_chart_candidates, fund_chart_history_cache,
         REPORT_DIR / "charts" / "funds", "fund",
@@ -947,6 +1019,7 @@ def main():
     print("Fund CSV report:", fund_report["csv"])
     print("Fund JSON report:", fund_report["json"])
     print("FUND HISTORY SCAN COMPLETE: " + str(len(fund_frame)) + " funds in " + f"{time.perf_counter() - fund_scan_started:.1f}s", flush=True)
+    _write_scan_progress("completed", elapsed_seconds=round(time.perf_counter() - run_started, 1))
     print("TOTAL SCAN ELAPSED SECONDS:", round(time.perf_counter() - run_started, 1), flush=True)
     print("This release scores common stocks (yVal=300) and investment units (yVal=303) separately; rights (yVal=301) scoring remains next.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
