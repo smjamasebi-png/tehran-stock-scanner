@@ -41,6 +41,7 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
         "top_20_stocks": 20,
         "ready_for_entry_review_10": 10,
         "watchlist_5": 5,
+        "no_entry_10": 0,
     }
     assert result["lists"]["ready_for_entry_review_10"][0]["symbol"] == "S0"
     assert [x["rank"] for x in result["lists"]["top_20_stocks"]] == list(range(1, 21))
@@ -68,6 +69,7 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
     assert (tmp_path / "top_20_stocks.csv").exists()
     assert (tmp_path / "ready_for_entry_review_10.csv").exists()
     assert (tmp_path / "watchlist_5.csv").exists()
+    assert (tmp_path / "no_entry_10.csv").exists()
 
 
 def test_strong_but_unverified_is_watch_not_ready(tmp_path):
