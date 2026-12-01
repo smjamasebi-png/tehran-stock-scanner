@@ -289,7 +289,7 @@ def analyze_history_horizons(
         first_close = float(window["close"].iloc[0]) if count else None
         required_records = 3 if label == "1w" else 10 if label == "1m" else max(minimum_records, int((days / 365.25) * 252 * 0.65))
         coverage_ratio = ((latest_date - window["_parsed_date"].iloc[0]).days / days) if count else 0.0
-        minimum_coverage = 0.60 if label == "1w" else 0.75 if label == "1m" else 0.90
+        minimum_coverage = 0.50 if label == "1w" else 0.75 if label == "1m" else 0.90
         available = count >= required_records and coverage_ratio >= minimum_coverage
         ret = ((latest_close / first_close) - 1) * 100 if available and first_close else None
         trend = "unknown"
