@@ -4,12 +4,14 @@ on:
   push:
     paths:
       - "data/indicators.py"
+      - "data/candidate_lists.py"
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/indicator-tests.yml"
   pull_request:
     paths:
       - "data/indicators.py"
+      - "data/candidate_lists.py"
       - "tests/**"
       - "requirements.txt"
   workflow_dispatch:
