@@ -255,17 +255,9 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
     pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
     (root / "investor_stock_paragraphs.md").write_text(
-        "# گزارش تحلیلی نمادهای منتخب بورس تهران
-
-"
-        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.
-
-"
-        + "
-
----
-
-".join(paragraphs),
+        "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
+        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.\n\n"
+        + ( "\n\n---\n\n" ).join(paragraphs),
         encoding="utf-8",
     )
     payload = {
