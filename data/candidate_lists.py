@@ -21,22 +21,52 @@ FAMILY_COLUMNS = {
 
 
 def _valid_trade_plan(value) -> bool:
+    """Accept only a currently actionable entry setup, never legacy reference levels.
+
+    A pullback is actionable only when its explicit entry zone, stop and targets
+    are present and ordered. A breakout is actionable only after a separately
+    confirmed retest; merely trading above the old resistance is not enough.
+    """
     if not isinstance(value, dict):
         return False
-    required = ("entry_reference", "support_20", "resistance_20",
-                "stop_loss_reference", "target_1_2R", "target_2_3R")
-    try:
-        levels = {key: float(value[key]) for key in required}
-    except (KeyError, TypeError, ValueError):
-        return False
-    return (
-        all(pd.notna(v) and v > 0 for v in levels.values())
-        and levels["support_20"] < levels["entry_reference"]
-        and levels["resistance_20"] > levels["entry_reference"] * 1.005
-        and levels["stop_loss_reference"] < levels["entry_reference"]
-        and levels["target_1_2R"] > levels["entry_reference"]
-        and levels["target_2_3R"] > levels["target_1_2R"]
-    )
+
+    def valid_levels(keys):
+        try:
+            levels = {key: float(value[key]) for key in keys}
+        except (KeyError, TypeError, ValueError):
+            return False
+        return all(pd.notna(number) and number > 0 for number in levels.values())
+
+    if str(value.get("pullback_entry_status", "")).lower() == "available":
+        keys = (
+            "pullback_entry_low", "pullback_entry_high", "pullback_stop_loss",
+            "pullback_target_1_zone_low", "pullback_target_2_zone_low",
+            "pullback_reward_risk_target_1",
+        )
+        if not valid_levels(keys):
+            return False
+        low, high, stop, target1, target2, rr = (
+            float(value[key]) for key in keys
+        )
+        return (
+            stop < low <= high < target1 < target2
+            and rr >= 1.5
+        )
+
+    if str(value.get("breakout_status", "")).lower() == "retest_confirmed":
+        keys = (
+            "breakout_retest_zone_low", "breakout_retest_zone_high",
+            "breakout_stop_loss", "breakout_target_1_zone_low",
+            "breakout_target_2_zone_low", "breakout_reward_risk_target_1",
+        )
+        if not valid_levels(keys):
+            return False
+        low, high, stop, target1, target2, rr = (
+            float(value[key]) for key in keys
+        )
+        return stop < low <= high < target1 < target2 and rr >= 1.5
+
+    return False
 
 
 def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
@@ -284,12 +314,14 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "Score >=75, composite score >=70 with composite coverage >=60% when available, "
                 "strong rating, technical evidence coverage >=75/100, "
                 "verified regular-trade volume, >=120 clean history sessions, "
-                "verified history quality, and >=0.5% room to prior resistance. "
+                "verified history quality, and a currently actionable pullback entry "
+                "or a confirmed breakout retest with valid stop/target zones. "
+                "Legacy reference targets and untested breakouts do not qualify. "
                 "Review shortlist only; not an automatic buy signal."
             ),
             "watchlist_5": (
                 "Watch-rated stocks (score >=60) and strong stocks failing composite score/coverage or awaiting "
-                "verified volume, sufficient history, or valid trade levels; excludes ready-list names."
+                "verified volume, sufficient history, or an actionable entry/retest; excludes ready-list names."
                 
             ),
             "fundamentals": "Missing or non-comparable Codal fundamentals remain unavailable/null and do not reduce technical scores.",
