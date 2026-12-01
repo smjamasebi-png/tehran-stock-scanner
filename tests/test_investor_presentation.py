@@ -26,7 +26,11 @@ class InvestorPresentationTests(unittest.TestCase):
         )
         self.assertIsNotNone(next(x for x in rows if x["horizon"] == "20y")["score"])
         self.assertTrue(all(x.get("score") is None or 0 <= x["score"] <= 100 for x in rows))
-        self.assertEqual(next(x for x in rows if x["horizon"] == "1w")["status"], "diagnostic")
+        weekly = next(x for x in rows if x["horizon"] == "1w")
+        monthly = next(x for x in rows if x["horizon"] == "1m")
+        self.assertEqual(weekly["status"], "diagnostic")
+        self.assertEqual(weekly["bars"], 5)
+        self.assertEqual(monthly["bars"], 20)
 
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
