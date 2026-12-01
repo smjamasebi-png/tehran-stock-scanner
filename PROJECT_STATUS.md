@@ -507,3 +507,55 @@ making another code change.
   isolation if native library state accumulates across hundreds of symbols.
 - Keep 30-minute scanner-step limit and do not spend time on block/canceled
   trade detail at the expense of scanner stability.
+
+
+## Continuity checkpoint — 2026-12-01 (bounded indicator-cache retention)
+
+- Root-cause review of the two exit-139 runs found a significant memory-retention
+  design issue in `scanner.py`: every `analyze_symbol` result retained its
+  full `_indicators` DataFrame in the global `results` list until all 674
+  stocks had been processed. The only later consumers of those frames are
+  the initial top-20 volume audit and stock chart generation; the ready-for-
+  entry-review list is a filtered subset of the audited top-20. Therefore
+  retaining frames for every stock is unnecessary and can cause memory
+  growth proportional to the whole market.
+- Implemented `_prune_indicator_cache(results, keep=TOP_N)` in
+  `scanner.py`. After each completed stock result, it retains frames only
+  for the current top 20 by technical score/available points and removes
+  frames for non-shortlisted or unscored symbols. This preserves all scores,
+  reports, volume audit inputs and chart inputs for the actual candidate
+  lists while bounding the cache at 20 frames. Emits
+  `INDICATOR_CACHE: retained=... pruned_this_pass=... limit=20`.
+- Scanner code commit: `d0cd358375fb77f2be4c6c7d5f5b521c9bc90cd2`.
+- Added unit test `test_prune_indicator_cache_retains_only_top_ranked_frames`
+  to `test_scanner.py`. The first test run exposed an accounting bug in the
+  helper's returned `pruned` count (unscored frames were released but not
+  counted); corrected the counter in commit
+  `77ee2a76fcfc39141a5963e8036ae6ddec729764`. This does not change pruning
+  behavior, only makes the metric accurate.
+- Test runs on commit `d0cd358`:
+  - Test Market Data run
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624610534
+    — success.
+  - Technical Scoring Tests run
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624610525
+    — success, before the new assertion was added.
+- Test runs on commit `1a8071b` (includes the new test but before the
+  counter correction) failed only at assertion `pruned == 2`; actual
+  pruning behavior and retained frame selection passed preceding assertions.
+  The counter was corrected in `77ee2a7`; rerun the tests on that commit.
+- Full scanner run on `d0cd358`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624610801
+  — in progress at checkpoint time. Log already shows the cache is capped
+  at 20 from stock 29 onward, with pruned frames released as new higher-
+  ranked candidates arrive. Do not call it successful until full scan and
+  reports finish.
+- New full scanner run on `77ee2a7`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624761042
+  — queued behind the previous scanner run due workflow concurrency.
+- Current hypothesis: unbounded retention of hundreds of pandas DataFrames
+  is a plausible contributor to the native crash. This is a material
+  resource-lifecycle defect, but not proven as the sole root cause until
+  the bounded-cache full scan completes. If the crash persists, inspect
+  process RSS and native stack, then test clean-process isolation.
+- Preserve all technical indicators and the 30-minute scanner-step limit.
