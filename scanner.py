@@ -39,7 +39,7 @@ BENCHMARK_INSTRUMENTS = {
     "tedpix": "32097828820363860",
     "equal_weighted": "67130298613737946",
 }
-SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
+SCAN_WORKERS = max(1, min(2, int(os.environ.get("SCAN_WORKERS", "1"))))  # Diagnostic override is capped at two workers.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
