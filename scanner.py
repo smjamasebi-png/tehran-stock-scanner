@@ -49,23 +49,23 @@ REPORT_DIR = Path("reports")
 
 
 def split_tal_instruments(instruments: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Separate TSETMC market-3 TAL rows from ordinary common-stock instruments.
+    """Return the full stock universe plus suffix-3 candidates for separate audit.
 
-    The current TSETMC convention identifies TAL instruments with a trailing
-    market digit 3 (e.g. کاذر3). These are separate trading instruments and
-    must not be mixed into ordinary continuous-market price/volume analysis.
-    The original rows are returned unchanged in the second frame for audit.
+    A trailing 3 (for example کاذر3) is a useful review hint, not sufficient
+    evidence of market/board classification. Never exclude these rows from
+    scoring solely because of their ticker suffix. Market metadata (flow and
+    cgrValCot), when available, is counted separately for reconciliation.
     """
     if instruments is None or instruments.empty or "symbol" not in instruments.columns:
         empty = instruments.iloc[0:0].copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame()
         return (instruments.copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame(), empty)
     symbols = instruments["symbol"].fillna("").astype(str).str.strip()
-    tal_mask = symbols.str[-1].isin(["3", "۳", "٣"])
-    return instruments.loc[~tal_mask].copy(), instruments.loc[tal_mask].copy()
+    suffix3_mask = symbols.str[-1].isin(["3", "۳", "٣"])
+    return instruments.copy(), instruments.loc[suffix3_mask].copy()
 
 
 def count_instrument_universes(instruments: pd.DataFrame) -> dict:
-    """Count asset types and separately identify current market-3 TAL rows."""
+    """Count instrument families and market metadata without suffix-based exclusion."""
     yval = pd.to_numeric(instruments["yVal"], errors="coerce")
     common_mask = yval == COMMON_STOCK_YVAL
     symbols = (
@@ -73,12 +73,19 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
         if "symbol" in instruments.columns
         else pd.Series("", index=instruments.index, dtype="object")
     )
-    tal_mask = symbols.str[-1].isin(["3", "۳", "٣"])
-    tal_common = common_mask & tal_mask
+    suffix3_mask = symbols.str[-1].isin(["3", "۳", "٣"])
+    def counts_for(column, mask):
+        if column not in instruments.columns:
+            return {"MISSING_FIELD": int(mask.sum())}
+        values = instruments.loc[mask, column].fillna("MISSING").astype(str).str.strip()
+        values = values.replace("", "MISSING")
+        return {str(k): int(v) for k, v in values.value_counts(dropna=False).sort_index().items()}
     return {
         "common_stocks": int(common_mask.sum()),
-        "regular_common_stocks": int((common_mask & ~tal_mask).sum()),
-        "tal_market_instruments": int(tal_common.sum()),
+        "common_stocks_without_suffix3": int((common_mask & ~suffix3_mask).sum()),
+        "suffix3_candidates_retained": int((common_mask & suffix3_mask).sum()),
+        "common_stock_flow_counts": counts_for("flow", common_mask),
+        "common_stock_board_code_counts": counts_for("cgrValCot", common_mask),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
         "fund_units": int((yval == FUND_UNIT_YVAL).sum()),
@@ -805,10 +812,9 @@ def main():
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
     universe_counts = count_instrument_universes(all_instruments)
-    # TAL is a separate market-3 instrument, not an ordinary continuous-market
-    # trade. Split its market-3 ticker rows before any daily-history scoring.
-    # Keep the rows available as a separate audit universe; do not merge their
-    # prices or volumes into the underlying regular-market ticker.
+    # Keep every yVal=300 common-stock instrument in the scoring universe.
+    # A suffix-3 ticker is only an audit candidate until official market/board
+    # metadata proves its classification; it must not be silently excluded.
     common_stock_universe = all_instruments[
         all_instruments["yVal"] == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
@@ -819,8 +825,8 @@ def main():
     funds, fund_universe_filter = filter_target_funds(all_funds)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
-    print(f"Common stocks queued for technical scoring (excluding TAL): {len(market)}")
-    print(f"TAL market-3 instruments isolated from regular scoring: {len(tal_market)}")
+    print(f"All common stocks queued for technical scoring (suffix-3 candidates retained): {len(market)}")
+    print(f"Suffix-3 candidates flagged for market-metadata audit (still scored): {len(tal_market)}")
     print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
