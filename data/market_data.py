@@ -159,6 +159,23 @@ def get_market_watch(instrument_types=(300,)):
     return df.reset_index(drop=True)
 
 
+def get_instrument_search(query: str) -> pd.DataFrame:
+    """Search TSETMC instrument identities by exact Persian/English name or symbol."""
+    from urllib.parse import quote
+
+    query = str(query or "").strip()
+    if not query:
+        return pd.DataFrame()
+    url = f"{BASE_URL}/Instrument/GetInstrumentSearch/{quote(query, safe='')}"
+    response = _http_get(url, timeout=(5, 15), endpoint="instrument_search", instrument=query)
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("instrumentSearch") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("TSETMC Instrument/GetInstrumentSearch response has no instrumentSearch list.")
+    return pd.DataFrame(rows)
+
+
 def get_funds_by_type(fund_type: int) -> pd.DataFrame:
     """Fetch TSETMC's dedicated fund registry for a verified fund category.
 
