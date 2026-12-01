@@ -39,12 +39,18 @@ def get_market_snapshot(params):
 
 def main():
     all_rows = {}
+    all_instruments = {}
     market_summaries = {}
     for market_code in (0, 1, 2, 4, 18):
         params = dict(PARAMS)
         params["market"] = str(market_code)
         payload = get_market_snapshot(params)
         rows = payload.get("marketwatch", [])
+        if isinstance(rows, list):
+            for row in rows:
+                code = str(row.get("insCode", "")).strip()
+                if code:
+                    all_instruments[code] = row
         if not isinstance(rows, list) or not rows:
             market_summaries[str(market_code)] = {"raw_rows": len(rows) if isinstance(rows, list) else -1,
                                                   "error": "empty_or_invalid"}
@@ -163,6 +169,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "universe_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_api_raw.json").write_text(json.dumps(fund_api_full, ensure_ascii=False, indent=2), encoding="utf-8")
+    all_fields = sorted({key for row in all_instruments.values() for key in row.keys()})
+    with (out / "all_marketwatch_instruments.csv").open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=all_fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(all_instruments.values())
     fields = sorted({key for row in stocks for key in row.keys()})
     with (out / "common_stocks_yval300.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
