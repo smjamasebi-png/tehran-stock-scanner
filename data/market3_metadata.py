@@ -31,13 +31,17 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         "metadata_records_recovered": 0,
         "no_exact_match": 0,
         "empty_metadata": 0,
-        "errors": [],
+        "errors": [],\n        "skipped_existing_metadata": 0,
     }
     targets = []
     for idx, row in frame.iterrows():
         symbol = normalize_text(row.get("symbol", "")).replace(" ", "")
         title_now = normalize_text(row.get("cgrValCotTitle", ""))
-        if not symbol.endswith("3") or title_now:
+        group_now = normalize_text(row.get("cgrValCot", ""))
+        if not symbol.endswith("3"):
+            continue
+        if title_now or group_now:
+            audit["skipped_existing_metadata"] += 1
             continue
         ins_code = str(row.get("ins_code", "")).strip()
         if not ins_code or ins_code.lower() == "nan":
