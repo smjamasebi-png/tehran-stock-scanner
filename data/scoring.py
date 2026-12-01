@@ -32,6 +32,7 @@ COMPONENT_DESCRIPTIONS = {
     "anchored_vwap_support": "قیمت نسبت به VWAP لنگرشده",
     "pullback_quality": "کیفیت پولبک در بستر روند",
     "mfi_healthy": "تعادل شاخص جریان نقدینگی",
+    "oscillator_consensus": "هم‌جهتی استوکاستیک، CCI و ویلیامز",
     "squeeze_context": "فشردگی نوسان بولینگر/کلتنر",
     "relative_volume": "حجم نسبی معاملات",
     "obv_accumulation": "تأیید حجم با OBV",
@@ -71,7 +72,8 @@ def _component_values(row):
         "volume", "VOLUME_SMA_20", "CMF_20", "ROC_12",
         "ANCHORED_VWAP_60L", "OBV", "OBV_EMA_20", "AD_LINE",
         "AD_LINE_EMA_20", "RELATIVE_VOLUME_20", "MFI_14",
-        "BB_WIDTH_PERCENTILE_120", "PULLBACK_QUALITY",
+        "BB_WIDTH_PERCENTILE_120", "PULLBACK_QUALITY", "STOCH_K", "STOCH_D",
+        "CCI_20", "WILLIAMS_R",
     )}
     out = {}
     out["close_above_sma20"] = _ratio_grade(v["close"], v["SMA_20"], 0.03)
@@ -113,6 +115,17 @@ def _component_values(row):
     out["mfi_healthy"] = (
         max(0.0, min(1.0, 1.0 - abs(v["MFI_14"] - 55.0) / 50.0))
         if v["MFI_14"] is not None else None
+    )
+    oscillator_readings = []
+    if v["STOCH_K"] is not None and v["STOCH_D"] is not None:
+        oscillator_readings.append(_signed_grade((v["STOCH_K"] + v["STOCH_D"] - 100.0) / 100.0, 0.45))
+    if v["CCI_20"] is not None:
+        oscillator_readings.append(_signed_grade(v["CCI_20"] / 200.0, 0.50))
+    if v["WILLIAMS_R"] is not None:
+        oscillator_readings.append(_signed_grade((v["WILLIAMS_R"] + 50.0) / 50.0, 0.60))
+    out["oscillator_consensus"] = (
+        sum(oscillator_readings) / len(oscillator_readings)
+        if oscillator_readings else None
     )
     out["squeeze_context"] = (
         max(0.0, min(1.0, 1.0 - v["BB_WIDTH_PERCENTILE_120"]))
@@ -159,7 +172,7 @@ FAMILY_COMPONENTS = {
         "close_above_sma20", "sma20_above_sma50", "ema12_above_ema26",
         "ichimoku_bullish", "trend_state_consensus", "anchored_vwap_support", "pullback_quality",
     ),
-    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive", "mfi_healthy"),
+    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive", "mfi_healthy", "oscillator_consensus"),
     "participation": ("volume_expansion", "relative_volume", "cmf_positive", "obv_accumulation", "ad_accumulation"),
     "trend_strength": ("adx_trend_confirmed",),
 }
@@ -173,6 +186,9 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
             "rating": "insufficient_data", "reasons": [],
             "unavailable": list(COMPONENT_DESCRIPTIONS),
             "family_scores": {}, "components": {},
+            "signal_quality_score": None,
+            "signal_quality_label": "insufficient_data",
+            "signal_quality_calibration": "uncalibrated_not_probability",
         }
 
     values = _component_values(indicators.iloc[-1])
@@ -225,14 +241,26 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
     latest = indicators.iloc[-1]
     failed_breakout = latest.get("FAILED_UPSIDE_BREAKOUT")
     confirmed_breakout = latest.get("CONFIRMED_UPSIDE_BREAKOUT")
-    quality_score = normalized
-    if quality_score is not None and failed_breakout is not None and not pd.isna(failed_breakout) and bool(failed_breakout):
-        quality_score = round(max(0.0, quality_score - 12.0), 2)
+    quality_score = None
+    quality_label = "insufficient_data"
+    if ready and normalized is not None:
+        coverage = available_points / MAX_SCORE
+        available_family_scores = [v["score"] for v in family_scores.values() if v.get("available")]
+        family_confluence = (sum(score >= 60 for score in available_family_scores) / len(available_family_scores)) if available_family_scores else 0.0
+        # A separate heuristic combines signal strength, data coverage and
+        # cross-family agreement. It is explicitly NOT a success probability.
+        quality_score = 0.60 * normalized + 25.0 * coverage + 15.0 * family_confluence
+        if failed_breakout is not None and not pd.isna(failed_breakout) and bool(failed_breakout):
+            quality_score -= 12.0
+        quality_score = round(max(0.0, min(100.0, quality_score)), 2)
+        quality_label = "high_heuristic" if quality_score >= 80 else ("moderate_heuristic" if quality_score >= 65 else "low_heuristic")
     breakout_status = "failed_upside_breakout" if failed_breakout is not None and not pd.isna(failed_breakout) and bool(failed_breakout) else ("confirmed_upside_breakout" if confirmed_breakout is not None and not pd.isna(confirmed_breakout) and bool(confirmed_breakout) else "no_confirmed_breakout")
     return {
         "ready": ready, "score": normalized,
         "signal_quality_score": quality_score,
-        "signal_quality_label": "not_calibrated" if quality_score is not None else "insufficient_data",
+        "signal_quality_label": quality_label,
+        "signal_quality_calibration": "uncalibrated_not_probability",
+        "signal_quality_method": "technical_strength_60pct_data_coverage_25pct_family_confluence_15pct_failed_breakout_penalty_12",
         "breakout_status": breakout_status,
         "points": round(points, 2),
         "available_points": round(available_points, 2),
