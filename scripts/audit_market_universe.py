@@ -139,12 +139,12 @@ def main():
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(stocks)
-    if funds:
-        fund_fields = sorted({key for row in funds for key in row.keys()})
-        with (out / "fund_units_yval303.csv").open("w", newline="", encoding="utf-8-sig") as f:
-            writer = csv.DictWriter(f, fieldnames=fund_fields, extrasaction="ignore")
+    if yval303_candidates:
+        candidate_fields = sorted({key for row in yval303_candidates for key in row.keys()})
+        with (out / "yval303_unclassified_candidates.csv").open("w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, fieldnames=candidate_fields, extrasaction="ignore")
             writer.writeheader()
-            writer.writerows(funds)
+            writer.writerows(yval303_candidates)
     if gateway_rows:
         gateway_fields = sorted({key for row in gateway_rows for key in row.keys()})
         with (out / "official_tse_gateway_cash.csv").open("w", newline="", encoding="utf-8-sig") as f:
