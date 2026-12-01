@@ -1,0 +1,277 @@
+"""Investor-facing technical report and multi-horizon chart pack.
+
+Scores and wave labels are transparent diagnostics, not calibrated probabilities.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+HORIZON_SPECS = [
+    ("1w", "1W", 3), ("1m", "1ME", 10), ("3m", "3ME", 30),
+    ("6m", "6ME", 60), ("1y", "1YE", 120), ("3y", "3YE", 300),
+    ("5y", "5YE", 500), ("10y", "10YE", 900),
+    ("15y", "15YE", 1300), ("20y", "20YE", 1700),
+]
+
+
+def _obj(value):
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            result = json.loads(value)
+            return result if isinstance(result, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _fmt(value, digits=1):
+    try:
+        x = float(value)
+        return f"{x:,.{digits}f}" if math.isfinite(x) else "ناموجود"
+    except (TypeError, ValueError):
+        return "ناموجود"
+
+
+def _horizon_score(frame: pd.DataFrame) -> dict:
+    close = pd.to_numeric(frame.get("close"), errors="coerce").dropna()
+    close = close[close > 0]
+    if len(close) < 20:
+        return {"status": "insufficient_history", "score": None, "bars": int(len(close))}
+    last = float(close.iloc[-1])
+    points, available = 0.0, 0
+    checks = []
+    for period, weight in ((5, 15), (10, 15), (20, 25), (50, 20), (100, 15), (200, 10)):
+        if len(close) >= period:
+            avg = float(close.rolling(period).mean().iloc[-1])
+            points += weight * (1.0 if last > avg else 0.0)
+            available += weight
+            checks.append({"rule": f"close_above_sma{period}", "pass": last > avg})
+    if len(close) >= 15:
+        ret = float(close.iloc[-1] / close.iloc[-min(15, len(close))] - 1)
+        points += 10 * (1.0 if ret > 0 else 0.0)
+        available += 10
+        checks.append({"rule": "positive_14_bar_momentum", "pass": ret > 0})
+    score = 100.0 * points / available if available else None
+    return {
+        "status": "diagnostic",
+        "score": round(score, 1) if score is not None else None,
+        "bars": int(len(close)),
+        "last_close": round(last, 4),
+        "return_14_bars_pct": round(ret * 100, 2) if len(close) >= 15 else None,
+        "checks": checks,
+        "method": "timeframe-specific close_vs_SMA_5_10_20_50_100_200_plus_14bar_momentum; not calibrated",
+    }
+
+
+def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
+    frame = history.copy()
+    if "date" in frame.columns:
+        dates = pd.to_datetime(frame["date"].astype(str), format="%Y%m%d", errors="coerce")
+        frame = frame.assign(_date=dates).dropna(subset=["_date"]).set_index("_date")
+    elif not isinstance(frame.index, pd.DatetimeIndex):
+        return pd.DataFrame()
+    for col in ("open", "high", "low", "close", "volume"):
+        if col not in frame:
+            frame[col] = np.nan
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    out = frame.resample(rule).agg({
+        "open": "first", "high": "max", "low": "min",
+        "close": "last", "volume": "sum",
+    }).dropna(subset=["close"])
+    return out.reset_index(drop=True)
+
+
+def _score_horizons(history: pd.DataFrame) -> list[dict]:
+    rows = []
+    if history is None or history.empty:
+        return [{"horizon": label, "status": "no_history", "score": None} for label, _, _ in HORIZON_SPECS]
+    for label, rule, minimum in HORIZON_SPECS:
+        sampled = _resample(history, rule)
+        if len(sampled) < minimum:
+            rows.append({"horizon": label, "status": "insufficient_history", "score": None, "bars": len(sampled)})
+        else:
+            rows.append({"horizon": label, **_horizon_score(sampled)})
+    return rows
+
+
+def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
+    data = frame.tail(max_bars).reset_index(drop=True)
+    if data.empty:
+        ax.set_title(title + " | داده کافی نیست")
+        return
+    for i, row in data.iterrows():
+        o, h, l, c = [float(row[k]) for k in ("open", "high", "low", "close")]
+        ax.vlines(i, l, h, linewidth=0.7)
+        bottom, height = min(o, c), max(abs(c-o), max(abs(c), 1.0)*0.0005)
+        ax.add_patch(__import__("matplotlib").patches.Rectangle(
+            (i-0.28, bottom), 0.56, height, fill=(c >= o), alpha=0.65, linewidth=0.45
+        ))
+    close = data["close"].astype(float)
+    if len(close) >= 20:
+        ax.plot(np.arange(len(close)), close.rolling(20).mean(), linewidth=0.9, label="SMA20")
+    if len(close) >= 50:
+        ax.plot(np.arange(len(close)), close.rolling(50).mean(), linewidth=0.9, label="SMA50")
+    ax.set_title(title)
+    ax.grid(True, alpha=0.2)
+    ax.legend(loc="upper left", fontsize=7)
+
+
+def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizon_rows: list[dict]):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    # Make the Rectangle class available to the helper without relying on pyplot internals.
+    import matplotlib.patches
+    close = pd.to_numeric(history.get("close"), errors="coerce").dropna()
+    if close.empty:
+        raise ValueError("No valid close history")
+    daily = history.copy()
+    weekly = _resample(history, "W-FRI")
+    monthly = _resample(history, "ME")
+    fig, axes = plt.subplots(2, 2, figsize=(16, 11), constrained_layout=True)
+    _draw_candles(axes[0, 0], daily.tail(60), "کوتاه‌مدت | ۶۰ جلسه روزانه", 60)
+    _draw_candles(axes[0, 1], daily.tail(252), "میان‌مدت | ۲۵۲ جلسه روزانه", 180)
+    _draw_candles(axes[1, 0], weekly.tail(260), "بلندمدت | حدود ۵ سال، کندل هفتگی", 180)
+    _draw_candles(axes[1, 1], monthly.tail(240), "بلندمدت | تا ۲۰ سال، کندل ماهانه", 180)
+
+    plan = _obj(candidate.get("trade_plan"))
+    levels = [
+        ("ورود/بازآزمایی", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
+        ("حد ضرر", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
+        ("هدف ۱", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
+        ("هدف ۲", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
+    ]
+    ax = axes[0, 0]
+    for label, low, high in levels:
+        try:
+            lo, hi = float(low), float(high)
+            if math.isfinite(lo) and math.isfinite(hi) and lo > 0 and hi > 0:
+                ax.axhspan(lo, hi, alpha=0.07, label=label)
+        except (TypeError, ValueError):
+            continue
+    ax.legend(loc="best", fontsize=6, ncol=2)
+
+    symbol = str(candidate.get("symbol", ""))
+    score = candidate.get("score")
+    fig.suptitle(f"{symbol} | گزارش تکنیکال چندافقی | قیمت پایانی {_fmt(close.iloc[-1], 0)} | امتیاز تکنیکال {_fmt(score)} از ۱۰۰", fontsize=15)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=160, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
+    symbol = str(candidate.get("symbol", ""))
+    patterns = _obj(candidate.get("price_patterns"))
+    pa = _obj(candidate.get("price_action"))
+    fib = _obj(candidate.get("fibonacci"))
+    flow = _obj(candidate.get("money_flow"))
+    fundamental = _obj(candidate.get("fundamental_analysis"))
+    plan = _obj(candidate.get("trade_plan"))
+    elliott = patterns.get("elliott") or []
+    classical = patterns.get("classical") or []
+    structure = (pa.get("market_structure") or {})
+    events = structure.get("events") or []
+    confirmed = [x for x in classical if x.get("status") == "confirmed"]
+    active_elliott = [x for x in elliott if x.get("status") in {"forming", "confirmed_candidate"}]
+    fib_levels = fib.get("retracements") or []
+    fib_text = "، ".join(f"{_fmt(x.get('ratio')*100,1)}٪: {_fmt(x.get('level'),0)}" for x in fib_levels[:3]) or "همگرایی معتبر ثبت نشده"
+    horizon_text = "؛ ".join(
+        f"{x['horizon']}={_fmt(x.get('score'))}/۱۰۰" if x.get("score") is not None
+        else f"{x['horizon']}=داده ناکافی"
+        for x in horizon_rows
+    )
+    if active_elliott:
+        wave_text = "؛ ".join(
+            f"{x.get('name')} ({x.get('status')}, اطمینان الگوریتمی {int(float(x.get('confidence',0))*100)}٪، ماشه {_fmt(x.get('trigger'),0)}، ابطال {_fmt(x.get('invalidation'),0)})"
+            for x in active_elliott
+        )
+    else:
+        wave_text = "در آخرین سوینگ‌ها شمارش موج ایمپالس معتبر شناسایی نشده؛ بنابراین موج ۱ تا ۵ یا اصلاح A-B-C به‌صورت قطعی نسبت داده نمی‌شود"
+    classical_text = "، ".join(f"{x.get('name')} ({x.get('status')})" for x in classical) or "الگوی کلاسیک معتبر ثبت نشده"
+    pa_text = "، ".join(x.get("name", "") for x in events) or structure.get("trend", "نامشخص")
+    fundamentals_text = (
+        f"امتیاز بنیادی {_fmt(fundamental.get('score'),0)}، وضعیت {fundamental.get('status')}"
+        if fundamental else "تحلیل بنیادی/کدال در این اجرا اعمال نشده"
+    )
+    trade_text = (
+        f"شکست: ماشه {_fmt(plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(plan.get('breakout_retest_zone_low'),0)} تا {_fmt(plan.get('breakout_retest_zone_high'),0)}؛ "
+        f"حد ضرر {_fmt(plan.get('breakout_stop_loss'),0)}؛ اهداف {_fmt(plan.get('breakout_target_1_zone_low'),0)}–{_fmt(plan.get('breakout_target_1_zone_high'),0)} و "
+        f"{_fmt(plan.get('breakout_target_2_zone_low'),0)}–{_fmt(plan.get('breakout_target_2_zone_high'),0)}؛ "
+        f"RR هدف۱ {_fmt(plan.get('breakout_reward_risk_target_1'),2)} و هدف۲ {_fmt(plan.get('breakout_reward_risk_target_2'),2)}؛ وضعیت پولبک {plan.get('pullback_entry_status','نامشخص')}"
+    ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
+    return (
+        f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
+        f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال {_fmt(candidate.get('signal_quality_score'))} از ۱۰۰ "
+        f"(غیرکالیبره و نه احتمال موفقیت) ارزیابی شده است. ساختار پرایس‌اکشن {structure.get('trend','نامشخص')} است؛ "
+        f"رویدادها: {pa_text}. الگوهای کلاسیک: {classical_text}. موج‌شماری الیوت: {wave_text}. "
+        f"سطوح فیبوناچی اصلاحی: {fib_text}. امتیازهای تشخیصی تایم‌فریم: {horizon_text}. "
+        f"{trade_text}. {fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
+        f"این سناریو مشروط است؛ قبل از سفارش باید اعتبار معاملات عادی، نقدشوندگی، صف، ابطال و تعدیل قیمت بررسی شود."
+    )
+
+
+def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir: str | Path) -> dict:
+    """Write an investor-facing Markdown, JSON, CSV and one clear chart per top candidate."""
+    root = Path(report_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    candidates = scored.head(20).to_dict("records") if scored is not None else []
+    score_rows, paragraphs, charts, errors = [], [], [], []
+    for candidate in candidates:
+        symbol = str(candidate.get("symbol", ""))
+        code = str(candidate.get("ins_code", "")).strip()
+        history = history_cache.get(code)
+        horizon_rows = _score_horizons(history) if isinstance(history, pd.DataFrame) else [
+            {"horizon": label, "status": "no_history", "score": None} for label, _, _ in HORIZON_SPECS
+        ]
+        for row in horizon_rows:
+            score_rows.append({"symbol": symbol, "ins_code": code, **row})
+        paragraphs.append(_paragraph(candidate, horizon_rows))
+        if isinstance(history, pd.DataFrame) and not history.empty:
+            chart_path = root / "investor_charts" / f"{code}.png"
+            try:
+                _render_dashboard(history, candidate, chart_path, horizon_rows)
+                charts.append({"symbol": symbol, "path": str(chart_path.relative_to(root))})
+            except Exception as exc:
+                errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
+    pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
+    (root / "investor_stock_paragraphs.md").write_text(
+        "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
+        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.\n\n"
+        + "\n\n---\n\n".join(paragraphs),
+        encoding="utf-8",
+    )
+    payload = {
+        "candidate_count": len(candidates),
+        "horizon_labels": [x[0] for x in HORIZON_SPECS],
+        "paragraphs": paragraphs,
+        "charts": charts,
+        "chart_errors": errors,
+        "scoring_note": "Horizon scores are a transparent moving-average/momentum diagnostic on resampled bars; not the calibrated 100-point daily technical score.",
+        "elliott_note": "No Elliott count is forced; absent valid count is reported explicitly.",
+        "limitations": [
+            "Corporate-action adjustment remains unverified for long historical comparisons.",
+            "Fundamental/Codal score is absent when comparable statements were not ingested.",
+            "Block-trade assessment and canceled-trade reconciliation remain separate data-integrity gates.",
+            "Risk/reward references are conditional and not executable orders until entry confirmation.",
+        ],
+    }
+    (root / "investor_report.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return {
+        "candidate_count": len(candidates),
+        "paragraphs_file": str(root / "investor_stock_paragraphs.md"),
+        "horizon_scores_file": str(root / "investor_multi_horizon_scores.csv"),
+        "json_file": str(root / "investor_report.json"),
+        "charts_generated": len(charts),
+        "charts_failed": len(errors),
+        "chart_errors": errors,
+    }
