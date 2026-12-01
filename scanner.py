@@ -11,6 +11,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -262,6 +263,35 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
     }
 
 
+def _market_quote_freshness(source_trade_time, snapshot_at_utc: str, max_age_seconds: int = 300) -> dict:
+    """Verify source trade time when TSETMC provides a parseable HHMM[SS] value."""
+    raw = str(source_trade_time or "").strip()
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) not in (4, 6):
+        return {"status": "unverified", "age_seconds": None, "max_age_seconds": max_age_seconds}
+    try:
+        hour, minute = int(digits[:2]), int(digits[2:4])
+        second = int(digits[4:6]) if len(digits) == 6 else 0
+        if hour > 23 or minute > 59 or second > 59:
+            raise ValueError("invalid market time")
+        snapshot = datetime.fromisoformat(snapshot_at_utc.replace("Z", "+00:00"))
+        local_snapshot = snapshot.astimezone(ZoneInfo("Asia/Tehran"))
+        trade_time = local_snapshot.replace(hour=hour, minute=minute, second=second, microsecond=0)
+        age = (local_snapshot - trade_time).total_seconds()
+        if age < -120:
+            trade_time -= pd.Timedelta(days=1)
+            age = (local_snapshot - trade_time).total_seconds()
+        if age < 0:
+            return {"status": "unverified", "age_seconds": None, "max_age_seconds": max_age_seconds}
+        return {
+            "status": "fresh" if age <= max_age_seconds else "stale",
+            "age_seconds": int(age),
+            "max_age_seconds": max_age_seconds,
+        }
+    except Exception:
+        return {"status": "unverified", "age_seconds": None, "max_age_seconds": max_age_seconds}
+
+
 def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: str) -> dict:
     """Attach an independently sourced live quote without changing daily indicators or scores."""
     def number(value):
@@ -292,11 +322,14 @@ def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: 
     else:
         quote_status = "trade_activity_unknown"
 
+    source_trade_time = quote.get("hEven") or quote.get("lastHEven")
+    freshness = _market_quote_freshness(source_trade_time, snapshot_at_utc)
     live = {
         "status": quote_status,
         "source": "TSETMC_ClosingPrice_GetMarketWatch",
         "snapshot_received_at_utc": snapshot_at_utc,
-        "source_trade_time": quote.get("hEven") or quote.get("lastHEven"),
+        "source_trade_time": source_trade_time,
+        "freshness": freshness,
         "last_trade_price": last_price,
         "official_closing_price": closing_price,
         "opening_price": open_price,
@@ -335,6 +368,11 @@ def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: 
             execution_status = "below_pullback_zone_reassess_support"
         else:
             execution_status = "wait_for_defined_entry_zone"
+    if quote_status == "traded_today" and freshness["status"] != "fresh":
+        execution_status = (
+            "stale_live_quote_do_not_enter" if freshness["status"] == "stale"
+            else "quote_freshness_unverified_do_not_enter"
+        )
     result["live_execution_status"] = execution_status
     return result
 
