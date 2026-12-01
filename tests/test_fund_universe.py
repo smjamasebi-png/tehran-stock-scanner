@@ -10,7 +10,7 @@ from data.market_data import get_funds_by_type
 class FundUniverseTests(unittest.TestCase):
     def test_selects_stock_leveraged_and_saffron_only(self):
         marketwatch = pd.DataFrame([
-            {"ins_code": "100", "symbol": "صندوقالف", "name": "صندوق سهامی الف"},
+            {"ins_code": "100", "symbol": "صندوقالف", "name": "صندوق سهامی الف", "trades": 100, "value": 10000},
             {"ins_code": "200", "symbol": "اهرم", "name": "صندوق اهرمی"},
             {"ins_code": "300", "symbol": "زعفران", "name": "صندوق زعفران"},
             {"ins_code": "400", "symbol": "طلا", "name": "صندوق طلا"},
@@ -37,7 +37,7 @@ class FundUniverseTests(unittest.TestCase):
 
     def test_maps_fund_name_to_unique_marketwatch_instrument(self):
         marketwatch = pd.DataFrame([
-            {"ins_code": "555", "symbol": "صندوقنمونه", "name": "صندوق سرمایه گذاری نمونه"},
+            {"ins_code": "555", "symbol": "صندوقنمونه", "name": "صندوق سرمایه گذاری نمونه", "trades": 20, "value": 2000},
         ])
         funds, audit = build_target_fund_universe(
             marketwatch,
@@ -65,9 +65,11 @@ class FundUniverseTests(unittest.TestCase):
             instrument_search_loader=search,
         )
         self.assertEqual(calls, ["صندوق سهامی نمونه"])
-        self.assertEqual(funds.iloc[0]["ins_code"], "777")
-        self.assertEqual(funds.iloc[0]["symbol"], "نمادصندوق")
+        # Exact identity resolution succeeds, but no live MarketWatch liquidity
+        # exists, so it must not be ranked into the top-ten equity universe.
+        self.assertTrue(funds.empty)
         self.assertEqual(audit["instrument_search_requests"], 1)
+        self.assertEqual(audit["equity_candidates_without_liquidity"][0]["ins_code"], "777")
 
     def test_does_not_guess_when_marketwatch_match_is_ambiguous(self):
         marketwatch = pd.DataFrame([
