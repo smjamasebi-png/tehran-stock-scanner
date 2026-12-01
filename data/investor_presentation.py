@@ -135,7 +135,10 @@ def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
         for pos in positions:
             value = data.iloc[pos]["date"]
             try:
-                labels.append(pd.to_datetime(value).strftime("%Y-%m"))
+                if isinstance(value, (int, float, np.integer, np.floating)) or str(value).isdigit():
+                    labels.append(pd.to_datetime(str(int(value)), format="%Y%m%d").strftime("%Y-%m"))
+                else:
+                    labels.append(pd.to_datetime(value).strftime("%Y-%m"))
             except Exception:
                 labels.append(str(value)[:10])
         ax.set_xticks(positions)
@@ -264,7 +267,7 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
         f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
         f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}. " +
-        f"این سناریو مشروط است؛ قبل از سفارش باید اعتبار معاملات عادی، نقدشوندگی، صف، ابطال و تعدیل قیمت بررسی شود."
+        f"این گزارش در نسخه فعلی تحلیل بنیادی/کدال، تفکیک معاملات بلوکی و تطبیق معاملات ابطالی را اجرا نمی‌کند؛ این موارد عمداً به توسعه بعدی موکول شده‌اند. سطوح معاملاتی نیز مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
     )
 
 
@@ -327,8 +330,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "elliott_note": "No Elliott count is forced; absent valid count is reported explicitly.",
         "limitations": [
             "Corporate-action adjustment remains unverified for long historical comparisons.",
-            "Fundamental/Codal score is absent when comparable statements were not ingested.",
-            "Block-trade assessment and canceled-trade reconciliation remain separate data-integrity gates.",
+            "Fundamental and Codal analysis is intentionally deferred to a later development phase.",
+            "Block-trade assessment and canceled-trade reconciliation are intentionally deferred to a later development phase and are not executed in this version.",
             "Risk/reward references are conditional and not executable orders until entry confirmation.",
         ],
     }
