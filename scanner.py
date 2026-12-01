@@ -461,6 +461,10 @@ def analyze_fund_symbol(symbol_row: pd.Series) -> dict:
     ins_code = str(symbol_row.get("ins_code", "")).strip()
     result = {"symbol": symbol or ins_code, "ins_code": ins_code,
               "score": None, "rating": "error", "error": None}
+    for key in ("fund_name", "fund_category", "fund_type_code", "registration_number", "fund_source"):
+        value = symbol_row.get(key)
+        if value is not None and not (isinstance(value, float) and pd.isna(value)):
+            result[key] = value
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         metrics = score_fund_history(raw)
@@ -542,7 +546,7 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
     summary["candidates"] = []
     for _, row in display.iterrows():
         item = {}
-        for key in ("symbol", "ins_code", "score", "rating", "date", "close",
+        for key in ("symbol", "ins_code", "fund_name", "fund_category", "fund_type_code", "registration_number", "score", "rating", "date", "close",
                     "return_20d_pct", "return_60d_pct",
                     "annualized_volatility_pct", "max_drawdown_60d_pct",
                     "median_turnover_20d", "components", "history_horizons"):
@@ -1166,6 +1170,15 @@ def main():
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
+    fund_summary["fund_universe_audit"] = fund_universe_filter
+    fund_summary["fund_universe_source"] = "TSETMC Fund/GetFunds types 6 (stock) and 5 (commodity)"
+    (REPORT_DIR / "fund_summary.json").write_text(
+        json.dumps(fund_summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    funds.to_csv(REPORT_DIR / "fund_universe.csv", index=False, encoding="utf-8-sig")
+    (REPORT_DIR / "fund_universe_audit.json").write_text(
+        json.dumps(fund_universe_filter, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     # Fund charts use the same price-channel/scenario engine but remain in
     # a separate output directory and are never mixed with stock rankings.
