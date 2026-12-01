@@ -88,7 +88,8 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
         "common_stock_board_code_counts": counts_for("cgrValCot", common_mask),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
-        "fund_units": 0,\n        "unclassified_yval303_instruments": int((yval == 303).sum()),
+        "fund_units": 0,
+        "unclassified_yval303_instruments": int((yval == 303).sum()),
         "other_instruments": int((~yval.isin([
             COMMON_STOCK_YVAL, RIGHTS_YVAL, FACILITY_RIGHT_YVAL, FUND_UNIT_YVAL
         ])).sum()),
