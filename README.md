@@ -211,3 +211,17 @@ Signal quality is explicitly **not calibrated as a probability of profit**.
 Any future probability label requires leakage-safe, out-of-sample, multi-symbol
 walk-forward calibration and adequate sample size. The added features are
 diagnostic until the new walk-forward comparison is completed.
+
+
+## Automatic chart packs for selected candidates
+
+Every market scan now generates separate chart packs for:
+- The top 20 ranked common stocks.
+- Up to 10 independently qualified ready-for-entry-review stocks (including names outside the top 20).
+- The top 20 funds, in a separate fund-only directory.
+
+Each PNG contains three panels: a short-term 60-session view with a 15-session scenario path, a medium-term 120-session view with a 30-session path, and a long-term 252-session view with a 60-session path. Each panel shows the actual closing-price history, a log-linear regression midline and ±1.5 residual-standard-deviation channel, a rolling 20-session high/low channel, and base/bull/bear mechanical paths. Stock charts also overlay the reference entry, stop, targets, and 20-session support/resistance when available.
+
+Chart files and manifests are saved under `reports/charts/stocks/` and `reports/charts/funds/`. Each directory contains PNG charts plus `chart_manifest.json` and `chart_manifest.csv`; the run artifact uploads these with the other reports.
+
+The base path extrapolates the fitted historical trend. Bull/bear paths apply a symmetric square-root-of-time volatility envelope. They are illustrative scenarios, not calibrated probabilities, certainty bands, or price targets. Regression channels are statistical envelopes and are deliberately distinguished from the separate rolling swing channel. Insufficient history or chart errors are reported in the manifest instead of silently fabricating a chart.
