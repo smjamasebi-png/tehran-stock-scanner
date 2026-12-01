@@ -139,7 +139,8 @@ def main():
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
-        "official_tse_gateway_cash_marketwatch": gateway_summary,\n        "dedicated_fund_api": fund_api_audit,
+        "official_tse_gateway_cash_marketwatch": gateway_summary,
+        "dedicated_fund_api": fund_api_audit,
         "requested_market_codes": [0, 1, 2, 4, 18],
         "per_market_parameter": market_summaries,
         "union_common_stock_yval_300_unique_inscodes": len(stocks),
