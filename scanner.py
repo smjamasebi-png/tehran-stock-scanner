@@ -856,6 +856,7 @@ def main():
         lambda value: "excluded_confirmed_TAL" if value in CONFIRMED_TAL_SYMBOLS
         else "retained_pending_market_metadata"
     )
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
     tal_audit_path = REPORT_DIR / "tal_instrument_audit.csv"
     suffix3_audit.to_csv(tal_audit_path, index=False, encoding="utf-8-sig")
     print("TAL/SUFFIX3 AUDIT:", json.dumps({
