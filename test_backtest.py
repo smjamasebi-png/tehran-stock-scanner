@@ -20,6 +20,25 @@ def synthetic_history(n=110):
 
 
 class WalkForwardBacktestTests(unittest.TestCase):
+    def test_indicator_values_from_full_history_match_each_historical_prefix(self):
+        from data.indicators import calculate_indicators
+
+        frame = synthetic_history(180)
+        full = calculate_indicators(frame)
+        for end in (59, 89, 119, 159, 179):
+            prefix = calculate_indicators(frame.iloc[:end + 1].copy())
+            expected = prefix.iloc[-1]
+            actual = full.iloc[end]
+            for column in full.columns:
+                left = expected[column]
+                right = actual[column]
+                if pd.isna(left) and pd.isna(right):
+                    continue
+                if isinstance(left, (int, float, np.number)) and isinstance(right, (int, float, np.number)):
+                    self.assertAlmostEqual(float(left), float(right), places=8, msg=f"{column} at {end}")
+                else:
+                    self.assertEqual(left, right, f"{column} at {end}")
+
     def test_requires_valid_history_and_columns(self):
         result = run_walk_forward_backtest(pd.DataFrame())
         self.assertEqual(result["status"], "missing_history_or_columns")
