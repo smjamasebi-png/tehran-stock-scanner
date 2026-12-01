@@ -18,6 +18,10 @@ on:
         required: true
         default: "20"
         type: string
+      source_run_id:
+        description: Successful Full Universe Scanner run ID that produced the candidate artifact
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -57,7 +61,7 @@ jobs:
           path: reports
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event.workflow_run.id || github.event.inputs.source_run_id }}
+          run-id: ${{ inputs.source_run_id }}
       - name: Run live market monitor
         run: python -u live_market_monitor.py
       - name: Upload live market snapshots
