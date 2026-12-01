@@ -126,10 +126,10 @@ def main():
         "suffix_3_examples": [str(r.get("lva", "")) for r in suffix3[:40]],
         "missing_flow_count": sum(1 for r in stocks if r.get("flow") in (None, "")),
         "missing_board_code_count": sum(1 for r in stocks if r.get("cgrValCot") in (None, "")),
-        "fund_units_yval303": len(funds),
-        "fund_symbol_samples": [str(r.get("lva", "")) for r in funds[:80]],
+        "yval303_unclassified_candidates": len(yval303_candidates),
+        "fund_symbol_samples": [str(r.get("lva", "")) for r in yval303_candidates[:80]],
         "fund_name_samples": [str(r.get("lvc", "")) for r in funds[:80]],
-        "fund_name_field_counts": dict(sorted(Counter(str(r.get("lvc") if r.get("lvc") not in (None, "") else "MISSING") for r in funds).items())[:100]),
+        "fund_name_field_counts": dict(sorted(Counter(str(r.get("lvc") if r.get("lvc") not in (None, "") else "MISSING") for r in yval303_candidates).items())[:100]),
     }
     out = Path("reports/universe_audit")
     out.mkdir(parents=True, exist_ok=True)
