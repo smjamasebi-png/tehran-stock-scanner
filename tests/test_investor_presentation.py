@@ -6,12 +6,35 @@ import pandas as pd
 from data.investor_presentation import (
     _score_technical_lookbacks, _score_trade_horizons,
     _score_multi_timeframe_structure, _horizon_score, _paragraph,
-    _indicator_snapshot, _indicator_interpretation, _draw_candles,
+    _indicator_snapshot, _indicator_interpretation, _draw_candles, _render_dashboard,
 )
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
 class InvestorPresentationTests(unittest.TestCase):
+    def test_dashboard_reports_daily_weekly_monthly_ohlc_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            n = 420
+            close = 100 + np.arange(n, dtype=float) * 0.1
+            frame = pd.DataFrame({
+                "open": close - 0.2,
+                "high": close + 1.0,
+                "low": close - 1.0,
+                "close": close,
+                "volume": np.full(n, 1000.0),
+                "date": pd.bdate_range("2024-01-01", periods=n).strftime("%Y%m%d"),
+            })
+            result = _render_dashboard(
+                frame, {"symbol": "TEST", "score": 70, "trade_plan": {}},
+                Path(directory) / "dashboard.png", [],
+            )
+            self.assertEqual(result["timeframe_bars"]["daily_short"], 60)
+            self.assertEqual(result["timeframe_bars"]["daily_medium"], 252)
+            self.assertGreater(result["timeframe_bars"]["weekly"], 40)
+            self.assertGreater(result["timeframe_bars"]["monthly"], 12)
+            self.assertGreater(result["valid_ohlc_bars"]["weekly"], 40)
+            self.assertGreater(result["valid_ohlc_bars"]["monthly"], 12)
+
     def test_candles_use_batched_collections_not_per_bar_patches(self):
         import matplotlib
         matplotlib.use("Agg")
