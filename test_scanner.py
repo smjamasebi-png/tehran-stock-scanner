@@ -160,6 +160,38 @@ def test_write_reports_preserves_structured_json_candidates():
             scanner.REPORT_DIR = original_report_dir
 
 
+def test_unverified_volume_policy_keeps_full_universe_without_volume_rule():
+    results = [
+        {
+            "symbol": "NOT_AUDITED", "score": 90, "rating": "strong",
+            "points": 90, "available_points": 100, "reasons": ["volume"],
+            "_score_without_volume": {
+                "score": 82, "rating": "watch", "points": 82,
+                "available_points": 92, "reasons": ["trend"],
+                "unavailable": ["volume_expansion"],
+                "signal_quality_score": 70, "signal_quality_label": "good",
+                "signal_quality_calibration": "uncalibrated_not_probability",
+                "breakout_status": "not_confirmed",
+            },
+            "volume_audit_status": "not_checked",
+        },
+        {
+            "symbol": "AUDITED", "score": 85, "rating": "watch",
+            "_score_without_volume": {"score": 77},
+            "volume_audit_status": "verified",
+        },
+    ]
+    scanner.apply_unverified_volume_policy(results, audited_indices=[1])
+    assert results[0]["score"] == 82
+    assert results[0]["volume_audit_status"] == "not_audited_volume_rule_excluded"
+    assert results[0]["volume_rule_included"] is False
+    assert "volume_expansion" in results[0]["unavailable"]
+    assert results[1]["score"] == 85
+    assert results[1]["volume_audit_status"] == "verified"
+    assert "_score_without_volume" not in results[0]
+    assert "_score_without_volume" not in results[1]
+
+
 def test_extract_horizon_history_cache_keeps_compact_history_for_all_symbols():
     history = pd.DataFrame({
         "date": list(range(1, 151)),
