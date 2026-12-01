@@ -91,59 +91,77 @@ for target in TARGETS:
     results.append(item)
     time.sleep(0.7)
 
-# Cross-check the selected symbols against TSETMC's dedicated fund registry.
-# Keep the raw matched rows for manual review; do not infer a fund category from
-# the search endpoint's text match alone.
+# Fund/GetFunds/{type} filters by fixIncome, not by asset class.
+# Therefore values 5 and 6 must never be labelled commodity/stock fund types.
+# Fetch the complete registry (type=0) and retain fixIncome as a separate field.
 fund_registry_audit = {
-    "type_5_commodity": [], "type_6_stock": [], "errors": [],
+    "all_funds": [],
+    "errors": [],
     "diagnostics": {},
+    "filter_semantics": "GetFunds/{type} is filtered by fixIncome; it is not a commodity-vs-stock category selector.",
 }
-registry_terms = [norm(t["requested"]) for t in TARGETS]
 registry_keywords = ["زعفران", "نهال", "سافرون"]
-for fund_type, bucket in ((5, "type_5_commodity"), (6, "type_6_stock")):
+try:
+    response = session.get(f"{BASE}/Fund/GetFunds/0", timeout=(8, 25))
+    response.raise_for_status()
+    payload = response.json()
+    fund_rows = payload.get("funds")
+    if not isinstance(fund_rows, list):
+        raise ValueError("funds missing or not a list")
+    candidates = []
+    for row in fund_rows:
+        text_values = {
+            key: value for key, value in row.items()
+            if isinstance(value, (str, int, float)) and value not in (None, "")
+        }
+        serialized = norm(json.dumps(text_values, ensure_ascii=False))
+        if any(norm(keyword) in serialized for keyword in registry_keywords):
+            candidates.append({
+                "mfName": row.get("mfName"),
+                "mfNameEng": row.get("mfNameEng"),
+                "regNo": row.get("regNo"),
+                "fundType": row.get("fundType"),
+                "fixIncome": row.get("fixIncome"),
+                "manager": row.get("manager"),
+                "investmentManager": row.get("investmentManager"),
+                "webSite": row.get("webSite"),
+            })
+    fund_registry_audit["all_funds_count"] = len(fund_rows)
+    fund_registry_audit["keyword_candidate_count"] = len(candidates)
+    fund_registry_audit["keyword_candidates"] = candidates
+    fund_registry_audit["payload_keys"] = sorted(payload.keys())
+except Exception as exc:
+    fund_registry_audit["errors"].append({
+        "endpoint": "/Fund/GetFunds/0",
+        "error": f"{type(exc).__name__}: {exc}",
+    })
+
+# Keep the old 5/6 queries only as diagnostics for fixIncome values, never as
+# evidence that a fund is commodity or equity. This helps expose API semantics.
+for fix_income in (5, 6):
     try:
-        response = session.get(f"{BASE}/Fund/GetFunds/{fund_type}", timeout=(8, 25))
+        response = session.get(f"{BASE}/Fund/GetFunds/{fix_income}", timeout=(8, 25))
         response.raise_for_status()
         payload = response.json()
-        fund_rows = payload.get("funds")
-        if not isinstance(fund_rows, list):
+        rows = payload.get("funds")
+        if not isinstance(rows, list):
             raise ValueError("funds missing or not a list")
-        fund_registry_audit[bucket + "_count"] = len(fund_rows)
-
-        # Preserve a compact schema/sample so a zero keyword match cannot be
-        # mistaken for an empty registry response. Also inspect every textual
-        # field for saffron/name keywords without assigning identity by itself.
-        sample = []
-        keyword_candidates = []
-        for row in fund_rows:
-            text_values = {
-                key: value for key, value in row.items()
-                if isinstance(value, (str, int, float)) and value not in (None, "")
-            }
-            serialized = norm(json.dumps(text_values, ensure_ascii=False))
-            if len(sample) < 8:
-                sample.append({
-                    "keys": sorted(row.keys()),
+        fund_registry_audit["diagnostics"][str(fix_income)] = {
+            "row_count": len(rows),
+            "filter_field": "fixIncome",
+            "sample": [
+                {
                     "mfName": row.get("mfName"),
                     "regNo": row.get("regNo"),
                     "fundType": row.get("fundType"),
                     "fixIncome": row.get("fixIncome"),
-                })
-            if any(norm(keyword) in serialized for keyword in registry_keywords):
-                keyword_candidates.append(row)
-            if any(term and term in serialized for term in registry_terms):
-                fund_registry_audit[bucket].append(row)
-
-        fund_registry_audit["diagnostics"][str(fund_type)] = {
-            "row_count": len(fund_rows),
-            "sample": sample,
-            "keyword_candidate_count": len(keyword_candidates),
-            "keyword_candidates": keyword_candidates[:30],
-            "payload_keys": sorted(payload.keys()),
+                }
+                for row in rows[:8]
+            ],
         }
     except Exception as exc:
         fund_registry_audit["errors"].append({
-            "fund_type": fund_type,
+            "fixIncome": fix_income,
             "error": f"{type(exc).__name__}: {exc}",
         })
 
