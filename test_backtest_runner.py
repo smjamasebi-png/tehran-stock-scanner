@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from run_backtest import (_select_universe, _json_safe, DEFAULT_ROUND_TRIP_COST_BPS,\n                          DEFAULT_MAX_DAILY_PARTICIPATION, DEFAULT_POSITION_ADV_FRACTION)
+from run_backtest import (_select_universe, _json_safe, DEFAULT_ROUND_TRIP_COST_BPS,
+                          DEFAULT_MAX_DAILY_PARTICIPATION, DEFAULT_POSITION_ADV_FRACTION)
 
 
 class BacktestRunnerTests(unittest.TestCase):
