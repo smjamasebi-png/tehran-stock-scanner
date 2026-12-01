@@ -182,17 +182,17 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
         history = history_by_code.get(code)
         if not code or history is None or history.empty:
             errors.append({"symbol": symbol, "ins_code": code, "error": "history_not_available_in_chart_cache"})
-            continue
-        file_name = f"{_safe_name(symbol)}_{_safe_name(code)}.png"
-        target = root / file_name
+        else:
+            file_name = f"{_safe_name(symbol)}_{_safe_name(code)}.png"
+            target = root / file_name
+            try:
+                manifest.append(render_symbol_chart(
+                    history, symbol, code, target,
+                    candidate.get("trade_plan") if instrument_type == "stock" else None,
+                ))
+            except Exception as exc:
+                errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
         try:
-            manifest.append(render_symbol_chart(
-                history, symbol, code, target,
-                candidate.get("trade_plan") if instrument_type == "stock" else None,
-            ))
-        except Exception as exc:
-            errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
-        finally:
             # Persist a partial manifest after each instrument so a timed-out
             # chart stage still leaves an auditable record of completed work.
             partial_manifest = {
