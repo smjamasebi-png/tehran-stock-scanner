@@ -107,6 +107,18 @@ def test_adjustment_audit_cross_checks_close_outliers_against_events():
     assert audit["event_crosscheck_status"] == "correlated_unverified"
 
 
+def test_adjustment_audit_reports_missing_raw_ohlc_columns():
+    frame = pd.DataFrame([
+        {"date": 20250101, "close": 1000, "price_yesterday": np.nan, "volume": 1000},
+        {"date": 20250102, "close": 1010, "price_yesterday": 1000, "volume": 1200},
+    ])
+    _, audit = apply_inferred_price_adjustments(frame)
+    assert audit["raw_price_audit_status"] == "partial_missing_source_columns"
+    assert set(audit["missing_raw_price_columns"]) == {"open", "high", "low", "last"}
+    assert audit["adjustment_verification_status"] == "unverified_provider_events_and_or_reference_inference"
+    assert audit["independent_total_return_series_available"] is False
+
+
 def _synthetic_long_history(sessions=5200):
     dates = pd.bdate_range("2000-01-03", periods=sessions)
     x = np.arange(sessions, dtype=float)
@@ -155,6 +167,7 @@ if __name__ == "__main__":
     test_horizon_report_shows_real_record_coverage_without_inventing_years()
     test_tsetmc_price_adjustment_and_share_change_events_are_combined_once()
     test_adjustment_audit_cross_checks_close_outliers_against_events()
+    test_adjustment_audit_reports_missing_raw_ohlc_columns()
     test_multi_horizon_report_includes_week_month_and_twenty_year_channel()
     test_twenty_year_channel_is_withheld_when_history_is_too_short()
     test_horizon_diagnostics_do_not_repeat_full_indicator_scoring()
