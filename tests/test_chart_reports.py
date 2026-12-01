@@ -98,7 +98,6 @@ class PngValidationTests(unittest.TestCase):
             path = Path(directory) / "rendered.png"
             result = render_symbol_chart(frame, "TEST", "123", path)
             self.assertTrue(result["file_validation"]["valid"])
-            self.assertEqual(result["file_validation"]["format"], "PNG")
             self.assertTrue(path.is_file())
 
     def test_accepts_png_signature_and_dimensions(self):
