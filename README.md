@@ -123,6 +123,8 @@ market impact or exchange execution priority. The staged result is therefore a
 stress-test approximation, not an executable strategy or a claim of achievable
 returns.
 
+A separate normalized liquidity audit assumes a reference position equal to 1% of the preceding 20-session average daily volume and caps daily fills at 1% of that session's volume. Unfilled quantity receives zero credited P&L. This is a relative participation stress test, not a position size recommendation; it does not reconstruct order-book queues, price-limit priority or actual broker fills.
+
 The runner exports `backtest_staged_exit_summary.csv` and
 `backtest_cost_sensitivity.csv`. Composite-score results are also pooled into
 `composite_score_pooled_calibration.csv` to reveal whether higher score buckets
