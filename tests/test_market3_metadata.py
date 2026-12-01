@@ -50,6 +50,10 @@ class Market3MetadataTests(unittest.TestCase):
         self.assertEqual(audit["metadata_records_recovered"], 1)
         self.assertEqual(audit["metadata_codes_recovered"], 1)
         self.assertEqual(audit["metadata_titles_recovered"], 0)
+        self.assertEqual(audit["metadata_titles_unavailable"], 1)
+        self.assertEqual(audit["metadata_title_status"], "unavailable")
+        self.assertEqual(audit["metadata_code_status"], "complete")
+        self.assertEqual(audit["metadata_titles_unavailable_symbols"], ["نماد3"])
 
     def test_placeholder_only_metadata_is_reported_as_empty(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
