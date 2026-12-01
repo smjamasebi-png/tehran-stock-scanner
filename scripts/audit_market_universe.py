@@ -7,6 +7,8 @@ import json
 import re
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.parse import quote
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -146,6 +148,57 @@ def main():
         except Exception as exc:
             fund_search_probe[term] = {"error": f"{type(exc).__name__}: {exc}"}
 
+    # Exact-name linkage audit: query each registered stock fund by its own name.
+    # This avoids using fuzzy similarity as an inclusion rule and reveals which
+    # type-6 funds have a separately searchable tradable instrument.
+    def search_registered_fund(item, fund_type):
+        fund_name = str(item.get("mfName") or item.get("name") or "").strip()
+        reg_no = item.get("regNo")
+        if not fund_name:
+            return {"fund_api_type": fund_type, "regNo": reg_no, "fund_name": fund_name,
+                    "status": "missing_name", "instrument_search": []}
+        try:
+            url = f"{BASE}/Instrument/GetInstrumentSearch/{quote(fund_name, safe='')}"
+            response = requests.get(url, headers=HEADERS, timeout=(8, 20))
+            response.raise_for_status()
+            payload = response.json()
+            rows = payload.get("instrumentSearch", []) if isinstance(payload, dict) else []
+            if not isinstance(rows, list):
+                rows = []
+            fund_rows = [
+                row for row in rows
+                if "صندوق" in str(row.get("lVal30") or "")
+                and str(row.get("flowTitle") or "") in ("بازار بورس", "بازار فرابورس", "بورس کالا")
+            ]
+            return {
+                "fund_api_type": fund_type, "regNo": reg_no, "fund_name": fund_name,
+                "status": "ok", "response_count": len(rows),
+                "fund_instrument_count": len(fund_rows),
+                "instrument_search": rows,
+                "fund_instruments": fund_rows,
+            }
+        except Exception as exc:
+            return {"fund_api_type": fund_type, "regNo": reg_no, "fund_name": fund_name,
+                    "status": "error", "error": f"{type(exc).__name__}: {exc}",
+                    "instrument_search": []}
+
+    registered_fund_searches = []
+    stock_funds = fund_api_full.get("6", [])
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        futures = [executor.submit(search_registered_fund, item, "6") for item in stock_funds]
+        for future in as_completed(futures):
+            registered_fund_searches.append(future.result())
+    registered_fund_searches.sort(key=lambda row: str(row.get("fund_name", "")))
+    registered_fund_search_summary = {
+        "type_6_registered_funds": len(stock_funds),
+        "queries_succeeded": sum(row.get("status") == "ok" for row in registered_fund_searches),
+        "queries_failed": sum(row.get("status") == "error" for row in registered_fund_searches),
+        "funds_with_tradable_instrument_match": sum(row.get("fund_instrument_count", 0) > 0 for row in registered_fund_searches),
+        "funds_without_tradable_instrument_match": sum(row.get("fund_instrument_count", 0) == 0 for row in registered_fund_searches),
+        "instrument_rows_matched": sum(row.get("fund_instrument_count", 0) for row in registered_fund_searches),
+        "matching_policy": "per-fund exact mfName query; keep only fund-named instruments on stock, OTC, or commodity markets; no fuzzy-name auto-import",
+    }
+
     # Candidate linkage from registered fund names to tradable market-watch instruments.
     # This is an audit only: fuzzy matches are never auto-imported into the scanner.
     def normalize_fund_name(value):
@@ -230,6 +283,7 @@ def main():
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
         "official_tse_gateway_cash_marketwatch": gateway_summary,
         "dedicated_fund_api": fund_api_audit,
+        "registered_stock_fund_instrument_search": registered_fund_search_summary,
         "requested_market_codes": [0, 1, 2, 4, 18],
         "per_market_parameter": market_summaries,
         "union_common_stock_yval_300_unique_inscodes": len(stocks),
@@ -250,6 +304,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "universe_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_api_raw.json").write_text(json.dumps(fund_api_full, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "registered_stock_fund_instrument_search.json").write_text(json.dumps(registered_fund_searches, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_instrument_name_matches.json").write_text(json.dumps(fund_name_matches, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_detail_probe.json").write_text(json.dumps(fund_detail_probe, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_search_probe.json").write_text(json.dumps(fund_search_probe, ensure_ascii=False, indent=2), encoding="utf-8")
