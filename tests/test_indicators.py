@@ -123,5 +123,29 @@ class IndicatorCausalityTests(unittest.TestCase):
         self.assertTrue((sar != 0).any())
 
 
+    def test_long_market_history_indicator_stress_with_invalid_bars(self):
+        # Reproduce the scale of a full-market per-symbol history calculation.
+        history = sample_history(670)
+        history.loc[120, ["high", "low"]] = np.nan
+        history.loc[311, "volume"] = np.nan
+        history.loc[500, "close"] = np.nan
+
+        result = calculate_indicators(history)
+
+        self.assertEqual(len(result), 670)
+        for column in (
+            "ANCHORED_VWAP_60L",
+            "SUPERTREND",
+            "SUPERTREND_DIRECTION",
+            "SAR",
+            "SAR_DIRECTION",
+        ):
+            self.assertIn(column, result.columns)
+        self.assertTrue(result["SUPERTREND"].notna().any())
+        self.assertTrue(result["SAR"].notna().any())
+        self.assertTrue(set(result["SUPERTREND_DIRECTION"].dropna().unique()).issubset({-1, 0, 1}))
+        self.assertTrue(set(result["SAR_DIRECTION"].dropna().unique()).issubset({-1, 0, 1}))
+
+
 if __name__ == "__main__":
     unittest.main()
