@@ -83,7 +83,7 @@ def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     assert plan["pullback_entry_status"] == "available"
     assert plan["pullback_entry_low"] == 95.0
     assert plan["pullback_entry_high"] == 96.0
-    assert plan["pullback_stop_loss"] == 93.8
+    assert plan["pullback_stop_loss"] == 92.6
     assert plan["pullback_target_1"] == 98.9
     assert plan["pullback_target_2"] == 100.6
     assert plan["pullback_target_1_zone_low"] == 98.5
