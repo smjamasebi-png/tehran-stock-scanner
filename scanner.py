@@ -713,6 +713,7 @@ def _prune_indicator_cache(results: list[dict], keep: int = TOP_N) -> tuple[int,
     processed instrument and can destabilize long scans.
     """
     ranked = []
+    pruned = 0
     for index, item in enumerate(results):
         indicators = item.get("_indicators")
         if not isinstance(indicators, pd.DataFrame) or indicators.empty:
@@ -720,6 +721,7 @@ def _prune_indicator_cache(results: list[dict], keep: int = TOP_N) -> tuple[int,
         score = item.get("score")
         if score is None or pd.isna(score):
             item.pop("_indicators", None)
+            pruned += 1
             continue
         try:
             ranked.append((
@@ -729,11 +731,11 @@ def _prune_indicator_cache(results: list[dict], keep: int = TOP_N) -> tuple[int,
             ))
         except (TypeError, ValueError):
             item.pop("_indicators", None)
+            pruned += 1
 
     ranked.sort(reverse=True)
     retained_indices = {index for _, _, index in ranked[:max(0, int(keep))]}
     retained = 0
-    pruned = 0
     for index, item in enumerate(results):
         if "_indicators" not in item:
             continue
