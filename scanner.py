@@ -39,12 +39,12 @@ BENCHMARK_INSTRUMENTS = {
     "tedpix": "32097828820363860",
     "equal_weighted": "67130298613737946",
 }
-SCAN_WORKERS = max(1, min(2, int(os.environ.get("SCAN_WORKERS", "1"))))  # Diagnostic override is capped at two workers.
+SCAN_WORKERS = 1  # Keep pandas/numpy analysis single-threaded until native crash is isolated.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
 FACILITY_RIGHT_YVAL = 302
-FUND_UNIT_YVAL = 303
+FUND_UNIT_YVAL = None  # yVal=303 is not a fund type; live audit showed ordinary listed companies.
 REPORT_DIR = Path("reports")
 
 
@@ -88,7 +88,7 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
         "common_stock_board_code_counts": counts_for("cgrValCot", common_mask),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
-        "fund_units": int((yval == FUND_UNIT_YVAL).sum()),
+        "fund_units": 0,\n        "unclassified_yval303_instruments": int((yval == 303).sum()),
         "other_instruments": int((~yval.isin([
             COMMON_STOCK_YVAL, RIGHTS_YVAL, FACILITY_RIGHT_YVAL, FUND_UNIT_YVAL
         ])).sum()),
@@ -1151,7 +1151,7 @@ def main():
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
     fund_scan_started = time.perf_counter()
     _write_scan_progress("fund_scan_start", funds=len(funds))
-    print("Scanning fund units separately (yVal=303)...", flush=True)
+    print("Scanning only verified target funds; yVal=303 candidates are not treated as funds.", flush=True)
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
