@@ -17,10 +17,13 @@ def _get_http_session():
     if session is None:
         session = requests.Session()
         retry = Retry(
-            total=2, connect=2, read=1, status=1, backoff_factor=0.25,
+            # Retry bounded connection/status failures, not stalled body reads.
+            # A CDN Retry-After header must not hold the full-market run open.
+            total=3, connect=3, read=0, status=2, backoff_factor=0.5,
+            backoff_max=3,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset(("GET",)),
-            respect_retry_after_header=True,
+            respect_retry_after_header=False,
         )
         adapter = HTTPAdapter(max_retries=retry, pool_connections=4,
                               pool_maxsize=4, pool_block=True)
@@ -30,11 +33,11 @@ def _get_http_session():
         _HTTP_LOCAL.session = session
     return session
 
-def _http_get(url, *, timeout, endpoint, instrument=None):
+def _http_get(url, *, timeout, endpoint, instrument=None, params=None):
     """GET via a per-thread keep-alive session with bounded diagnostics."""
     started = time.monotonic()
     try:
-        response = _get_http_session().get(url, timeout=timeout)
+        response = _get_http_session().get(url, params=params, timeout=timeout)
         elapsed = time.monotonic() - started
         if elapsed >= 3.0:
             print("HTTP_TIMING: " + json.dumps({
@@ -59,7 +62,9 @@ BASE_URL = "https://cdn.tsetmc.com/api"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
-    "Accept": "application/json"
+    "Accept": "application/json",
+    # Avoid native gzip/deflate decompression on large TSETMC payloads.
+    "Accept-Encoding": "identity",
 }
 
 
@@ -71,10 +76,22 @@ def get_market_watch(instrument_types=(300,)):
     """
 
     url = f"{BASE_URL}/ClosingPrice/GetMarketWatch"
+    params = {
+        "market": 0,
+        "industrialGroup": "",
+        **{f"paperTypes[{index}]": index + 1 for index in range(9)},
+        "showTraded": "false",
+        "withBestLimits": "false",
+        "hEven": 0,
+        "RefID": 0,
+    }
 
-    # Keep both connection and response waits bounded. A scalar timeout can
-    # permit a slow connection phase to consume the full allowance separately.
-    response = _http_get(url, timeout=(5, 15), endpoint="market_watch")
+    # TSETMC's bulk market-watch response can be slow, especially from
+    # non-Iranian GitHub runners. Use explicit connect/read bounds and the
+    # documented query shape; connection retries are bounded in the adapter.
+    response = _http_get(
+        url, params=params, timeout=(12, 25), endpoint="market_watch"
+    )
     response.raise_for_status()
 
     data = response.json()
@@ -97,12 +114,21 @@ def get_market_watch(instrument_types=(300,)):
                 "refusing to rank mixed instrument types."
             )
 
-    required = ["insCode", "lva", "lvc", "pcl", "pf", "py",
+    # TSETMC field semantics: pf=open/first, pcl/pc=closing,
+    # pDrCotVal/pl=last traded. Never substitute opening price for last.
+    if "pcl" not in df.columns and "pc" in df.columns:
+        df["pcl"] = df["pc"]
+    if "pDrCotVal" not in df.columns and "pl" in df.columns:
+        df["pDrCotVal"] = df["pl"]
+    required = ["insCode", "lva", "lvc", "pcl", "pf", "pDrCotVal", "py",
                 "pmn", "pmx", "qtj", "qtc", "vc", "yVal"]
-    optional_metadata = ["flow", "csv", "cgrValCot"]
+    optional_metadata = ["flow", "flowTitle", "csv", "cgrValCot",
+                         "cgrValCotTitle", "hEven", "lastHEven"]
     for col in required:
         if col not in df.columns:
-            df[col] = 0
+            df[col] = float("nan") if col in {
+                "pcl", "pf", "pDrCotVal", "py"
+            } else 0
     for col in optional_metadata:
         if col not in df.columns:
             df[col] = None
@@ -123,7 +149,8 @@ def get_market_watch(instrument_types=(300,)):
         "lva": "symbol",
         "lvc": "name",
         "pcl": "close",
-        "pf": "last",
+        "pf": "open_price",
+        "pDrCotVal": "last",
         "py": "previous_close",
         "pmn": "low",
         "pmx": "high",
@@ -133,7 +160,7 @@ def get_market_watch(instrument_types=(300,)):
     })
 
     numeric_cols = [
-        "close", "last", "previous_close",
+        "close", "open_price", "last", "previous_close",
         "low", "high", "volume", "value", "trades"
     ]
 

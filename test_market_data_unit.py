@@ -566,6 +566,40 @@ def test_market_watch_fails_closed_without_type_metadata():
     print("Missing instrument-type metadata fail-closed check: PASSED")
 
 
+def test_market_watch_maps_open_close_and_last_correctly():
+    """pf is opening price; pDrCotVal is last; pcl is closing price."""
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "3001", "lva": "نماد_قیمت", "lvc": "نماد قیمت",
+                "pcl": 1100, "pf": 1080, "pDrCotVal": 1110, "py": 1070,
+                "pmn": 1060, "pmx": 1120, "qtj": 25000,
+                "qtc": 27000000, "vc": 90, "yVal": 300,
+            }]}
+
+    class FakeSession:
+        def get(self, url, params=None, timeout=None):
+            captured.update({"url": url, "params": params, "timeout": timeout})
+            return FakeResponse()
+
+    with patch("data.market_data._get_http_session", return_value=FakeSession()):
+        result = get_market_watch(instrument_types=None)
+
+    row = result.iloc[0]
+    assert row["close"] == 1100
+    assert row["open_price"] == 1080
+    assert row["last"] == 1110
+    assert row["previous_close"] == 1070
+    assert captured["params"]["market"] == 0
+    assert captured["params"]["paperTypes[0]"] == 1
+    assert captured["params"]["paperTypes[8]"] == 9
+    assert captured["timeout"] == (12, 25)
+
+
 test_data_quality_audit()
 test_ichimoku_no_lookahead()
 test_supertrend_reference()
@@ -573,6 +607,7 @@ test_sar_reference_and_invariants()
 test_trade_history_reconciliation()
 test_trade_history_transient_retry()
 test_market_watch_filters_common_stocks_only()
+test_market_watch_maps_open_close_and_last_correctly()
 test_market_watch_keeps_instruments_with_incomplete_snapshot_prices()
 test_market_watch_fails_closed_without_type_metadata()
 print("===== ALL DETERMINISTIC MARKET-DATA TESTS PASSED =====")
