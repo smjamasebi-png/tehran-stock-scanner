@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import csv
+import difflib
 import json
+import re
 import os
 import time
 from collections import Counter
@@ -144,6 +146,56 @@ def main():
         except Exception as exc:
             fund_search_probe[term] = {"error": f"{type(exc).__name__}: {exc}"}
 
+    # Candidate linkage from registered fund names to tradable market-watch instruments.
+    # This is an audit only: fuzzy matches are never auto-imported into the scanner.
+    def normalize_fund_name(value):
+        text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+        text = re.sub(r"[^0-9A-Za-zآ-ی]+", " ", text)
+        stop = {"صندوق", "سرمایه", "گذاری", "قابل", "معامله", "در", "اوراق", "بهادار", "سهامی", "سهامی", "کالای"}
+        tokens = [token for token in text.split() if token not in stop]
+        return " ".join(tokens)
+
+    market_name_rows = []
+    for row in all_instruments.values():
+        market_name_rows.append({
+            "insCode": str(row.get("insCode", "")).strip(),
+            "symbol": str(row.get("lva", "")).strip(),
+            "name": str(row.get("lvc", "")).strip(),
+            "normalized": normalize_fund_name(row.get("lvc", "")),
+        })
+    fund_name_matches = []
+    for fund_type, items in fund_api_full.items():
+        for item in items:
+            fund_name = str(item.get("mfName") or item.get("name") or "").strip()
+            normalized = normalize_fund_name(fund_name)
+            if not normalized:
+                continue
+            scored_matches = []
+            for market_row in market_name_rows:
+                candidate = market_row["normalized"]
+                if not candidate:
+                    continue
+                if normalized == candidate:
+                    score = 1.0
+                elif normalized in candidate or candidate in normalized:
+                    score = min(len(normalized), len(candidate)) / max(len(normalized), len(candidate))
+                else:
+                    score = difflib.SequenceMatcher(None, normalized, candidate).ratio()
+                if score >= 0.62:
+                    scored_matches.append((score, market_row))
+            scored_matches.sort(key=lambda pair: pair[0], reverse=True)
+            fund_name_matches.append({
+                "fund_api_type": fund_type,
+                "fund_name": fund_name,
+                "regNo": item.get("regNo"),
+                "fixIncome": item.get("fixIncome"),
+                "matches": [
+                    {"score": round(score, 4), "symbol": row["symbol"],
+                     "insCode": row["insCode"], "market_name": row["name"]}
+                    for score, row in scored_matches[:5]
+                ],
+            })
+
     def count(field):
         return dict(sorted(Counter(str(r.get(field) if r.get(field) not in (None, "") else "MISSING")
                                    for r in stocks).items()))
@@ -198,6 +250,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "universe_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_api_raw.json").write_text(json.dumps(fund_api_full, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "fund_instrument_name_matches.json").write_text(json.dumps(fund_name_matches, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_detail_probe.json").write_text(json.dumps(fund_detail_probe, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_search_probe.json").write_text(json.dumps(fund_search_probe, ensure_ascii=False, indent=2), encoding="utf-8")
     all_fields = sorted({key for row in all_instruments.values() for key in row.keys()})
