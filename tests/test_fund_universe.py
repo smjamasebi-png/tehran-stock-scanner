@@ -49,6 +49,26 @@ class FundUniverseTests(unittest.TestCase):
         self.assertEqual(funds.iloc[0]["symbol"], "صندوقنمونه")
         self.assertEqual(audit["included_count"], 1)
 
+    def test_uses_exact_instrument_search_when_fund_registry_has_no_ins_code(self):
+        calls = []
+        def search(name):
+            calls.append(name)
+            return pd.DataFrame([{
+                "insCode": "777", "lVal18AFC": "نمادصندوق",
+                "lVal30": "صندوق سهامی نمونه",
+            }])
+        funds, audit = build_target_fund_universe(
+            pd.DataFrame(),
+            lambda fund_type: pd.DataFrame([{
+                "mfName": "صندوق سهامی نمونه", "regNo": 77,
+            }]) if fund_type == 6 else pd.DataFrame(),
+            instrument_search_loader=search,
+        )
+        self.assertEqual(calls, ["صندوق سهامی نمونه"])
+        self.assertEqual(funds.iloc[0]["ins_code"], "777")
+        self.assertEqual(funds.iloc[0]["symbol"], "نمادصندوق")
+        self.assertEqual(audit["instrument_search_requests"], 1)
+
     def test_does_not_guess_when_marketwatch_match_is_ambiguous(self):
         marketwatch = pd.DataFrame([
             {"ins_code": "1", "symbol": "الف", "name": "صندوق سهامی الف"},
