@@ -8,9 +8,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from data.indicators import calculate_indicators
-from data.scoring import add_volume_average, score_latest_signal
-
 
 HORIZONS_DAYS = {
     "1w": 7, "1m": 30, "3m": 92, "6m": 183,
@@ -201,11 +198,15 @@ def _regression_channel(window: pd.DataFrame, years: int, adjustment_status: str
     data = window.loc[valid].copy()
     close = close.loc[valid].astype(float)
     expected_sessions = max(80, int(years * 252 * 0.65))
-    if len(data) < expected_sessions:
+    first_dt = pd.to_datetime(str(int(pd.to_numeric(data["date"]).iloc[0])), format="%Y%m%d", errors="coerce")
+    last_dt = pd.to_datetime(str(int(pd.to_numeric(data["date"]).iloc[-1])), format="%Y%m%d", errors="coerce")
+    coverage_ratio = ((last_dt - first_dt).days / (years * 365.25)) if pd.notna(first_dt) and pd.notna(last_dt) else 0.0
+    if len(data) < expected_sessions or coverage_ratio < 0.90:
         return {
             "status": "insufficient_history", "years": years,
             "records": int(len(data)), "minimum_records": expected_sessions,
-            "available_years": round(len(data) / 252, 2),
+            "available_years": round(max(0.0, (last_dt - first_dt).days / 365.25), 2) if pd.notna(first_dt) and pd.notna(last_dt) else 0.0,
+            "coverage_ratio": round(float(coverage_ratio), 3),
         }
 
     # Fit log prices to avoid a high nominal price level dominating the channel.
@@ -286,8 +287,10 @@ def analyze_history_horizons(
         window = data.loc[data["_parsed_date"] >= start_date]
         count = len(window)
         first_close = float(window["close"].iloc[0]) if count else None
-        required_records = 3 if label == "1w" else 10 if label == "1m" else minimum_records
-        available = count >= required_records
+        required_records = 3 if label == "1w" else 10 if label == "1m" else max(minimum_records, int((days / 365.25) * 252 * 0.65))
+        coverage_ratio = ((latest_date - window["_parsed_date"].iloc[0]).days / days) if count else 0.0
+        minimum_coverage = 0.60 if label == "1w" else 0.75 if label == "1m" else 0.90
+        available = count >= required_records and coverage_ratio >= minimum_coverage
         ret = ((latest_close / first_close) - 1) * 100 if available and first_close else None
         trend = "unknown"
         sma20 = sma50 = sma200 = None
@@ -306,7 +309,7 @@ def analyze_history_horizons(
             "calendar_days": days, "records": int(count),
             "first_date": int(window["_date_num"].iloc[0]) if count else None,
             "last_date": int(window["_date_num"].iloc[-1]) if count else None,
-            "available": bool(available), "minimum_records": required_records, "return_pct": round(float(ret), 2) if ret is not None else None,
+            "available": bool(available), "minimum_records": required_records, "coverage_ratio": round(float(coverage_ratio), 3), "return_pct": round(float(ret), 2) if ret is not None else None,
             "trend": trend,
             "sma20": round(sma20, 4) if sma20 is not None else None,
             "sma50": round(sma50, 4) if sma50 is not None else None,
