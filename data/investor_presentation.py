@@ -12,8 +12,11 @@ import numpy as np
 import pandas as pd
 
 
+# Short horizons use daily sessions: one trading week is five daily bars,
+# not five weekly bars (which would represent roughly five calendar weeks).
+# Longer horizons use weekly/monthly bars to keep the report lightweight.
 HORIZON_SPECS = [
-    ("1w", "W-FRI", 5, 5), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
+    ("1w", "D", 5, 5), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
     ("6m", "D", 120, 120), ("1y", "D", 240, 240),
     ("3y", "W-FRI", 120, 156), ("5y", "W-FRI", 200, 260),
     ("10y", "ME", 100, 120), ("15y", "ME", 150, 180),
@@ -151,40 +154,72 @@ def _fmt(value, digits=1):
 
 
 def _horizon_score(frame: pd.DataFrame) -> dict:
+    """Continuous, bounded trend/momentum diagnostic; never a success probability."""
     close = pd.to_numeric(frame.get("close"), errors="coerce").dropna()
     close = close[close > 0]
-    if len(close) < 5:
-        return {"status": "insufficient_history", "score": None, "bars": int(len(close))}
+    count = len(close)
+    if count < 5:
+        return {"status": "insufficient_history", "score": None, "bars": int(count)}
+
     last = float(close.iloc[-1])
-    points, available = 0.0, 0
+    # Each component contributes a graded value rather than a binary pass/fail.
+    # This avoids routine 100-point saturation when all available averages align.
+    sma_specs = (
+        (5, 15, 0.020), (10, 15, 0.035), (20, 25, 0.060),
+        (50, 20, 0.100), (100, 15, 0.160), (200, 10, 0.240),
+    )
+    components = []
     checks = []
-    if len(close) <= 5:
-        rules = ((2, 25), (3, 25), (5, 25))
-        momentum_lookback, momentum_weight = 3, 25
-    else:
-        rules = ((5, 15), (10, 15), (20, 25), (50, 20), (100, 15), (200, 10))
-        momentum_lookback, momentum_weight = 15, 10
-    for period, weight in rules:
-        if len(close) >= period:
-            avg = float(close.rolling(period).mean().iloc[-1])
-            points += weight * (1.0 if last > avg else 0.0)
-            available += weight
-            checks.append({"rule": f"close_above_sma{period}", "pass": last > avg})
-    ret = float(close.iloc[-1] / close.iloc[-min(momentum_lookback, len(close))] - 1)
-    points += momentum_weight * (1.0 if ret > 0 else 0.0)
-    available += momentum_weight
-    checks.append({"rule": f"positive_{momentum_lookback-1}_bar_momentum", "pass": ret > 0})
-    score = 100.0 * points / available if available else None
+    for period, weight, scale in sma_specs:
+        if count < period:
+            continue
+        average = float(close.rolling(period, min_periods=period).mean().iloc[-1])
+        if not np.isfinite(average) or average <= 0:
+            continue
+        spread = last / average - 1.0
+        component_score = 50.0 + 50.0 * float(np.tanh(spread / scale))
+        components.append((weight, component_score))
+        checks.append({
+            "rule": f"close_vs_sma{period}",
+            "pass": bool(last > average),
+            "spread_pct": round(spread * 100, 3),
+            "component_score": round(component_score, 2),
+            "weight": weight,
+        })
+
+    # Momentum uses a shorter fraction of the available window for very short
+    # horizons, and a 14-bar lookback for longer windows.
+    momentum_bars = min(14, max(2, count - 1))
+    prior = float(close.iloc[-1 - momentum_bars])
+    momentum_return = last / prior - 1.0 if prior > 0 else 0.0
+    momentum_scale = 0.025 if count <= 5 else 0.06 if count <= 20 else 0.12
+    momentum_score = 50.0 + 50.0 * float(np.tanh(momentum_return / momentum_scale))
+    components.append((10 if count > 5 else 25, momentum_score))
+    checks.append({
+        "rule": f"positive_{momentum_bars}_bar_momentum",
+        "pass": bool(momentum_return > 0),
+        "return_pct": round(momentum_return * 100, 3),
+        "component_score": round(momentum_score, 2),
+        "weight": 10 if count > 5 else 25,
+    })
+
+    total_weight = sum(weight for weight, _ in components)
+    score = (
+        sum(weight * value for weight, value in components) / total_weight
+        if total_weight else None
+    )
     return {
         "status": "diagnostic",
-        "score": round(score, 1) if score is not None else None,
-        "bars": int(len(close)),
+        "score": round(float(score), 1) if score is not None else None,
+        "bars": int(count),
         "last_close": round(last, 4),
-        "return_14_bars_pct": round(ret * 100, 2) if len(close) >= 15 else None,
+        "momentum_bars": int(momentum_bars),
+        "momentum_return_pct": round(momentum_return * 100, 2),
+        "return_14_bars_pct": round(momentum_return * 100, 2) if momentum_bars == 14 else None,
         "checks": checks,
-        "method": "timeframe-specific close_vs_SMA_5_10_20_50_100_200_plus_14bar_momentum; not calibrated",
+        "method": "continuous_weighted_close_vs_available_SMA_spreads_plus_bounded_momentum_tanh; diagnostic_not_calibrated",
+        "calibration": "uncalibrated_diagnostic_not_probability",
     }
-
 
 def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
     frame = history.copy()
