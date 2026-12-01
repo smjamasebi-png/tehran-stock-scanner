@@ -46,4 +46,4 @@ jobs:
         timeout-minutes: 10
         run: |
           python -m pip install --no-input --disable-pip-version-check pytest==8.4.2
-          python -m pytest -q --ignore=test_data.py
+          python -m pytest -q --import-mode=importlib --ignore=test_data.py
