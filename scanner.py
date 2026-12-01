@@ -39,7 +39,7 @@ BENCHMARK_INSTRUMENTS = {
     "tedpix": "32097828820363860",
     "equal_weighted": "67130298613737946",
 }
-SCAN_WORKERS = 2  # Conservative parallelism while validating native stability.
+SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
 TOP_N = 20
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
@@ -891,7 +891,7 @@ def main():
     shortlist_indices = initial_scored.head(TOP_N).index.tolist()
     print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using 4 bounded workers...", flush=True)
     if shortlist_indices:
-        with ThreadPoolExecutor(max_workers=4) as audit_executor:
+        with ThreadPoolExecutor(max_workers=1) as audit_executor:
             audit_futures = {
                 audit_executor.submit(validate_trade_volume, results[index]): index
                 for index in shortlist_indices
