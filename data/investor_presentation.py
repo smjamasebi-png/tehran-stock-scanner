@@ -252,7 +252,12 @@ def _score_horizons(history: pd.DataFrame) -> list[dict]:
         if len(sampled) < minimum:
             rows.append({"horizon": label, "status": "insufficient_history", "score": None, "bars": len(sampled)})
         else:
-            rows.append({"horizon": label, **_horizon_score(sampled)})
+            rows.append({
+                "horizon": label,
+                "sampling_interval": "daily" if rule == "D" else "weekly" if rule == "W-FRI" else "monthly",
+                "window_bars": int(window),
+                **_horizon_score(sampled),
+            })
     return rows
 
 
