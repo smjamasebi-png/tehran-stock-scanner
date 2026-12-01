@@ -65,6 +65,8 @@ class Market3MetadataTests(unittest.TestCase):
         self.assertEqual(audit["metadata_records_recovered"], 0)
         self.assertEqual(audit["metadata_titles_recovered"], 0)
         self.assertEqual(audit["metadata_codes_recovered"], 0)
+        self.assertEqual(audit["metadata_titles_unavailable"], 1)
+        self.assertEqual(audit["metadata_title_status"], "unavailable")
 
     def test_lookup_error_is_audited_not_silently_accepted(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
