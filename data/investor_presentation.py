@@ -13,7 +13,7 @@ import pandas as pd
 
 
 HORIZON_SPECS = [
-    ("1w", "D", 5, 5), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
+    ("1w", "D", 20, 20), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
     ("6m", "D", 120, 120), ("1y", "D", 240, 240),
     ("3y", "W-FRI", 120, 156), ("5y", "W-FRI", 200, 260),
     ("10y", "ME", 100, 120), ("15y", "ME", 150, 180),
@@ -75,7 +75,7 @@ def _horizon_score(frame: pd.DataFrame) -> dict:
 def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
     frame = history.copy()
     if "date" in frame.columns:
-        dates = pd.to_datetime(frame["date"].astype(str), format="%Y%m%d", errors="coerce")
+        date_values = pd.to_numeric(frame["date"], errors="coerce")\n        dates = pd.to_datetime(date_values.round().astype("Int64").astype(str), format="%Y%m%d", errors="coerce")
         frame = frame.assign(_date=dates).dropna(subset=["_date"]).set_index("_date")
     elif not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
@@ -233,7 +233,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         code = str(candidate.get("ins_code", "")).strip()
         history = history_cache.get(code)
         horizon_rows = _score_horizons(history) if isinstance(history, pd.DataFrame) else [
-            {"horizon": label, "status": "no_history", "score": None} for label, _, _ in HORIZON_SPECS
+            {"horizon": label, "status": "no_history", "score": None} for label, _, _, _ in HORIZON_SPECS
         ]
         for row in horizon_rows:
             score_rows.append({"symbol": symbol, "ins_code": code, **row})
