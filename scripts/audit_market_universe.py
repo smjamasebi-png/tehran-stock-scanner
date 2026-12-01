@@ -115,6 +115,35 @@ def main():
                 "error": f"{type(exc).__name__}: {exc}",
             }
 
+    # Probe how fund registration records connect to tradable instrument codes.
+    fund_detail_probe = {}
+    fund_search_probe = {}
+    for fund_type, items in fund_api_full.items():
+        for item in items[:3]:
+            reg_no = item.get("regNo")
+            if reg_no is None:
+                continue
+            try:
+                detail_response = requests.get(
+                    f"{BASE}/Fund/GetFundInDetail/{int(reg_no)}",
+                    headers=HEADERS, timeout=(8, 20)
+                )
+                detail_response.raise_for_status()
+                fund_detail_probe[str(reg_no)] = detail_response.json()
+            except Exception as exc:
+                fund_detail_probe[str(reg_no)] = {"error": f"{type(exc).__name__}: {exc}"}
+            time.sleep(0.15)
+    for term in ("اهرم", "زعفران", "صندوق سهامی", "صندوق کالایی"):
+        try:
+            search_response = requests.get(
+                f"{BASE}/Instrument/GetInstrumentSearch/{term}",
+                headers=HEADERS, timeout=(8, 20)
+            )
+            search_response.raise_for_status()
+            fund_search_probe[term] = search_response.json()
+        except Exception as exc:
+            fund_search_probe[term] = {"error": f"{type(exc).__name__}: {exc}"}
+
     def count(field):
         return dict(sorted(Counter(str(r.get(field) if r.get(field) not in (None, "") else "MISSING")
                                    for r in stocks).items()))
@@ -169,6 +198,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "universe_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "fund_api_raw.json").write_text(json.dumps(fund_api_full, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "fund_detail_probe.json").write_text(json.dumps(fund_detail_probe, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "fund_search_probe.json").write_text(json.dumps(fund_search_probe, ensure_ascii=False, indent=2), encoding="utf-8")
     all_fields = sorted({key for row in all_instruments.values() for key in row.keys()})
     with (out / "all_marketwatch_instruments.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=all_fields, extrasaction="ignore")
