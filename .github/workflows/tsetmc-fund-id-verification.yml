@@ -2,6 +2,12 @@ name: TSETMC Fund ID Verification
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/investor-ready-multihorizon-report
+    paths:
+      - ".github/workflows/tsetmc-fund-id-verification.yml"
+      - "scripts/verify_fund_ids.py"
 
 permissions:
   contents: read
