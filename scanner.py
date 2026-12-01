@@ -246,7 +246,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         result["audit"] = audit
         result["adjustment_audit"] = adjustment_audit
         result["corporate_actions_status"] = adjustment_audit.get("status", "unverified")
-        result["history_horizons"] = analyze_history_horizons(history)
+        result["history_horizons"] = analyze_history_horizons(history, adjustment_status=adjustment_audit.get("status", "unverified"))
 
         if len(history) < MIN_HISTORY:
             result["rating"] = "insufficient_history"
@@ -386,6 +386,7 @@ def analyze_fund_symbol(symbol_row: pd.Series) -> dict:
     try:
         raw = get_daily_history(ins_code, pause=0, preserve_invalid=True)
         metrics = score_fund_history(raw)
+        result["history_horizons"] = analyze_history_horizons(raw, adjustment_status="fund_history_adjustment_not_verified")
         result.update(metrics)
         valid_dates = pd.to_numeric(raw["date"], errors="coerce").dropna() if not raw.empty else pd.Series(dtype=float)
         valid_closes = pd.to_numeric(raw["close"], errors="coerce").dropna() if not raw.empty else pd.Series(dtype=float)
@@ -430,7 +431,7 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
         for key in ("symbol", "ins_code", "score", "rating", "date", "close",
                     "return_20d_pct", "return_60d_pct",
                     "annualized_volatility_pct", "max_drawdown_60d_pct",
-                    "median_turnover_20d", "components"):
+                    "median_turnover_20d", "components", "history_horizons"):
             value = row.get(key)
             if value is not None and not (isinstance(value, float) and pd.isna(value)):
                 item[key] = value
@@ -476,7 +477,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "history_horizons"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -534,6 +535,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "composite_components": row.get("composite_components"),
             "data_integrity": row.get("data_integrity"),
             "price_patterns": row.get("price_patterns"),
+            "history_horizons": row.get("history_horizons"),
             "price_action": row.get("price_action"),
             "fibonacci": row.get("fibonacci"),
             "divergences": row.get("divergences"),
@@ -569,7 +571,9 @@ def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
 
 
 def main():
-    print("TEHRAN STOCK MARKET — TECHNICAL SCREENER")
+    run_started = time.perf_counter()
+    print("TEHRAN STOCK MARKET — TECHNICAL SCREENER", flush=True)
+    print("PERFORMANCE: multi-horizon diagnostics use one-pass calculations; no repeated full indicator scoring per lookback.", flush=True)
     print("Signals use validated daily closes; trade levels are reference estimates.")
     all_instruments = get_market_watch(instrument_types=None)
     if "yVal" not in all_instruments.columns:
@@ -632,6 +636,7 @@ def main():
     results = []
     total = len(market)
     started = time.perf_counter()
+    stock_scan_started = time.perf_counter()
     print(f"Fetching daily histories with {SCAN_WORKERS} bounded workers...", flush=True)
 
     # Each worker performs an independent requests.get call. A small fixed
@@ -682,6 +687,8 @@ def main():
     for item in results:
         item["corporate_action_feed_status"] = corporate_action_snapshot.get("status", "unavailable")
         item["corporate_action_feed_source_counts"] = corporate_action_snapshot.get("source_counts", {})
+
+    print(f"STOCK HISTORY SCAN COMPLETE: {len(results)} symbols in {time.perf_counter() - stock_scan_started:.1f}s", flush=True)
 
     # One bulk investor-type snapshot is shared across the whole market scan.
     # Missing/partial fields are reported as unavailable; they are never coerced to zero.
@@ -815,7 +822,8 @@ def main():
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
-    print("Scanning fund units separately (yVal=303)...")
+    fund_scan_started = time.perf_counter()
+    print("Scanning fund units separately (yVal=303)...", flush=True)
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
@@ -826,6 +834,8 @@ def main():
     print("Watch funds:", fund_summary["watch_funds"])
     print("Fund CSV report:", fund_report["csv"])
     print("Fund JSON report:", fund_report["json"])
+    print("FUND HISTORY SCAN COMPLETE: " + str(len(fund_frame)) + " funds in " + f"{time.perf_counter() - fund_scan_started:.1f}s", flush=True)
+    print("TOTAL SCAN ELAPSED SECONDS:", round(time.perf_counter() - run_started, 1), flush=True)
     print("This release scores common stocks (yVal=300) and investment units (yVal=303) separately; rights (yVal=301) scoring remains next.")
     print("This ranking is a technical screen, not a buy order or guarantee.")
 
