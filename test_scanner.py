@@ -7,7 +7,7 @@ from unittest.mock import patch
 from data.trade_data import audit_trade_history
 from data.scoring import score_latest_signal
 
-from scanner import build_trade_plan, prepare_valid_history, _write_reports, count_instrument_universes
+from scanner import build_trade_plan, prepare_valid_history, _write_reports, count_instrument_universes, split_tal_instruments
 
 
 def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
@@ -176,16 +176,27 @@ def test_prune_indicator_cache_retains_only_top_ranked_frames():
     assert "_indicators" not in results[3]
 
 
-def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
+def test_tsetmc_asset_type_codes_keep_unclassified_303_separate_from_funds():
     instruments = pd.DataFrame({"yVal": [300, 300, 301, 302, 303, 303, 310]})
     counts = count_instrument_universes(instruments)
-    assert counts == {
-        "common_stocks": 2,
-        "rights": 1,
-        "facility_rights": 1,
-        "fund_units": 2,
-        "other_instruments": 1,
-    }
+    assert counts["common_stocks"] == 2
+    assert counts["rights"] == 1
+    assert counts["facility_rights"] == 1
+    assert counts["fund_units"] == 0
+    assert counts["fund_identification_status"] == "unverified_no_trusted_yval_code"
+    assert counts["unclassified_yval303_instruments"] == 2
+    assert counts["other_instruments"] == 3
+
+
+def test_confirmed_kazer3_tal_is_excluded_but_other_suffix3_is_retained():
+    instruments = pd.DataFrame({
+        "symbol": ["کاذر۳", "نماد3", "فولاد"],
+        "yVal": [300, 300, 300],
+    })
+    regular, tal = split_tal_instruments(instruments)
+    assert regular["symbol"].tolist() == ["نماد3", "فولاد"]
+    assert tal["symbol"].tolist() == ["کاذر۳"]
+    assert tal["tal_classification_source"].iloc[0] == "user_confirmed_symbol_override"
 
 
 def _complete_audit_indicators(daily_volume=150):
@@ -281,7 +292,8 @@ if __name__ == "__main__":
     test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets()
     test_trade_plan_requires_sufficient_history_and_atr()
     test_write_reports_preserves_structured_json_candidates()
-    test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds()
+    test_tsetmc_asset_type_codes_keep_unclassified_303_separate_from_funds()
+    test_confirmed_kazer3_tal_is_excluded_but_other_suffix3_is_retained()
     test_prune_indicator_cache_retains_only_top_ranked_frames()
     test_trade_history_audit_separates_valid_canceled_unknown_and_duplicates()
     test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile()
