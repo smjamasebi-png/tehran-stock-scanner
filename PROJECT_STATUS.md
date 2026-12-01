@@ -585,3 +585,42 @@ making another code change.
   groups complete, that stock/fund reports and chart packs are produced,
   and that the scanner step stays below 30 minutes. Only then conclude
   whether bounded memory retention resolved the native crash.
+
+
+## TAL market-3 separation — 2026-12-01
+
+- Verified the latest failed full scan run:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46624761042
+  Run ID `46624761042`, job `142563627080`, code commit
+  `77ee2a76fcfc39141a5963e8036ae6ddec729764`. It failed with exit code 139
+  after 250/674 common-stock rows. Last instrument was `کاذر3`, at
+  `history_prepare_start`; faulthandler's last Python frame was
+  `pandas/core/series.py::_ixs`. The indicator cache stayed bounded at 20.
+- User clarified that `کاذر3` is a TAL instrument. Research confirms TAL
+  currently uses market-3 instruments; a report on the June 2026 transition
+  states that TAL was moved from market 4 to market 3. This is a separate
+  trading segment, not a regular continuous-market share. Other symbols with
+  the market-3 suffix were also being fed to the ordinary stock scorer.
+- Code commit `3489ea404540bda1429f2dfefc7a09c12c1f5d32` adds
+  `split_tal_instruments()`: common-stock rows with a trailing market digit
+  3 (ASCII/Persian/Arabic) are separated from regular-stock scoring and kept
+  as a distinct TAL frame. Universe counts now report total common stocks,
+  regular common stocks, and TAL market-3 rows separately. No TAL volume is
+  mixed into regular-stock scoring.
+- Test commit `49df778a30bf97c29c1a9691fe78074ca5ee4c56` adds regression tests
+  for `کاذر3` and `فولاد۳` separation. At checkpoint time the workflows were
+  still running:
+  - Technical Scoring Tests:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626441967
+  - Test Market Data:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626441870
+  - Full scanner triggered by code commit:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626433224
+  - Earlier duplicate tests on code-only commit:
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46626433008
+    and `46626433142`.
+- This separation is a classification fix, not proof that the pandas/native
+  crash is fixed. Recheck all four runs. If the full scanner passes, verify
+  the regular-stock count, TAL count, requested fund groups, artifacts and
+  30-minute cap. If it fails, inspect the next exact symbol/stage.
+- PR #1 remains open/draft/unmerged; PR #4 remains open/unmerged. Do not merge.
