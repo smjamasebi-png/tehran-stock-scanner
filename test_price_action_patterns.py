@@ -37,6 +37,15 @@ class PricePatternTests(unittest.TestCase):
                 self.assertGreaterEqual(item["confidence"],0)
                 self.assertLessEqual(item["confidence"],1)
 
+    def test_nullable_object_ohlc_values_are_handled(self):
+        history = sample_history(120).astype(object)
+        history.loc[30, "high"] = pd.NA
+        history.loc[47, "low"] = pd.NA
+        result = analyze_price_patterns(history)
+        self.assertIn(result["status"], {"analyzed", "insufficient_pivots"})
+        self.assertIsInstance(result["classical"], list)
+        self.assertIsInstance(result["elliott"], list)
+
 
 class PositivePatternDetectionTests(unittest.TestCase):
     @staticmethod
