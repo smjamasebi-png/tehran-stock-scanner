@@ -101,12 +101,22 @@ def get_market_watch(instrument_types=(300,)):
                 "refusing to rank mixed instrument types."
             )
 
-    required = ["insCode", "lva", "lvc", "pcl", "pf", "py",
+    # TSETMC price semantics: pf=first/open, pcl/pc=pClosing,
+    # pDrCotVal/pl=last traded price. Never substitute pf for last.
+    if "pcl" not in df.columns and "pc" in df.columns:
+        df["pcl"] = df["pc"]
+    if "pDrCotVal" not in df.columns and "pl" in df.columns:
+        df["pDrCotVal"] = df["pl"]
+    required = ["insCode", "lva", "lvc", "pcl", "pf", "pDrCotVal", "py",
                 "pmn", "pmx", "qtj", "qtc", "vc", "yVal"]
-    optional_metadata = ["flow", "flowTitle", "csv", "cgrValCot", "cgrValCotTitle"]
+    optional_metadata = ["flow", "flowTitle", "csv", "cgrValCot", "cgrValCotTitle",
+                         "hEven", "lastHEven"]
     for col in required:
         if col not in df.columns:
-            df[col] = 0
+            df[col] = float("nan") if col in {"pcl", "pf", "pDrCotVal", "py"} else 0
+    for col in optional_metadata:
+        if col not in df.columns:
+            df[col] = None
     for col in optional_metadata:
         if col not in df.columns:
             df[col] = None
@@ -127,7 +137,8 @@ def get_market_watch(instrument_types=(300,)):
         "lva": "symbol",
         "lvc": "name",
         "pcl": "close",
-        "pf": "last",
+        "pf": "open_price",
+        "pDrCotVal": "last",
         "py": "previous_close",
         "pmn": "low",
         "pmx": "high",
@@ -137,7 +148,7 @@ def get_market_watch(instrument_types=(300,)):
     })
 
     numeric_cols = [
-        "close", "last", "previous_close",
+        "close", "open_price", "last", "previous_close",
         "low", "high", "volume", "value", "trades"
     ]
 
