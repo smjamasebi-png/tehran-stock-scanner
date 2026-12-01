@@ -556,49 +556,6 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
             "multi_horizon_csv": str(horizon_csv_path), "summary": summary}
 
 
-def _normalize_fund_text(value) -> str:
-    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
-    return " ".join(text.split())
-
-
-def filter_target_funds(funds: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Keep only equity, leveraged, and saffron commodity funds.
-
-    Classification is deliberately conservative and uses TSETMC symbol/name
-    metadata. Unknown fund types are excluded rather than silently ranked.
-    """
-    if funds is None or funds.empty:
-        return (funds.copy() if isinstance(funds, pd.DataFrame) else pd.DataFrame()), {
-            "input_count": 0, "included_count": 0, "excluded_count": 0,
-            "included_by_type": {"equity": 0, "leveraged": 0, "saffron": 0},
-        }
-    included, types = [], {"equity": 0, "leveraged": 0, "saffron": 0}
-    for index, row in funds.iterrows():
-        symbol = _normalize_fund_text(row.get("symbol", ""))
-        name = _normalize_fund_text(row.get("name", ""))
-        label = f"{symbol} {name}"
-        if "زعفران" in label:
-            kind = "saffron"
-        elif "اهرم" in label:
-            kind = "leveraged"
-        elif any(term in label for term in ("سهامی", "سهامى", "در سهام", "اوراق بهادار سهام")):
-            kind = "equity"
-        else:
-            continue
-        included.append(index)
-        types[kind] += 1
-    selected = funds.loc[included].copy().reset_index(drop=True)
-    audit = {
-        "input_count": int(len(funds)),
-        "included_count": int(len(selected)),
-        "excluded_count": int(len(funds) - len(selected)),
-        "included_by_type": types,
-        "classification_method": "conservative_symbol_name_keyword_match",
-        "excluded_policy": "unknown_or_non_equity_fund_types_excluded",
-    }
-    return selected, audit
-
-
 def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
     """Scan verified TSETMC Fund API records independently with bounded requests."""
     if funds.empty:
@@ -1205,7 +1162,7 @@ def main():
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
     fund_scan_started = time.perf_counter()
     _write_scan_progress("fund_scan_start", funds=len(funds))
-    print("Scanning only verified target funds; yVal=303 candidates are not treated as funds.", flush=True)
+    print("Scanning only verified target funds from Fund/GetFunds; unclassified yVal=303 records are not treated as fund IDs.", flush=True)
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
