@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import requests
 import time
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 
 def test_trade_history_transient_retry():
@@ -26,16 +26,18 @@ def test_trade_history_transient_retry():
         def json(self):
             return self._payload
 
+    fake_session = type("FakeSession", (), {})()
+    fake_session.get = Mock(side_effect=[
+        FakeResponse(502),
+        FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
+    ])
     with patch(
-        "data.market_data.requests.get",
-        side_effect=[
-            FakeResponse(502),
-            FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
-        ],
-    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        "data.market_data._get_http_session",
+        return_value=fake_session,
+    ), patch("data.market_data.time.sleep") as mocked_sleep:
         rows = get_trade_history("12345", "20261129", mode="false")
 
-    if len(mocked_get.call_args_list) != 2:
+    if fake_session.get.call_count != 2:
         raise AssertionError("Transient 502 response was not retried exactly once.")
     if rows != [{"nTran": 1}]:
         raise AssertionError(f"Unexpected trade-history retry result: {rows!r}")
@@ -477,8 +479,8 @@ def test_market_watch_filters_common_stocks_only():
         })
 
     with patch(
-        "data.market_data.requests.get",
-        return_value=FakeResponse({"marketwatch": rows}),
+        "data.market_data._get_http_session",
+        return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         result = get_market_watch()
 
@@ -491,16 +493,16 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("Instrument type metadata was not preserved.")
 
     with patch(
-        "data.market_data.requests.get",
-        return_value=FakeResponse({"marketwatch": rows}),
+        "data.market_data._get_http_session",
+        return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         all_types = get_market_watch(instrument_types=None)
     if set(all_types["yVal"].astype(int).tolist()) != {300, 301, 302, 303}:
         raise AssertionError("All-instrument mode did not preserve all three universes.")
 
     with patch(
-        "data.market_data.requests.get",
-        return_value=FakeResponse({"marketwatch": rows}),
+        "data.market_data._get_http_session",
+        return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         selected = get_market_watch(instrument_types=(301, 303))
     if set(selected["yVal"].astype(int).tolist()) != {301, 303}:
@@ -524,7 +526,10 @@ def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
                 "yVal": 300,
             }]}
 
-    with patch("data.market_data.requests.get", return_value=FakeResponse()):
+    with patch(
+        "data.market_data._get_http_session",
+        return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
+    ):
         result = get_market_watch()
     assert len(result) == 1
     assert result.iloc[0]["ins_code"] == "2001"
@@ -546,8 +551,8 @@ def test_market_watch_fails_closed_without_type_metadata():
             }]}
 
     with patch(
-        "data.market_data.requests.get",
-        return_value=FakeResponse(),
+        "data.market_data._get_http_session",
+        return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         try:
             get_market_watch()
