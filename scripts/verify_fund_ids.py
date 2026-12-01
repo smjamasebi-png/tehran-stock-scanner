@@ -20,7 +20,7 @@ TARGETS = [
     {"category": "saffron", "requested": "سافرون", "query": "سافرون"},
     {"category": "leveraged", "requested": "اهرم", "query": "اهرم"},
     {"category": "leveraged", "requested": "دوایکس", "query": "دوایکس"},
-    {"category": "leveraged", "requested": "نارنج اهرم", "query": "نارنج اهرم"},
+    {"category": "leveraged", "requested": "نارنج", "query": "نارنج"},
     {"category": "leveraged", "requested": "موج", "query": "موج"},
     {"category": "leveraged", "requested": "توان", "query": "توان"},
     {"category": "leveraged", "requested": "رشد", "query": "رشد"},
