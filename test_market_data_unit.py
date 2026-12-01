@@ -513,6 +513,29 @@ def test_market_watch_filters_common_stocks_only():
     print("Market-watch explicit multi-universe selection: PASSED")
 
 
+def test_market_watch_uses_pdr_cot_val_for_last_not_pf_open():
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "3001", "lva": "نمادقیمت", "lvc": "نماد قیمت",
+                "pcl": 1010, "pf": 1000, "pDrCotVal": 1005, "py": 990,
+                "pmn": 980, "pmx": 1020, "qtj": 15000, "qtc": 15000000,
+                "vc": 25, "yVal": 300,
+            }]}
+
+    with patch(
+        "data.market_data._get_http_session",
+        return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
+    ):
+        result = get_market_watch()
+    assert result.iloc[0]["open_price"] == 1000
+    assert result.iloc[0]["last"] == 1005
+    assert result.iloc[0]["close"] == 1010
+    assert result.iloc[0]["marketwatch_price_status"] == "valid"
+
+
 def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
     """A zero/missing Market Watch quote must not hide a symbol with daily history."""
     class FakeResponse:
