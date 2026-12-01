@@ -153,6 +153,56 @@ def calculate_indicators(df):
         volume.rolling(20).sum().replace(0, np.nan)
     )
 
+    # Anchored VWAP: re-anchor at the lowest low in the trailing 60 sessions.
+    # Each row uses only data available on or before that row (causal).
+    avwap = pd.Series(np.nan, index=data.index, dtype=float)
+    for i in range(len(data)):
+        start = max(0, i - 59)
+        window_low = low.iloc[start:i + 1]
+        if window_low.notna().any():
+            anchor_pos = int(np.nanargmin(window_low.to_numpy())) + start
+            pv = (typical.iloc[anchor_pos:i + 1] * volume.iloc[anchor_pos:i + 1]).sum()
+            vv = volume.iloc[anchor_pos:i + 1].sum()
+            if vv > 0:
+                avwap.iloc[i] = pv / vv
+    data["ANCHORED_VWAP_60L"] = avwap
+
+    # Accumulation/Distribution line and its 20-session EMA.
+    ad_multiplier = (((close - low) - (high - close)) /
+                     (high - low).replace(0, np.nan)).fillna(0)
+    data["AD_LINE"] = (ad_multiplier * volume).cumsum()
+    data["AD_LINE_EMA_20"] = data["AD_LINE"].ewm(span=20, adjust=False).mean()
+
+    # Relative volume; no forward data and no zero-volume substitution.
+    data["RELATIVE_VOLUME_20"] = (
+        volume / volume.rolling(20, min_periods=20).mean().replace(0, np.nan)
+    )
+
+    # Bollinger Band width and Keltner squeeze.
+    data["BB_WIDTH"] = (
+        (data["BB_UPPER"] - data["BB_LOWER"]) /
+        bb_mid.replace(0, np.nan)
+    )
+    keltner_mid = close.ewm(span=20, adjust=False).mean()
+    data["KELTNER_UPPER"] = keltner_mid + 1.5 * atr
+    data["KELTNER_LOWER"] = keltner_mid - 1.5 * atr
+    data["BB_KC_SQUEEZE"] = (
+        (data["BB_UPPER"] < data["KELTNER_UPPER"]) &
+        (data["BB_LOWER"] > data["KELTNER_LOWER"])
+    ).astype("boolean")
+    data["BB_WIDTH_PERCENTILE_120"] = data["BB_WIDTH"].rolling(
+        120, min_periods=40
+    ).rank(pct=True)
+
+    # Pullback quality: proximity to EMA20 in ATR units, in an established
+    # positive short/medium trend. This is a graded setup descriptor, not a buy.
+    ema20 = close.ewm(span=20, adjust=False).mean()
+    distance_atr = (close - ema20).abs() / atr.replace(0, np.nan)
+    proximity = (1 - distance_atr / 2.0).clip(0, 1)
+    trend_context = ((close > ema20).astype(float) +
+                     (ema20 > ema20.shift(5)).astype(float)) / 2
+    data["PULLBACK_QUALITY"] = proximity * trend_context
+
     # Supertrend (ATR multiplier = 3)
     midpoint = (high + low) / 2
     basic_upper = midpoint + 3 * atr
@@ -309,6 +359,16 @@ def calculate_indicators(df):
     data["DONCHIAN_MIDDLE_20"] = (
         data["DONCHIAN_UPPER_20"] + data["DONCHIAN_LOWER_20"]
     ) / 2
+
+    # Failed upside breakout: price trades above the prior 20-session
+    # ceiling intraday but fails to close above it. This is a warning flag.
+    prior_ceiling = data["DONCHIAN_UPPER_20"]
+    data["FAILED_UPSIDE_BREAKOUT"] = (
+        (high > prior_ceiling) & (close <= prior_ceiling)
+    ).astype("boolean")
+    data["CONFIRMED_UPSIDE_BREAKOUT"] = (
+        close > prior_ceiling
+    ).astype("boolean")
 
     data.replace([np.inf, -np.inf], np.nan, inplace=True)
     return data

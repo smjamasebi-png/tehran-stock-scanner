@@ -29,6 +29,13 @@ COMPONENT_DESCRIPTIONS = {
     "volume_expansion": "گسترش حجم معاملات",
     "cmf_positive": "جریان نقدینگی چایکین",
     "adx_trend_confirmed": "قدرت و جهت روند ADX/DI",
+    "anchored_vwap_support": "قیمت نسبت به VWAP لنگرشده",
+    "pullback_quality": "کیفیت پولبک در بستر روند",
+    "mfi_healthy": "تعادل شاخص جریان نقدینگی",
+    "squeeze_context": "فشردگی نوسان بولینگر/کلتنر",
+    "relative_volume": "حجم نسبی معاملات",
+    "obv_accumulation": "تأیید حجم با OBV",
+    "ad_accumulation": "انباشت/توزیع قیمت و حجم",
 }
 
 MAX_SCORE = 100
@@ -62,6 +69,9 @@ def _component_values(row):
         "ICHIMOKU_TENKAN", "ICHIMOKU_KIJUN", "SUPERTREND_DIRECTION",
         "SAR_DIRECTION", "ADX_14", "PLUS_DI_14", "MINUS_DI_14",
         "volume", "VOLUME_SMA_20", "CMF_20", "ROC_12",
+        "ANCHORED_VWAP_60L", "OBV", "OBV_EMA_20", "AD_LINE",
+        "AD_LINE_EMA_20", "RELATIVE_VOLUME_20", "MFI_14",
+        "BB_WIDTH_PERCENTILE_120", "PULLBACK_QUALITY",
     )}
     out = {}
     out["close_above_sma20"] = _ratio_grade(v["close"], v["SMA_20"], 0.03)
@@ -83,6 +93,8 @@ def _component_values(row):
         out["ichimoku_bullish"] = None
 
     st, sar = v["SUPERTREND_DIRECTION"], v["SAR_DIRECTION"]
+    out["anchored_vwap_support"] = _ratio_grade(v["close"], v["ANCHORED_VWAP_60L"], 0.035)
+
     out["trend_state_consensus"] = (
         (float(st > 0) + float(sar > 0)) / 2
         if st is not None and sar is not None else
@@ -98,6 +110,14 @@ def _component_values(row):
         max(0.0, min(1.0, 1.0 - abs(v["RSI_14"] - 60.0) / 45.0))
         if v["RSI_14"] is not None else None
     )
+    out["mfi_healthy"] = (
+        max(0.0, min(1.0, 1.0 - abs(v["MFI_14"] - 55.0) / 50.0))
+        if v["MFI_14"] is not None else None
+    )
+    out["squeeze_context"] = (
+        max(0.0, min(1.0, 1.0 - v["BB_WIDTH_PERCENTILE_120"]))
+        if v["BB_WIDTH_PERCENTILE_120"] is not None else None
+    )
     out["roc_positive"] = (
         _signed_grade(v["ROC_12"] / 100.0, 0.10)
         if v["ROC_12"] is not None else None
@@ -106,6 +126,19 @@ def _component_values(row):
         max(0.0, min(1.0, (v["volume"] / v["VOLUME_SMA_20"]) / 2.5))
         if v["volume"] is not None and v["VOLUME_SMA_20"] not in (None, 0) else None
     )
+    out["obv_accumulation"] = (
+        _signed_grade((v["OBV"] - v["OBV_EMA_20"]) / max(abs(v["OBV_EMA_20"]), 1.0), 0.05)
+        if v["OBV"] is not None and v["OBV_EMA_20"] is not None else None
+    )
+    out["ad_accumulation"] = (
+        _signed_grade((v["AD_LINE"] - v["AD_LINE_EMA_20"]) / max(abs(v["AD_LINE_EMA_20"]), 1.0), 0.05)
+        if v["AD_LINE"] is not None and v["AD_LINE_EMA_20"] is not None else None
+    )
+    out["relative_volume"] = (
+        max(0.0, min(1.0, v["RELATIVE_VOLUME_20"] / 2.0))
+        if v["RELATIVE_VOLUME_20"] is not None else None
+    )
+    out["pullback_quality"] = v["PULLBACK_QUALITY"]
     out["cmf_positive"] = (
         max(0.0, min(1.0, 0.5 + v["CMF_20"] / 0.4))
         if v["CMF_20"] is not None else None
@@ -124,10 +157,10 @@ def _component_values(row):
 FAMILY_COMPONENTS = {
     "trend": (
         "close_above_sma20", "sma20_above_sma50", "ema12_above_ema26",
-        "ichimoku_bullish", "trend_state_consensus",
+        "ichimoku_bullish", "trend_state_consensus", "anchored_vwap_support", "pullback_quality",
     ),
-    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive"),
-    "participation": ("volume_expansion", "cmf_positive"),
+    "momentum": ("macd_hist_positive", "rsi_healthy", "roc_positive", "mfi_healthy"),
+    "participation": ("volume_expansion", "relative_volume", "cmf_positive", "obv_accumulation", "ad_accumulation"),
     "trend_strength": ("adx_trend_confirmed",),
 }
 
@@ -189,8 +222,18 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
     else:
         rating = "weak"
 
+    latest = indicators.iloc[-1]
+    failed_breakout = latest.get("FAILED_UPSIDE_BREAKOUT")
+    confirmed_breakout = latest.get("CONFIRMED_UPSIDE_BREAKOUT")
+    quality_score = normalized
+    if quality_score is not None and failed_breakout is not None and not pd.isna(failed_breakout) and bool(failed_breakout):
+        quality_score = round(max(0.0, quality_score - 12.0), 2)
+    breakout_status = "failed_upside_breakout" if failed_breakout is not None and not pd.isna(failed_breakout) and bool(failed_breakout) else ("confirmed_upside_breakout" if confirmed_breakout is not None and not pd.isna(confirmed_breakout) and bool(confirmed_breakout) else "no_confirmed_breakout")
     return {
         "ready": ready, "score": normalized,
+        "signal_quality_score": quality_score,
+        "signal_quality_label": "not_calibrated" if quality_score is not None else "insufficient_data",
+        "breakout_status": breakout_status,
         "points": round(points, 2),
         "available_points": round(available_points, 2),
         "max_points": MAX_SCORE, "rating": rating,

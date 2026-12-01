@@ -15,6 +15,10 @@ def bullish_row():
         "SAR_DIRECTION": 1, "ADX_14": 25.0, "PLUS_DI_14": 30.0,
         "MINUS_DI_14": 12.0, "volume": 1500.0, "VOLUME_SMA_20": 1000.0,
         "CMF_20": 0.15, "ROC_12": 8.0,
+        "ANCHORED_VWAP_60L": 110.0, "OBV": 5000.0, "OBV_EMA_20": 4000.0,
+        "AD_LINE": 3000.0, "AD_LINE_EMA_20": 2500.0,
+        "RELATIVE_VOLUME_20": 1.5, "MFI_14": 60.0,
+        "BB_WIDTH_PERCENTILE_120": 0.2, "PULLBACK_QUALITY": 0.7,
     }])
 
 
@@ -24,6 +28,8 @@ def test_all_bullish_families_receive_a_high_but_not_automatic_maximum():
     assert 75 < result["score"] < 100
     assert result["available_points"] == MAX_SCORE
     assert result["rating"] == "strong"
+    assert result["signal_quality_score"] == result["score"]
+    assert result["signal_quality_label"] == "not_calibrated"
     assert all(result["family_scores"][name]["score"] < 100
                for name in ("trend", "momentum", "participation", "trend_strength"))
     assert sum(FAMILY_WEIGHTS.values()) == 100
@@ -57,7 +63,7 @@ def test_missing_indicators_are_not_counted_as_bearish():
     result = score_latest_signal(row)
     assert result["ready"] is True
     assert result["components"]["ichimoku_bullish"] is None
-    assert result["family_scores"]["trend"]["components_available"] == 4
+    assert result["family_scores"]["trend"]["components_available"] == 6
 
 
 def test_excluded_volume_rule_does_not_exclude_other_participation_evidence():
@@ -72,6 +78,16 @@ def test_insufficient_history_is_flagged():
     assert result["ready"] is False
     assert result["score"] is None
     assert result["rating"] == "insufficient_data"
+
+
+def test_failed_breakout_reduces_signal_quality_not_raw_technical_score():
+    row = bullish_row()
+    row["FAILED_UPSIDE_BREAKOUT"] = True
+    row["CONFIRMED_UPSIDE_BREAKOUT"] = False
+    result = score_latest_signal(row)
+    assert result["signal_quality_score"] == max(0.0, result["score"] - 12.0)
+    assert result["score"] > result["signal_quality_score"]
+    assert result["breakout_status"] == "failed_upside_breakout"
 
 
 def test_volume_average_uses_twenty_sessions():
@@ -91,6 +107,7 @@ if __name__ == "__main__":
         test_excluded_volume_rule_does_not_exclude_other_participation_evidence,
         test_insufficient_history_is_flagged,
         test_volume_average_uses_twenty_sessions,
+        test_failed_breakout_reduces_signal_quality_not_raw_technical_score,
     ):
         test()
     print("All grouped technical scoring tests passed.")
