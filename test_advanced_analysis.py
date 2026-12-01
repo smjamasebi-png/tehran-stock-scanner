@@ -3,7 +3,7 @@ import pandas as pd
 
 from data.advanced_analysis import (
     classify_market_regime, market_breadth, multi_timeframe_trend, relative_strength,
-    risk_diagnostics, volume_profile,
+    risk_diagnostics, volume_profile, _valid_ohlcv,
 )
 
 
@@ -80,3 +80,22 @@ def test_market_regime_requires_breadth_and_confirms_with_index_direction():
         {"tedpix": {"status": "available", "return_20d_pct": -3.0}},
     )["label"] == "bearish"
     assert classify_market_regime({"status": "unavailable"})["label"] == "unknown"
+
+
+def test_valid_ohlcv_avoids_sort_for_already_ordered_history(monkeypatch):
+    frame = history(80)
+
+    def unexpected_sort(*args, **kwargs):
+        raise AssertionError("sorted input should not invoke sort_values")
+
+    monkeypatch.setattr(pd.DataFrame, "sort_values", unexpected_sort)
+    result = _valid_ohlcv(frame)
+    assert result["date"].is_monotonic_increasing
+    assert len(result) == len(frame)
+
+
+def test_valid_ohlcv_sorts_unordered_history():
+    frame = history(80).sample(frac=1, random_state=7)
+    result = _valid_ohlcv(frame)
+    assert result["date"].is_monotonic_increasing
+    assert result["date"].is_unique
