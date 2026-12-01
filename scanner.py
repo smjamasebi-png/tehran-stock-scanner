@@ -733,14 +733,14 @@ def main():
             "points", "available_points",
         ]
         print(display[columns].to_string(index=False))
-        print("\\nTRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
+        print("\nTRADE PLAN, SIGNAL QUALITY AND RISK/REWARD")
         for _, item in display.iterrows():
             plan = item.get("trade_plan")
             quality = item.get("signal_quality_score")
             composite = item.get("composite_score")
             coverage = item.get("composite_coverage_pct")
             print(
-                f"\\n{item['symbol']} | technical={item.get('score')} | "
+                f"\n{item['symbol']} | technical={item.get('score')} | "
                 f"signal_quality={quality} ({item.get('signal_quality_label', 'unavailable')}) | "
                 f"composite={composite} | coverage={coverage}%"
             )
@@ -801,7 +801,7 @@ def main():
     fund_frame = scan_fund_universe(funds)
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
-    print("\\nFUND SCAN SUMMARY")
+    print("\nFUND SCAN SUMMARY")
     print("Fund units scanned:", fund_summary["fund_units_scanned"])
     print("Funds scored:", fund_summary["funds_scored"])
     print("Strong funds:", fund_summary["strong_funds"])
