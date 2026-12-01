@@ -160,6 +160,25 @@ def test_write_reports_preserves_structured_json_candidates():
             scanner.REPORT_DIR = original_report_dir
 
 
+def test_extract_horizon_history_cache_keeps_compact_history_for_all_symbols():
+    history = pd.DataFrame({
+        "date": list(range(1, 151)),
+        "close": [100.0 + i for i in range(150)],
+        "volume": [1000 + i for i in range(150)],
+        "high": [102.0 + i for i in range(150)],
+    })
+    rows = [
+        {"ins_code": "123", "_horizon_history": history},
+        {"ins_code": "456", "_horizon_history": history.tail(80)},
+    ]
+    cache = scanner.extract_horizon_history_cache(rows)
+    assert set(cache) == {"123", "456"}
+    assert len(cache["123"]) == 120
+    assert len(cache["456"]) == 80
+    assert list(cache["123"].columns) == ["date", "close", "volume"]
+    assert "_horizon_history" not in rows[0]
+
+
 def test_prune_indicator_cache_retains_only_top_ranked_frames():
     results = [
         {"symbol": "A", "score": 70, "available_points": 90, "_indicators": pd.DataFrame({"x": [1]})},
