@@ -159,6 +159,25 @@ def get_market_watch(instrument_types=(300,)):
     return df.reset_index(drop=True)
 
 
+def get_funds_by_type(fund_type: int) -> pd.DataFrame:
+    """Fetch TSETMC's dedicated fund registry for a verified fund category.
+
+    Current observed type codes used by the scanner: 5=commodity funds,
+    6=stock funds. This endpoint is separate from MarketWatch yVal values.
+    """
+    fund_type = int(fund_type)
+    if fund_type not in {5, 6}:
+        raise ValueError("Only verified target fund types 5 (commodity) and 6 (stock) are supported.")
+    url = f"{BASE_URL}/Fund/GetFunds/{fund_type}"
+    response = _http_get(url, timeout=(5, 15), endpoint="fund_list", instrument=fund_type)
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("funds") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError(f"TSETMC Fund/GetFunds/{fund_type} response has no funds list.")
+    return pd.DataFrame(rows)
+
+
 def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
     """دریافت و پاک‌سازی سابقه قیمت روزانه یک نماد"""
 
