@@ -234,7 +234,8 @@ def extract_horizon_history_cache(results: list[dict]) -> dict:
             code and isinstance(history, pd.DataFrame) and not history.empty
             and {"date", "close", "volume"}.issubset(history.columns)
         ):
-            cache[code] = history[["date", "close", "volume"]].tail(120).copy()
+            chart_columns = [column for column in ("date", "close", "high", "low", "volume") if column in history.columns]
+            cache[code] = history[chart_columns].tail(120).copy()
     return cache
 
 
@@ -1209,7 +1210,7 @@ def main():
                 stock_chart_candidates.append(candidate)
     print(f"STOCK_CHARTS_START: {len(stock_chart_candidates)} candidates", flush=True)
     stock_chart_report = generate_chart_pack(
-        stock_chart_candidates, chart_history_cache,
+        stock_chart_candidates, horizon_history_cache,
         REPORT_DIR / "charts" / "stocks", "stock",
         progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
             f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
