@@ -10,6 +10,7 @@ import pandas as pd
 TOP_STOCKS = 20
 READY_FOR_REVIEW = 10
 WATCHLIST = 5
+NO_ENTRY = 10
 
 FAMILY_COLUMNS = {
     "trend": "trend_score",
@@ -167,7 +168,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
     data = _prepare(scored)
 
     if data.empty:
-        top = ready = watch = data.copy()
+        top = ready = watch = no_entry = data.copy()
     else:
         top = data.head(TOP_STOCKS).copy()
         ready_mask = data.apply(
@@ -211,16 +212,31 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
             )
         )
         watch = data[watch_mask].head(WATCHLIST).copy()
+        # Explicit no-entry list: names failing core quality/technical gates.
+        # It is not simply the overflow from capped ready/watch lists.
+        no_entry_mask = (
+            (pd.to_numeric(data["score"], errors="coerce") < 60)
+            | ~data.get("rating", pd.Series("", index=data.index)).astype(str).str.lower().isin(["strong", "watch"])
+            | data.apply(lambda row: (
+                not _valid_trade_plan(row.get("trade_plan"))
+                or str(row.get("history_quality_status", "")).lower() != "verified"
+                or str(row.get("volume_audit_status", "")).lower() not in {"verified", "unverified", "unavailable"}
+                or float(row.get("available_points", 0) or 0) < 60
+            ), axis=1)
+        )
+        no_entry = data[no_entry_mask].head(NO_ENTRY).copy()
 
-    top, ready, watch = _rank(top), _rank(ready), _rank(watch)
+    top, ready, watch, no_entry = _rank(top), _rank(ready), _rank(watch), _rank(no_entry)
     files = {
         "top_20_stocks": folder / "top_20_stocks.csv",
         "ready_for_entry_review_10": folder / "ready_for_entry_review_10.csv",
         "watchlist_5": folder / "watchlist_5.csv",
+        "no_entry_10": folder / "no_entry_10.csv",
     }
     for key, frame in (("top_20_stocks", top),
                        ("ready_for_entry_review_10", ready),
-                       ("watchlist_5", watch)):
+                       ("watchlist_5", watch),
+                       ("no_entry_10", no_entry)):
         _csv_view(frame).to_csv(files[key], index=False, encoding="utf-8-sig")
 
     def names(frame):
@@ -282,11 +298,13 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
             "top_20_stocks": int(len(top)),
             "ready_for_entry_review_10": int(len(ready)),
             "watchlist_5": int(len(watch)),
+            "no_entry_10": int(len(no_entry)),
         },
         "files": {key: str(path) for key, path in files.items()},
         "lists": {
             "top_20_stocks": names(top),
             "ready_for_entry_review_10": names(ready),
             "watchlist_5": names(watch),
+            "no_entry_10": names(no_entry),
         },
     }
