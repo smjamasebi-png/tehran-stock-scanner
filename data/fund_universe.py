@@ -7,7 +7,9 @@ from data.market_data import get_funds_by_type
 
 
 def _normalize(value) -> str:
-    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
+        value = ""
+    text = str(value).strip().replace("ي", "ی").replace("ك", "ک")
     text = "".join(text.split())
     return text.translate(str.maketrans({
         "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4",
@@ -20,7 +22,14 @@ def _normalize(value) -> str:
 def _first(row: dict, names: tuple[str, ...]):
     for name in names:
         value = row.get(name)
-        if value not in (None, ""):
+        if value is None:
+            continue
+        try:
+            if pd.isna(value):
+                continue
+        except (TypeError, ValueError):
+            pass
+        if str(value).strip():
             return value
     return None
 
