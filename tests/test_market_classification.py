@@ -46,6 +46,13 @@ class Market3ClassificationTests(unittest.TestCase):
         self.assertTrue(tal.empty)
         self.assertEqual(len(unresolved), 1)
 
+    def test_third_market_title_is_not_misclassified_by_exchange_name(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCotTitle": "بازار سوم فرابورس"}])
+        regular, tal, unresolved, _ = classify_market3_instruments(frame)
+        self.assertTrue(regular.empty)
+        self.assertTrue(tal.empty)
+        self.assertEqual(len(unresolved), 1)
+
     def test_ambiguous_suffix3_is_not_silently_scored(self):
         frame = pd.DataFrame([{"symbol": "نامشخص3", "cgrValCotTitle": None}])
         regular, tal, unresolved, audit = classify_market3_instruments(frame)
