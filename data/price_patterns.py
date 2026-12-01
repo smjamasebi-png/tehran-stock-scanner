@@ -101,7 +101,7 @@ def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list
     """
     found = []
     close = _last_close(history)
-    if close is None or len(pivots) < 6:
+    if close is None or len(pivots) < 4:
         return found
 
     # Inspect several recent six-pivot windows rather than only the final six.
@@ -109,7 +109,9 @@ def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list
     # has already formed, while the 90-bar recency gate prevents stale counts.
     recent = pivots[-36:]
     last_bar = len(history) - 1
-    for offset in range(max(0, len(recent) - 18), len(recent) - 5):
+    impulse_start = max(0, len(recent) - 18)
+    impulse_end = max(impulse_start, len(recent) - 5)
+    for offset in range(impulse_start, impulse_end):
         p = recent[offset:offset + 6]
         if len(p) != 6 or last_bar - int(p[-1]["index"]) > 90:
             continue
