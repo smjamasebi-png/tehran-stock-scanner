@@ -1319,3 +1319,4 @@ if __name__ == "__main__":
         main()
     finally:
         faulthandler.cancel_dump_traceback_later()
+# CI trigger marker: request a fresh full-market regression scan for the current PR head.
