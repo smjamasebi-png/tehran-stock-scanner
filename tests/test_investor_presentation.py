@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from data.investor_presentation import _score_horizons, _paragraph
-from data.price_patterns import analyze_price_patterns
+from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
 class InvestorPresentationTests(unittest.TestCase):
@@ -43,6 +43,22 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn("ریسک یک‌درصدی", paragraph)
         self.assertIn("سناریوی صعودی", paragraph)
         self.assertIn("سناریوی نزولی", paragraph)
+
+
+    def test_elliott_abc_correction_is_reported_only_after_b_pivot_reclaim(self):
+        history = pd.DataFrame({"close": np.full(100, 115.0)})
+        pivots = [
+            {"index": 10, "kind": "L", "price": 80.0},
+            {"index": 20, "kind": "H", "price": 120.0},
+            {"index": 30, "kind": "L", "price": 100.0},
+            {"index": 40, "kind": "H", "price": 112.0},
+            {"index": 50, "kind": "L", "price": 86.0},
+        ]
+        found = detect_elliott_candidates(history, pivots)
+        abc = [x for x in found if x["name"] == "bullish_elliott_abc_correction"]
+        self.assertEqual(len(abc), 1)
+        self.assertEqual(abc[0]["status"], "confirmed_candidate")
+        self.assertEqual(abc[0]["trigger"], 112.0)
 
     def test_elliott_diagnostics_are_explicit_when_no_count_exists(self):
         n = 120
