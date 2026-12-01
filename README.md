@@ -160,3 +160,26 @@ unavailable sector index series is fabricated.
   sector/index constituents, and a complete point-in-time cancellation history
   are not available from the current data sources. These cannot be honestly
   marked as resolved without additional historical data.
+
+
+## Advanced confirmation signals (December 2026)
+
+The technical engine adds a causal 60-session lowest-low anchored VWAP, OBV and
+Accumulation/Distribution trend, relative volume, MFI, Bollinger Band width
+percentile, Bollinger/Keltner squeeze context, ATR-normalized pullback quality,
+and a prior-20-session failed/confirmed breakout flag. ADX/DMI, OBV, MFI and
+CMF were already present and are now combined more explicitly in capped evidence
+families to reduce double-counting.
+
+The raw technical score remains distinct from `signal_quality_score`. A detected
+failed upside breakout applies a conservative 12-point quality penalty without
+rewriting the underlying technical score. Squeeze is context, not a directional
+signal; a release requires subsequent price confirmation. The anchored VWAP is
+an OHLCV approximation anchored to the lowest low in the trailing 60 sessions,
+not a user-selected event anchor or tick-level VWAP. Absorption/order-book
+interpretations are not inferred from daily OHLCV alone.
+
+Signal quality is explicitly **not calibrated as a probability of profit**.
+Any future probability label requires leakage-safe, out-of-sample, multi-symbol
+walk-forward calibration and adequate sample size. The added features are
+diagnostic until the new walk-forward comparison is completed.
