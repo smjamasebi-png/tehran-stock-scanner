@@ -16,6 +16,7 @@ import pandas as pd
 
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.market_data import get_daily_history
+from execution_model import apply_liquidity_execution_audit
 
 REPORT_DIR = Path("reports")
 DEFAULT_MAX_PER_UNIVERSE = 0
@@ -113,6 +114,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                             all_composite_buckets.append({**bucket, "symbol": item["symbol"], "ins_code": item["ins_code"]})
                         result["composite_score_walk_forward"] = composite_result.get("audit", {})
                 for trade in result.get("trades", []):
+                    trade.update(apply_liquidity_execution_audit(trade, history))
                     trade["symbol"] = item["symbol"]
                     trade["ins_code"] = item["ins_code"]
                 for summary in result.get("summary", []):
@@ -161,13 +163,15 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         staged_frame = staged_frame.dropna(subset=["staged_gross_return_pct"])
         for (instrument_type, horizon), group in staged_frame.groupby(["instrument_type", "horizon_sessions"]):
             gross = pd.to_numeric(group["staged_gross_return_pct"], errors="coerce").dropna()
+            liquidity_gross = pd.to_numeric(group.get("liquidity_adjusted_gross_return_pct"), errors="coerce")
             for cost_bps in (50, 100, 150, 200):
-                net = gross - cost_bps / 100.0
+                net = liquidity_gross.dropna() - cost_bps / 100.0
                 cost_sensitivity_rows.append({
                     "instrument_type": instrument_type,
                     "horizon_sessions": int(horizon),
                     "cost_bps_round_trip": cost_bps,
                     "observations": int(len(net)),
+                    "execution_model": "1% of 20-session ADV position; 1% daily-volume participation; unfilled shares receive zero P&L",
                     "mean_net_return_pct": round(float(net.mean()), 4) if len(net) else None,
                     "median_net_return_pct": round(float(net.median()), 4) if len(net) else None,
                     "win_rate_pct": round(float((net > 0).mean() * 100), 2) if len(net) else None,
@@ -182,6 +186,9 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                 "median_staged_net_return_pct": round(float(net.median()), 4) if len(net) else None,
                 "win_rate_pct": round(float((net > 0).mean() * 100), 2) if len(net) else None,
                 "stop_exit_pct": round(float((group["staged_exit_reason"] == "stop").mean() * 100), 2),
+                "mean_liquidity_adjusted_gross_return_pct": round(float(liquidity_gross.mean()), 4) if liquidity_gross.notna().any() else None,
+                "mean_fill_ratio_pct": round(float(pd.to_numeric(group["liquidity_fill_ratio_pct"], errors="coerce").mean()), 2) if "liquidity_fill_ratio_pct" in group else None,
+                "incomplete_fill_pct": round(float((pd.to_numeric(group["liquidity_unfilled_weight_pct"], errors="coerce") > 0).mean() * 100), 2) if "liquidity_unfilled_weight_pct" in group else None,
                 "assumption": "daily OHLC; stop first on same-bar stop/target; gap stop at open; target at limit; 40/30/30 at 2R/3R/4R",
             })
     staged_summary_path = REPORT_DIR / "backtest_staged_exit_summary.csv"
@@ -231,7 +238,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "entry": "next session open",
             "baseline_exit": "close after N holding sessions",
             "staged_exit": "40/30/30 at 2R/3R/4R; ATR(14)*1.5 initial stop; same-bar stop-first; gap stop at open; target at limit; remaining size at horizon close",
-            "staged_exit_note": "OHLC bar simulation is conservative but cannot model intraday path, price-limit queues, order-book depth or partial real-world fills.",
+            "staged_exit_note": "OHLC bar simulation is conservative but cannot model intraday path, price-limit queues, order-book depth or exchange priority. A separate normalized liquidity audit uses a 1% of 20-session ADV reference position and 1% daily-volume participation cap; unfilled quantity receives zero credited P&L.",
             "cost_sensitivity_bps": [50, 100, 150, 200],
         },
         "processed_instruments": processed,
