@@ -500,6 +500,49 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
             "multi_horizon_csv": str(horizon_csv_path), "summary": summary}
 
 
+def _normalize_fund_text(value) -> str:
+    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    return " ".join(text.split())
+
+
+def filter_target_funds(funds: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Keep only equity, leveraged, and saffron commodity funds.
+
+    Classification is deliberately conservative and uses TSETMC symbol/name
+    metadata. Unknown fund types are excluded rather than silently ranked.
+    """
+    if funds is None or funds.empty:
+        return (funds.copy() if isinstance(funds, pd.DataFrame) else pd.DataFrame()), {
+            "input_count": 0, "included_count": 0, "excluded_count": 0,
+            "included_by_type": {"equity": 0, "leveraged": 0, "saffron": 0},
+        }
+    included, types = [], {"equity": 0, "leveraged": 0, "saffron": 0}
+    for index, row in funds.iterrows():
+        symbol = _normalize_fund_text(row.get("symbol", ""))
+        name = _normalize_fund_text(row.get("name", ""))
+        label = f"{symbol} {name}"
+        if "زعفران" in label:
+            kind = "saffron"
+        elif "اهرم" in label:
+            kind = "leveraged"
+        elif any(term in label for term in ("سهامی", "سهامى", "در سهام", "اوراق بهادار سهام")):
+            kind = "equity"
+        else:
+            continue
+        included.append(index)
+        types[kind] += 1
+    selected = funds.loc[included].copy().reset_index(drop=True)
+    audit = {
+        "input_count": int(len(funds)),
+        "included_count": int(len(selected)),
+        "excluded_count": int(len(funds) - len(selected)),
+        "included_by_type": types,
+        "classification_method": "conservative_symbol_name_keyword_match",
+        "excluded_policy": "unknown_or_non_equity_fund_types_excluded",
+    }
+    return selected, audit
+
+
 def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
     """Scan yVal=303 investment units independently with bounded parallel requests."""
     if funds.empty:
@@ -697,10 +740,13 @@ def main():
     # Keep the existing, tested technical scorer restricted to common stocks.
     # Rights and funds remain visible in universe counts for their own scorers.
     market = all_instruments[all_instruments["yVal"] == COMMON_STOCK_YVAL].copy().reset_index(drop=True)
-    funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
+    all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
+    funds, fund_universe_filter = filter_target_funds(all_funds)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
     print(f"Common stocks queued for technical scoring: {len(market)}")
+    print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
+    print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
     # Fetch benchmark histories once per run, not once per stock. Index volume may
     # be zero, so relative-strength validation intentionally uses date and close only.
