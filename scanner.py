@@ -48,11 +48,37 @@ FUND_UNIT_YVAL = 303
 REPORT_DIR = Path("reports")
 
 
+def split_tal_instruments(instruments: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Separate TSETMC market-3 TAL rows from ordinary common-stock instruments.
+
+    The current TSETMC convention identifies TAL instruments with a trailing
+    market digit 3 (e.g. کاذر3). These are separate trading instruments and
+    must not be mixed into ordinary continuous-market price/volume analysis.
+    The original rows are returned unchanged in the second frame for audit.
+    """
+    if instruments is None or instruments.empty or "symbol" not in instruments.columns:
+        empty = instruments.iloc[0:0].copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame()
+        return (instruments.copy() if isinstance(instruments, pd.DataFrame) else pd.DataFrame(), empty)
+    symbols = instruments["symbol"].fillna("").astype(str).str.strip()
+    tal_mask = symbols.str[-1].isin(["3", "۳", "٣"])
+    return instruments.loc[~tal_mask].copy(), instruments.loc[tal_mask].copy()
+
+
 def count_instrument_universes(instruments: pd.DataFrame) -> dict:
-    """Count TSETMC asset types without conflating facility rights and fund units."""
+    """Count asset types and separately identify current market-3 TAL rows."""
     yval = pd.to_numeric(instruments["yVal"], errors="coerce")
+    common_mask = yval == COMMON_STOCK_YVAL
+    symbols = (
+        instruments["symbol"].fillna("").astype(str).str.strip()
+        if "symbol" in instruments.columns
+        else pd.Series("", index=instruments.index, dtype="object")
+    )
+    tal_mask = symbols.str[-1].isin(["3", "۳", "٣"])
+    tal_common = common_mask & tal_mask
     return {
-        "common_stocks": int((yval == COMMON_STOCK_YVAL).sum()),
+        "common_stocks": int(common_mask.sum()),
+        "regular_common_stocks": int((common_mask & ~tal_mask).sum()),
+        "tal_market_instruments": int(tal_common.sum()),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
         "fund_units": int((yval == FUND_UNIT_YVAL).sum()),
@@ -60,7 +86,6 @@ def count_instrument_universes(instruments: pd.DataFrame) -> dict:
             COMMON_STOCK_YVAL, RIGHTS_YVAL, FACILITY_RIGHT_YVAL, FUND_UNIT_YVAL
         ])).sum()),
     }
-
 
 def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Audit, deduplicate, and retain usable daily OHLCV rows."""
@@ -780,14 +805,22 @@ def main():
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
     universe_counts = count_instrument_universes(all_instruments)
-    # Keep the existing, tested technical scorer restricted to common stocks.
-    # Rights and funds remain visible in universe counts for their own scorers.
-    market = all_instruments[all_instruments["yVal"] == COMMON_STOCK_YVAL].copy().reset_index(drop=True)
+    # TAL is a separate market-3 instrument, not an ordinary continuous-market
+    # trade. Split its market-3 ticker rows before any daily-history scoring.
+    # Keep the rows available as a separate audit universe; do not merge their
+    # prices or volumes into the underlying regular-market ticker.
+    common_stock_universe = all_instruments[
+        all_instruments["yVal"] == COMMON_STOCK_YVAL
+    ].copy().reset_index(drop=True)
+    market, tal_market = split_tal_instruments(common_stock_universe)
+    market = market.reset_index(drop=True)
+    tal_market = tal_market.reset_index(drop=True)
     all_funds = all_instruments[all_instruments["yVal"] == FUND_UNIT_YVAL].copy().reset_index(drop=True)
     funds, fund_universe_filter = filter_target_funds(all_funds)
     print(f"All typed market-watch instruments received: {len(all_instruments)}")
     print("Instrument universes:", universe_counts)
-    print(f"Common stocks queued for technical scoring: {len(market)}")
+    print(f"Common stocks queued for technical scoring (excluding TAL): {len(market)}")
+    print(f"TAL market-3 instruments isolated from regular scoring: {len(tal_market)}")
     print("TARGET FUND FILTER:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
 
