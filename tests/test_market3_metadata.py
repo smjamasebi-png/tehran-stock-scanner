@@ -12,13 +12,13 @@ class Market3MetadataTests(unittest.TestCase):
         ])
         def lookup(symbol):
             return [
-                {"insCode": "123", "cgrValCotTitle": "بازار اول", "flowTitle": "بورس"},
+                {"insCode": "123", "cgrValCotTitle": "", "cgrValCot": "N1", "flowTitle": "بورس"},
                 {"insCode": "999", "cgrValCotTitle": "معاملات پایانی"},
             ]
         enriched, audit = enrich_market3_metadata(frame, lookup)
-        self.assertEqual(enriched.loc[0, "cgrValCotTitle"], "بازار اول")
+        self.assertEqual(enriched.loc[0, "cgrValCot"], "N1")
         self.assertEqual(enriched.loc[1, "cgrValCotTitle"], "")
-        self.assertEqual(audit["metadata_titles_recovered"], 1)
+        self.assertEqual(audit["metadata_codes_recovered"], 1)
         self.assertEqual(audit["no_exact_match"], 1)
 
     def test_does_not_query_non_suffix3_or_existing_metadata(self):
