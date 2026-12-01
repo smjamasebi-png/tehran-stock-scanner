@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - diagnostic/universe-coverage
+    paths:
+      - 'scanner.py'
+      - 'data/**'
+      - 'requirements.txt'
+      - '.github/workflows/full-universe-scanner-diagnostic.yml'
   workflow_dispatch:
 
 concurrency:
@@ -39,6 +44,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 10
         run: python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
+      - name: Compile Python sources
+        run: python -m compileall -q scanner.py data scripts
       - name: Verify numerical stack and worker limit
         run: |
           python - <<'PY'
