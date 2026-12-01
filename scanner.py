@@ -501,7 +501,14 @@ def scan_fund_universe(funds: pd.DataFrame) -> pd.DataFrame:
                                 "score": None, "rating": "error",
                                 "error": f"{type(exc).__name__}: {exc}"})
             if completed % 10 == 0 or completed == total:
-                print(f"Fund progress: {completed}/{total}", flush=True)
+                partial_funds = pd.DataFrame(results)
+                _write_fund_reports(partial_funds)
+                _write_scan_progress(
+                    "fund_history_scan",
+                    completed=completed, total=total,
+                    scored=int(partial_funds["score"].notna().sum()),
+                )
+                print(f"Fund progress: {completed}/{total}; partial fund reports saved", flush=True)
     return pd.DataFrame(results)
 
 def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: dict | None = None, market_context: dict | None = None) -> dict:
