@@ -230,6 +230,7 @@ def calculate_indicators(df):
     close_values = close.to_numpy(dtype=float, copy=True)
     high_values = high.to_numpy(dtype=float, copy=True)
     low_values = low.to_numpy(dtype=float, copy=True)
+    midpoint = (high + low) / 2
     basic_upper_values = (midpoint + 3 * atr).to_numpy(dtype=float, copy=True)
     basic_lower_values = (midpoint - 3 * atr).to_numpy(dtype=float, copy=True)
 
