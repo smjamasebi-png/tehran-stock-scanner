@@ -1,5 +1,5 @@
 requests
-pandas
-numpy
+pandas==2.2.3
+numpy==2.2.6
 openpyxl
-matplotlib
+matplotlib==3.10.8
