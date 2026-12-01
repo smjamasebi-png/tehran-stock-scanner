@@ -3,12 +3,12 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from data.investor_presentation import _score_horizons, _paragraph, _indicator_snapshot, _indicator_interpretation
+from data.investor_presentation import (_score_technical_lookbacks, _score_trade_horizons,\n    _score_multi_timeframe_structure, _paragraph, _indicator_snapshot, _indicator_interpretation)
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
 class InvestorPresentationTests(unittest.TestCase):
-    def test_multi_horizon_scorecard_exposes_all_requested_windows(self):
+    def test_chart_lookbacks_are_separate_from_actual_trading_horizons(self):
         dates = pd.bdate_range("2001-01-01", periods=6500)
         close = 100 + np.arange(len(dates), dtype=float) * 0.1 + 5 * np.sin(np.arange(len(dates)) / 20)
         frame = pd.DataFrame({
@@ -19,23 +19,31 @@ class InvestorPresentationTests(unittest.TestCase):
             "close": close,
             "volume": np.full(len(dates), 100000.0),
         })
-        rows = _score_horizons(frame)
+        rows = _score_technical_lookbacks(frame)
         self.assertEqual(
-            [x["horizon"] for x in rows],
+            [x["lookback"] for x in rows],
             ["1w", "1m", "3m", "6m", "1y", "3y", "5y", "10y", "15y", "20y"],
         )
-        self.assertIsNotNone(next(x for x in rows if x["horizon"] == "20y")["score"])
+        self.assertIsNotNone(next(x for x in rows if x["lookback"] == "20y")["score"])
         self.assertTrue(all(x.get("score") is None or 0 <= x["score"] <= 100 for x in rows))
-        weekly = next(x for x in rows if x["horizon"] == "1w")
-        monthly = next(x for x in rows if x["horizon"] == "1m")
+        weekly = next(x for x in rows if x["lookback"] == "1w")
+        monthly = next(x for x in rows if x["lookback"] == "1m")
         self.assertEqual(weekly["status"], "diagnostic")
         self.assertEqual(weekly["bars"], 5)
         self.assertEqual(weekly["sampling_interval"], "daily")
         self.assertEqual(monthly["bars"], 20)
         self.assertEqual(monthly["sampling_interval"], "daily")
-        long_term = next(x for x in rows if x["horizon"] == "3y")
+        long_term = next(x for x in rows if x["lookback"] == "3y")
         self.assertEqual(long_term["sampling_interval"], "weekly")
         self.assertTrue(all(0 < x["score"] < 100 for x in rows if x.get("score") is not None))
+        trade_rows = _score_trade_horizons(frame)
+        self.assertEqual([x["trade_horizon"] for x in trade_rows],
+                         ["short_term_1_2w", "medium_term_3_6m"])
+        self.assertEqual([x["window_bars"] for x in trade_rows], [10, 120])
+        self.assertTrue(all(x["status"] == "diagnostic" for x in trade_rows))
+        mtf = _score_multi_timeframe_structure(frame)
+        self.assertEqual(mtf["available_timeframes"], 3)
+        self.assertIn(mtf["alignment"], {"aligned_bullish", "aligned_bearish", "mixed"})
 
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
@@ -45,9 +53,18 @@ class InvestorPresentationTests(unittest.TestCase):
             "fibonacci": {"retracements": []},
             "trade_plan": {"breakout_retest_zone_low": 990, "breakout_retest_zone_high": 1010, "breakout_trigger": 1020, "breakout_stop_loss": 970, "breakout_target_1_zone_low": 1060, "breakout_target_1_zone_high": 1070, "breakout_target_2_zone_low": 1100, "breakout_target_2_zone_high": 1110, "breakout_reward_risk_target_1": 2.0, "breakout_reward_risk_target_2": 3.0, "support_20": 950, "resistance_20": 1050, "atr_14": 20, "pullback_entry_status": "available"},
         }
-        paragraph = _paragraph(candidate, [{"horizon": "20y", "score": None}])
+        paragraph = _paragraph(
+            candidate,
+            [{"lookback": "20y", "sampling_interval": "monthly", "score": None}],
+            [{"label": "کوتاه‌مدت (۱ تا ۲ هفته)", "score": 65},
+             {"label": "میان‌مدت (۳ تا ۶ ماه)", "score": 70}],
+            {"score": 68, "alignment": "mixed"},
+        )
         self.assertIn("شمارش موج ایمپالس معتبر شناسایی نشده", paragraph)
         self.assertIn("20y=داده ناکافی", paragraph)
+        self.assertIn("کوتاه‌مدت (۱ تا ۲ هفته)=65.0/۱۰۰", paragraph)
+        self.assertIn("پنجره‌های بررسی نمودار", paragraph)
+        self.assertIn("هم‌جهتی mixed", paragraph)
         self.assertIn("حمایت ۲۰جلسه‌ای", paragraph)
         self.assertIn("ریسک یک‌درصدی", paragraph)
         self.assertIn("سناریوی صعودی", paragraph)
