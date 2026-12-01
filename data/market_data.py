@@ -215,7 +215,7 @@ def get_instrument_search(query):
     encoded_query = quote(str(query).strip(), safe="")
     url = f"{BASE_URL}/Instrument/GetInstrumentSearch/{encoded_query}"
     response = _http_get(
-        url, timeout=(5, 12), endpoint="instrument_search", instrument=query
+        url, timeout=(3, 6), endpoint="instrument_search", instrument=query
     )
     response.raise_for_status()
     payload = response.json()
