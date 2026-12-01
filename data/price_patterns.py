@@ -7,7 +7,6 @@ an unconfirmed pattern is never presented as a completed signal.
 from __future__ import annotations
 
 import math
-import numpy as np
 import pandas as pd
 
 
@@ -44,9 +43,19 @@ def _pivots(history: pd.DataFrame, window: int = 3) -> list[dict]:
 def _line_slope(points: list[dict]) -> float:
     if len(points) < 2:
         return 0.0
-    x = np.array([p["index"] for p in points], dtype=float)
-    y = np.array([p["price"] for p in points], dtype=float)
-    return float(np.polyfit(x, y, 1)[0])
+    # Scalar least-squares regression avoids an unnecessary native LAPACK call.
+    x = [float(p["index"]) for p in points]
+    y = [float(p["price"]) for p in points]
+    x_mean = sum(x) / len(x)
+    y_mean = sum(y) / len(y)
+    denominator = sum((value - x_mean) ** 2 for value in x)
+    if denominator <= 0:
+        return 0.0
+    numerator = sum(
+        (x_value - x_mean) * (y_value - y_mean)
+        for x_value, y_value in zip(x, y)
+    )
+    return numerator / denominator
 
 
 def _pattern(name: str, direction: str, status: str, confidence: float,
