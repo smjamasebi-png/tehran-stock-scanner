@@ -419,3 +419,52 @@ isolation. Do not make additional broad changes or merge experimental PRs.
   then run the full scanner. If the crash persists, use the new exact
   instrument/stage and stack to isolate the next NumPy/pandas reduction.
   Preserve the 30-minute scanner limit and do not merge experimental PRs.
+
+
+## Continuity checkpoint — 2026-12-01 (indicator cleanup mitigation, commit 392cb27)
+
+- Default-branch code commit:
+  `392cb272d32bbd355009a419efa7b4b6f6213ef3` —
+  `Avoid frame-wide pandas replace in indicator cleanup`.
+- Re-inspection of failed full scan
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46620248016
+  confirms exit code 139 after 576/674 common-stock instruments. The last
+  symbol was `دتماد`; the last breadcrumb was `indicators_start`.
+  The faulthandler dump points to
+  `pandas/core/internals/managers.py:363 in apply`. The indicator function's
+  final `data.replace([np.inf, -np.inf], np.nan, inplace=True)` is therefore
+  the strongest current suspect because DataFrame-wide replace uses pandas'
+  internal manager apply path. This is a strong code-path match, not yet
+  conclusive proof of root cause.
+- Focused mitigation in `data/indicators.py`: replaced the frame-wide
+  DataFrame.replace call with scalar infinity checks per column and writes
+  back only columns containing actual infinities. No indicator or scoring
+  feature was removed or reweighted.
+- On commit `392cb272d32bbd355009a419efa7b4b6f6213ef3`, verified:
+  - Indicator Tests run
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46622863930
+    — success.
+  - Test Market Data run
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46622863865
+    — success.
+  - Technical Scoring Tests run
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46622863536
+    — success, including scanner pipeline, advanced analysis, patterns,
+    backtest and chart/report test steps.
+  - Full scanner run
+    https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46622863549
+    — still in progress at checkpoint time; job ID `142556872231`.
+    Setup, dependency installation and TSETMC connection probe succeeded;
+    `Run market scanner` remains in progress. Logs/artifact are not yet
+    available until the job finishes.
+- Do not mark the crash fixed until this full-market run completes and the
+  expected stock/fund reports and downstream stages are verified.
+- Keep the 30-minute scanner-step limit. Keep block/canceled-trade work
+  lightweight and secondary. Do not merge PR #1 or PR #4 without explicit
+  approval.
+
+### Next action
+Inspect run `46622863549` after completion. If it succeeds, verify all 674
+common stocks, only the requested fund groups, report contents, and total
+runtime. If it fails, capture the new last symbol/stage and stack before
+making another code change.
