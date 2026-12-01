@@ -364,6 +364,11 @@ def validate_trade_volume(result: dict) -> dict:
         signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
         result.update({
             "score": signal["score"],
+            "signal_quality_score": signal["signal_quality_score"],
+            "signal_quality_label": signal["signal_quality_label"],
+            "signal_quality_calibration": signal["signal_quality_calibration"],
+            "signal_quality_method": signal["signal_quality_method"],
+            "breakout_status": signal["breakout_status"],
             "rating": signal["rating"],
             "points": signal["points"],
             "available_points": signal["available_points"],
