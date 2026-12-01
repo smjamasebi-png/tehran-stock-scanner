@@ -237,3 +237,89 @@ Next action:
   current default-branch checkout and record the actual result. If the run
   still exits 139, use the emitted `SYMBOL_STAGE` breadcrumbs to identify the
   last completed instrument/stage before attempting another code change.
+
+## Continuity checkpoint — 2026-12-01 (run 102)
+
+This section supersedes earlier "latest run" statements above where they conflict.
+
+### Verified repository state
+- Default branch HEAD: `3ed4cba3ee3b472a1d15f118a4406007bfe3ac4b`
+  — `Avoid native linear algebra in per-symbol pattern analysis`.
+- Changed file: `data/price_patterns.py`; `_line_slope` now uses scalar
+  least-squares arithmetic rather than `numpy.polyfit`.
+- PR #1 remains open, draft, and unmerged:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/1
+  Head: `59dd6c5e2992a92e526ca6365ff43f27b5711e27`.
+- PR #4 was observed open and unmerged in the previous checkpoint. Recheck
+  before any PR action. Do not merge either PR without explicit approval.
+- The scoring and market-data test workflows triggered by commit
+  `3ed4cba` completed successfully. These are unit/integration test workflows,
+  not a successful full-market scanner run.
+
+### Full scanner run 102 — verified failure
+- Run: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46616667295
+- Run ID: `46616667295`; job ID: `142535455299`.
+- Commit tested: `3ed4cba3ee3b472a1d15f118a4406007bfe3ac4b`.
+- Conclusion: **failure**, exit code 139 (Segmentation fault).
+- TSETMC connection probe, dependency installation, and artifact upload succeeded.
+- Scan had processed about 166 of 673 stock instruments when it crashed.
+- Last logged instrument: `خمحركه`; last stage: `patterns_start`.
+- The faulthandler emitted `Timeout (0:05:00)!` and a Python stack in
+  `pandas/core/dtypes/missing.py::_isna_array`. This is the configured
+  `faulthandler.dump_traceback_later(300, repeat=True)` diagnostic dump in
+  scanner.py, not evidence that the GitHub job itself has a 5-minute timeout.
+  The actual scanner step timeout in `.github/workflows/main.yml` is 30
+  minutes (the enclosing job timeout is 40 minutes).
+- The scalar slope change did **not** eliminate the crash. Do not repeat that
+  hypothesis as a confirmed root cause. Investigate the pandas missing-value
+  operation and the full call path in `analyze_price_patterns` /
+  `data/price_patterns.py`; reproduce with the exact instrument history if
+  possible. Do not remove Elliott/classical pattern analysis as a shortcut.
+- Artifact `tehran-stock-screener-reports`, ID `15471552276`, uploaded
+  successfully; URL:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46616667295/artifacts/15471552276
+  Retention expires 2026-12-15. Inspect/download it before expiry.
+
+### Permanent cross-chat continuity protocol
+- This file, `PROJECT_STATUS.md`, is the canonical handoff source. Do not rely
+  solely on chat memory or screenshots.
+- At the start of every new conversation: read this file first, then verify
+  current default-branch HEAD, open PRs, and latest relevant workflow run(s)
+  directly in GitHub before editing.
+- At the end of every meaningful work session or code/test milestone: update
+  this file in the same repository with exact commit SHA, run ID and URL,
+  conclusion, test scope, artifact IDs/expiry, decisions, unresolved issues,
+  and the single next action. Commit the update.
+- Keep a concise chronological checkpoint; do not overwrite earlier findings
+  that explain why a decision was made. Mark superseded facts explicitly.
+- Every code change must be committed to GitHub. Avoid uncommitted/local-only
+  work. Experimental changes remain on separate branches/PRs until reviewed.
+- If chat limits force a move, the user can start the new chat with:
+  "ادامه پروژه اسکن بورس تهران را از فایل PROJECT_STATUS.md در مخزن
+  smjamasebi-png/tehran-stock-scanner ادامه بده. ابتدا فایل را کامل بخوان،
+  آخرین commit و وضعیت Actions و PRها را مستقیم بررسی کن، و دقیقاً از بخش
+  Next actions / آخرین Continuity checkpoint ادامه بده. هیچ موردی را دوباره
+  از من نپرس مگر واقعاً در مخزن یا سوابق موجود نباشد. هیچ PR آزمایشی را بدون
+  اجازه من merge نکن."
+- A GitHub checkpoint preserves project decisions, code, test evidence, and
+  work state across chats; it cannot preserve the full chat transcript or
+  guarantee uninterrupted tool availability. The repository record is the
+  source of truth.
+
+### Next actions — ordered
+1. Download and inspect artifact `15471552276` while it is retained; record
+   report contents and whether any partial output is safe/useful.
+2. Trace the exact pandas call path from `analyze_price_patterns(history)`
+   for `خمحركه`, focusing on `pd.to_numeric`, missing-value checks, Series
+   dtypes, and any nullable/object values. Build a deterministic regression
+   fixture from the failing instrument history if source data is available.
+3. Reproduce the pattern-analysis call in isolation and run it repeatedly;
+   capture Python/pandas/numpy versions and traceback. Change only the
+   demonstrated failing operation; preserve all analysis layers.
+4. Keep scanner step timeout at 30 minutes. Do not confuse the 5-minute
+   faulthandler diagnostic interval with a job timeout.
+5. After a focused fix, run relevant unit tests, then a full scanner run. Only
+   mark stability fixed after the full scanner and required artifacts complete.
+6. Resume the outstanding 33-case trade-history audit, block-trade separation,
+   canceled/unknown status validation, and fund/report verification as listed
+   above.
