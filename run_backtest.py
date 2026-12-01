@@ -1,8 +1,8 @@
 """Run the walk-forward backtest on the latest independent scanner shortlists.
 
-The initial production integration intentionally starts with a bounded sample
-(top N stocks and top N funds) so the first live run can validate data coverage,
-runtime and report quality before expanding to the whole market.
+The runner evaluates every instrument in the current stock and fund shortlist
+when max_per_universe=0. This is broader than a tiny pilot sample, but it is
+still shortlist-based and must not be described as a full-market backtest.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from data.backtest import run_walk_forward_backtest, run_composite_score_walk_fo
 from data.market_data import get_daily_history
 
 REPORT_DIR = Path("reports")
-DEFAULT_MAX_PER_UNIVERSE = 5
+DEFAULT_MAX_PER_UNIVERSE = 0
 DEFAULT_LOOKBACK = 250
 # A configurable 1% round-trip stress assumption; not a claim about exact broker fees.
 DEFAULT_ROUND_TRIP_COST_BPS = 100
@@ -158,6 +158,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "selection": {
             "source": "latest scanner shortlist artifacts",
             "max_per_universe": max_per_universe,
+            "universe_scope": "all rows in current stock/fund shortlist" if max_per_universe == 0 else "top N rows per shortlist",
             "stock_instruments": len(universes["stock"]),
             "fund_instruments": len(universes["fund"]),
             "lookback_sessions": lookback,
@@ -183,7 +184,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "audits": audits,
         "errors": errors,
         "interpretation_warnings": [
-            "This first integration tests the latest technical-stock and fund shortlists, not the full market universe.",
+            "This run tests every row in the latest technical-stock and fund shortlists, not the full market universe.",
             "Shortlist selection introduces selection bias; these results must not be presented as an unbiased market-wide strategy backtest.",
             "TSETMC historical daily bars do not independently prove that all canceled trades were removed from every historical session.",
             "Block trades are not merged into regular-session volume; historical block/cancellation reconciliation remains a separate data-quality task.",
