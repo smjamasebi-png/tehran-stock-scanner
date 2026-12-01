@@ -25,6 +25,9 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONFAULTHANDLER: '1'
     steps:
       - name: Get source code
         uses: actions/checkout@v4
@@ -51,11 +54,28 @@ jobs:
 
       - name: Run market scanner
         timeout-minutes: 75
-        run: python scanner.py
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          started=$(date -u +%s)
+          echo "SCANNER_STAGE_START: $(date -u --iso-8601=seconds)"
+          echo "Python: $(python --version)"
+          python -u -X faulthandler scanner.py
+          finished=$(date -u +%s)
+          echo "SCANNER_STAGE_END: $(date -u --iso-8601=seconds)"
+          echo "SCANNER_STAGE_DURATION_SECONDS: $((finished-started))"
 
       - name: Run walk-forward backtest on stock and fund shortlists
         timeout-minutes: 45
-        run: python run_backtest.py --max-per-universe 0 --lookback 500 --cost-bps 100
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          started=$(date -u +%s)
+          echo "BACKTEST_STAGE_START: $(date -u --iso-8601=seconds)"
+          python -u -X faulthandler run_backtest.py --max-per-universe 0 --lookback 500 --cost-bps 100
+          finished=$(date -u +%s)
+          echo "BACKTEST_STAGE_END: $(date -u --iso-8601=seconds)"
+          echo "BACKTEST_STAGE_DURATION_SECONDS: $((finished-started))"
 
       - name: Upload ranked screener reports
         if: always()
