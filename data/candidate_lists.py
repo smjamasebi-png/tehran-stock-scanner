@@ -247,12 +247,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
         no_entry_mask = (
             (pd.to_numeric(data["score"], errors="coerce") < 60)
             | ~data.get("rating", pd.Series("", index=data.index)).astype(str).str.lower().isin(["strong", "watch"])
-            | data.apply(lambda row: (
-                not _valid_trade_plan(row.get("trade_plan"))
-                or str(row.get("history_quality_status", "")).lower() != "verified"
-                or str(row.get("volume_audit_status", "")).lower() not in {"verified", "unverified", "unavailable"}
-                or float(row.get("available_points", 0) or 0) < 60
-            ), axis=1)
+            | (pd.to_numeric(data["available_points"], errors="coerce") < 60)
         )
         no_entry = data[no_entry_mask].head(NO_ENTRY).copy()
 
