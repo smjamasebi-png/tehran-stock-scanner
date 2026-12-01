@@ -41,6 +41,8 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn("20y=داده ناکافی", paragraph)
         self.assertIn("حمایت ۲۰جلسه‌ای", paragraph)
         self.assertIn("ریسک یک‌درصدی", paragraph)
+        self.assertIn("سناریوی صعودی", paragraph)
+        self.assertIn("سناریوی نزولی", paragraph)
 
     def test_elliott_diagnostics_are_explicit_when_no_count_exists(self):
         n = 120
