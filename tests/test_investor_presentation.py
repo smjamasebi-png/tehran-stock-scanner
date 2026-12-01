@@ -30,7 +30,12 @@ class InvestorPresentationTests(unittest.TestCase):
         monthly = next(x for x in rows if x["horizon"] == "1m")
         self.assertEqual(weekly["status"], "diagnostic")
         self.assertEqual(weekly["bars"], 5)
+        self.assertEqual(weekly["sampling_interval"], "daily")
         self.assertEqual(monthly["bars"], 20)
+        self.assertEqual(monthly["sampling_interval"], "daily")
+        long_term = next(x for x in rows if x["horizon"] == "3y")
+        self.assertEqual(long_term["sampling_interval"], "weekly")
+        self.assertTrue(all(0 < x["score"] < 100 for x in rows if x.get("score") is not None))
 
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
