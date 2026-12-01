@@ -12,15 +12,18 @@ import numpy as np
 import pandas as pd
 
 
-# Short horizons use daily sessions: one trading week is five daily bars,
-# not five weekly bars (which would represent roughly five calendar weeks).
-# Longer horizons use weekly/monthly bars to keep the report lightweight.
-HORIZON_SPECS = [
+# Chart-history/lookback windows only; these labels are not holding horizons.
+TECHNICAL_LOOKBACK_SPECS = [
     ("1w", "D", 5, 5), ("1m", "D", 20, 20), ("3m", "D", 60, 60),
     ("6m", "D", 120, 120), ("1y", "D", 240, 240),
     ("3y", "W-FRI", 120, 156), ("5y", "W-FRI", 200, 260),
     ("10y", "ME", 100, 120), ("15y", "ME", 150, 180),
     ("20y", "ME", 200, 240),
+]
+# Actual trading horizons: 1-2 weeks ~= 10 sessions; 3-6 months ~= 120 sessions.
+TRADE_HORIZON_SPECS = [
+    ("short_term_1_2w", "کوتاه‌مدت (۱ تا ۲ هفته)", 10),
+    ("medium_term_3_6m", "میان‌مدت (۳ تا ۶ ماه)", 120),
 ]
 
 
@@ -242,23 +245,64 @@ def _resample(history: pd.DataFrame, rule: str) -> pd.DataFrame:
     return out
 
 
-def _score_horizons(history: pd.DataFrame) -> list[dict]:
+def _score_technical_lookbacks(history: pd.DataFrame) -> list[dict]:
+    """Diagnostics for chart-history windows, not investment horizons."""
     rows = []
     if history is None or history.empty:
-        return [{"horizon": label, "status": "no_history", "score": None} for label, _, _, _ in HORIZON_SPECS]
-    for label, rule, minimum, window in HORIZON_SPECS:
+        return [{"lookback": label, "status": "no_history", "score": None}
+                for label, _, _, _ in TECHNICAL_LOOKBACK_SPECS]
+    for label, rule, minimum, window in TECHNICAL_LOOKBACK_SPECS:
         sampled = history.copy() if rule == "D" else _resample(history, rule)
         sampled = sampled.tail(window)
+        interval = "daily" if rule == "D" else "weekly" if rule == "W-FRI" else "monthly"
         if len(sampled) < minimum:
-            rows.append({"horizon": label, "status": "insufficient_history", "score": None, "bars": len(sampled)})
+            rows.append({"lookback": label, "status": "insufficient_history",
+                         "score": None, "bars": len(sampled), "sampling_interval": interval})
         else:
-            rows.append({
-                "horizon": label,
-                "sampling_interval": "daily" if rule == "D" else "weekly" if rule == "W-FRI" else "monthly",
-                "window_bars": int(window),
-                **_horizon_score(sampled),
-            })
+            rows.append({"lookback": label, "sampling_interval": interval,
+                         "window_bars": int(window), **_horizon_score(sampled)})
     return rows
+
+
+def _score_trade_horizons(history: pd.DataFrame) -> list[dict]:
+    """Separate diagnostics for the actual short- and medium-term trading horizons."""
+    rows = []
+    for key, label, window in TRADE_HORIZON_SPECS:
+        sampled = history.tail(window).copy() if isinstance(history, pd.DataFrame) else pd.DataFrame()
+        if len(sampled) < min(5, window):
+            rows.append({"trade_horizon": key, "label": label,
+                         "status": "insufficient_history", "score": None, "bars": len(sampled)})
+        else:
+            rows.append({"trade_horizon": key, "label": label, "sampling_interval": "daily",
+                         "window_bars": window, **_horizon_score(sampled)})
+    return rows
+
+
+def _score_multi_timeframe_structure(history: pd.DataFrame) -> dict:
+    """Daily/weekly/monthly alignment diagnostic, never a probability."""
+    if history is None or history.empty:
+        return {"status": "no_history", "score": None, "timeframes": {}}
+    frames = {"daily": history.tail(60).copy(),
+              "weekly": _resample(history, "W-FRI").tail(26),
+              "monthly": _resample(history, "ME").tail(12)}
+    weights = {"daily": 0.40, "weekly": 0.35, "monthly": 0.25}
+    timeframes, available = {}, []
+    for name, frame in frames.items():
+        result = _horizon_score(frame)
+        timeframes[name] = result
+        if result.get("score") is not None:
+            available.append((weights[name], float(result["score"])))
+    if not available:
+        return {"status": "insufficient_history", "score": None, "timeframes": timeframes}
+    total = sum(weight for weight, _ in available)
+    values = [value for _, value in available]
+    alignment = "aligned_bullish" if min(values) >= 55 else (
+        "aligned_bearish" if max(values) <= 45 else "mixed")
+    return {"status": "diagnostic",
+            "score": round(sum(w * v for w, v in available) / total, 1),
+            "alignment": alignment, "available_timeframes": len(available),
+            "timeframes": timeframes,
+            "calibration": "uncalibrated_diagnostic_not_probability"}
 
 
 def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
@@ -297,7 +341,7 @@ def _draw_candles(ax, frame: pd.DataFrame, title: str, max_bars: int = 180):
     ax.legend(loc="upper left", fontsize=7)
 
 
-def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizon_rows: list[dict]):
+def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, technical_windows: list[dict]):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -359,7 +403,7 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, horizo
     plt.close(fig)
 
 
-def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
+def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: list[dict], mtf_structure: dict) -> str:
     symbol = str(candidate.get("symbol", ""))
     patterns = _obj(candidate.get("price_patterns"))
     pa = _obj(candidate.get("price_action"))
@@ -397,11 +441,18 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
     active_elliott = [x for x in elliott if x.get("status") in {"forming", "confirmed_candidate", "completed_unconfirmed"}]
     fib_levels = fib.get("retracements") or []
     fib_text = "، ".join(f"{_fmt(x.get('ratio')*100,1)}٪: {_fmt(x.get('level'),0)}" for x in fib_levels[:3]) or "همگرایی معتبر ثبت نشده"
-    horizon_text = "؛ ".join(
-        f"{x['horizon']}={_fmt(x.get('score'))}/۱۰۰" if x.get("score") is not None
-        else f"{x['horizon']}=داده ناکافی"
-        for x in horizon_rows
+    lookback_text = "؛ ".join(
+        f"{x['lookback']} ({x.get('sampling_interval','نامشخص')})={_fmt(x.get('score'))}/۱۰۰"
+        if x.get("score") is not None else f"{x['lookback']}=داده ناکافی"
+        for x in technical_windows
     )
+    trade_horizon_text = "؛ ".join(
+        f"{x['label']}={_fmt(x.get('score'))}/۱۰۰" if x.get("score") is not None
+        else f"{x['label']}=داده ناکافی" for x in trade_horizons
+    )
+    mtf_text = (f"امتیاز ساختار چندتایم‌فریمی {_fmt(mtf_structure.get('score'))}/۱۰۰، "
+                f"هم‌جهتی {mtf_structure.get('alignment','نامشخص')}"
+                if mtf_structure.get("score") is not None else "ساختار چندتایم‌فریمی: داده ناکافی")
     if active_elliott:
         wave_text = "؛ ".join(
             f"{x.get('name')} ({x.get('status')}, اطمینان الگوریتمی {int(float(x.get('confidence',0))*100)}٪، ماشه {_fmt(x.get('trigger'),0)}، ابطال {_fmt(x.get('invalidation'),0)})"
@@ -428,7 +479,9 @@ def _paragraph(candidate: dict, horizon_rows: list[dict]) -> str:
         f"رویدادها: {pa_text}. الگوهای کلاسیک: {classical_text}. موج‌شماری الیوت: {wave_text}؛ وضعیت ممیزی الیوت {elliott_diag.get('status','not_reported')}. "
         f"سطوح فیبوناچی اصلاحی: {fib_text}. اجزای امتیاز تکنیکال (روند/مومنتوم/مشارکت/قدرت روند): {family_text}. " +
         f"امتیاز ترکیبی {_fmt(candidate.get('composite_score'))} با پوشش {_fmt(candidate.get('composite_coverage_pct'))}٪. " +
-        f"امتیازهای تشخیصی تایم‌فریم: {horizon_text}. وضعیت تعدیل تاریخچه: {adjustment_status}. "
+        f"امتیاز افق‌های معاملاتی: {trade_horizon_text}. {mtf_text}. "
+        f"پنجره‌های بررسی نمودار/بازه تاریخی (نه افق سرمایه‌گذاری): {lookback_text}. "
+        f"وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
         f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
         f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}. " +
@@ -441,7 +494,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     root = Path(report_dir)
     root.mkdir(parents=True, exist_ok=True)
     candidates = scored.head(20).to_dict("records") if scored is not None else []
-    score_rows, trade_rows, paragraphs, charts, errors, indicator_rows, chart_missing = [], [], [], [], [], [], []
+    lookback_rows, trade_horizon_rows, mtf_rows, trade_rows, paragraphs, charts, errors, indicator_rows, chart_missing = [], [], [], [], [], [], [], [], []
     for position, candidate in enumerate(candidates, start=1):
         candidate = dict(candidate)
         current_rank = candidate.get("rank")
@@ -455,12 +508,18 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         for field, value in indicator_snapshot.items():
             indicator_rows.append({"symbol": symbol, "ins_code": code, "indicator": field,
                                    "label": INDICATOR_LABELS.get(field, field), "value": value})
-        horizon_rows = _score_horizons(history) if isinstance(history, pd.DataFrame) else [
-            {"horizon": label, "status": "no_history", "score": None} for label, _, _, _ in HORIZON_SPECS
+        technical_windows = _score_technical_lookbacks(history) if isinstance(history, pd.DataFrame) else [
+            {"lookback": label, "status": "no_history", "score": None}
+            for label, _, _, _ in TECHNICAL_LOOKBACK_SPECS
         ]
-        for row in horizon_rows:
-            score_rows.append({"symbol": symbol, "ins_code": code, **row})
-        paragraphs.append(_paragraph(candidate, horizon_rows))
+        trade_horizons = _score_trade_horizons(history)
+        mtf_structure = _score_multi_timeframe_structure(history)
+        for row in technical_windows:
+            lookback_rows.append({"symbol": symbol, "ins_code": code, **row})
+        for row in trade_horizons:
+            trade_horizon_rows.append({"symbol": symbol, "ins_code": code, **row})
+        mtf_rows.append({"symbol": symbol, "ins_code": code, **mtf_structure})
+        paragraphs.append(_paragraph(candidate, technical_windows, trade_horizons, mtf_structure))
         plan = _obj(candidate.get("trade_plan"))
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
@@ -478,18 +537,20 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         if isinstance(history, pd.DataFrame) and not history.empty:
             chart_path = root / "investor_charts" / f"{code}.png"
             try:
-                _render_dashboard(history, candidate, chart_path, horizon_rows)
+                _render_dashboard(history, candidate, chart_path, technical_windows)
                 charts.append({"symbol": symbol, "path": str(chart_path.relative_to(root))})
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
         else:
             chart_missing.append({"symbol": symbol, "ins_code": code, "reason": "indicator_history_not_retained_or_unavailable"})
-    pd.DataFrame(score_rows).to_csv(root / "investor_multi_horizon_scores.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(lookback_rows).to_csv(root / "investor_technical_lookbacks.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(trade_horizon_rows).to_csv(root / "investor_trade_horizon_scores.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(mtf_rows).to_csv(root / "investor_multi_timeframe_structure.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(indicator_rows).to_csv(root / "investor_indicator_values.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(trade_rows).to_csv(root / "investor_trade_plans.csv", index=False, encoding="utf-8-sig")
     (root / "investor_stock_paragraphs.md").write_text(
         "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
-        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازهای افق‌ها تشخیصی‌اند و احتمال موفقیت نیستند.\n\n"
+        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازها تشخیصی‌اند و احتمال موفقیت نیستند. بازه‌های ۱ هفته تا ۲۰ سال، پنجره بررسی نمودارند و افق سرمایه‌گذاری محسوب نمی‌شوند.\n\n"
         + ( "\n\n---\n\n" ).join(paragraphs),
         encoding="utf-8",
     )
@@ -497,7 +558,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "candidate_count": len(candidates),
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": "investor_charts/",
-        "horizon_labels": [x[0] for x in HORIZON_SPECS],
+        "technical_lookback_labels": [x[0] for x in TECHNICAL_LOOKBACK_SPECS],
+        "trade_horizons": [{"key": x[0], "label": x[1], "daily_bars": x[2]} for x in TRADE_HORIZON_SPECS],
+        "multi_timeframe_structure_file": "investor_multi_timeframe_structure.csv",
+        "trade_horizon_scores_file": "investor_trade_horizon_scores.csv",
+        "technical_lookbacks_file": "investor_technical_lookbacks.csv",
         "indicator_values_file": "investor_indicator_values.csv",
         "indicator_fields": INDICATOR_FIELDS,
         "paragraphs": paragraphs,
@@ -505,7 +570,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "charts_expected": len(candidates),
         "chart_missing": chart_missing,
         "chart_errors": errors,
-        "scoring_note": "Horizon scores are a transparent moving-average/momentum diagnostic on resampled bars; not the calibrated 100-point daily technical score.",
+        "scoring_note": "Technical lookback scores describe chart-history windows only. Separate short-term (1-2 weeks) and medium-term (3-6 months) trading-horizon diagnostics are provided; all are uncalibrated diagnostics, not probabilities.",
         "elliott_note": "No Elliott count is forced; absent valid count is reported explicitly.",
         "limitations": [
             "Corporate-action adjustment remains unverified for long historical comparisons.",
@@ -519,7 +584,9 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     return {
         "candidate_count": len(candidates),
         "paragraphs_file": str(root / "investor_stock_paragraphs.md"),
-        "horizon_scores_file": str(root / "investor_multi_horizon_scores.csv"),
+        "technical_lookbacks_file": str(root / "investor_technical_lookbacks.csv"),
+        "trade_horizon_scores_file": str(root / "investor_trade_horizon_scores.csv"),
+        "multi_timeframe_structure_file": str(root / "investor_multi_timeframe_structure.csv"),
         "indicator_values_file": str(root / "investor_indicator_values.csv"),
         "indicator_fields_per_symbol": len(INDICATOR_FIELDS),
         "indicator_values_rows": len(indicator_rows),
