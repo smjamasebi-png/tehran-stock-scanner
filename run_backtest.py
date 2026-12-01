@@ -23,6 +23,8 @@ DEFAULT_MAX_PER_UNIVERSE = 0
 DEFAULT_LOOKBACK = 250
 # A configurable 1% round-trip stress assumption; not a claim about exact broker fees.
 DEFAULT_ROUND_TRIP_COST_BPS = 100
+DEFAULT_MAX_DAILY_PARTICIPATION = 0.01
+DEFAULT_POSITION_ADV_FRACTION = 0.01
 
 
 def _select_universe(path: Path, limit: int) -> list[dict]:
@@ -63,13 +65,19 @@ def _json_safe(value):
 
 def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         lookback: int = DEFAULT_LOOKBACK,
-                        round_trip_cost_bps: float = DEFAULT_ROUND_TRIP_COST_BPS) -> dict:
+                        round_trip_cost_bps: float = DEFAULT_ROUND_TRIP_COST_BPS,
+                        max_daily_participation: float = DEFAULT_MAX_DAILY_PARTICIPATION,
+                        position_adv_fraction: float = DEFAULT_POSITION_ADV_FRACTION) -> dict:
     if max_per_universe < 0:
         raise ValueError("max_per_universe must be zero (all shortlist rows) or positive")
     if lookback < 61:
         raise ValueError("lookback must be at least 61 sessions")
     if not math.isfinite(float(round_trip_cost_bps)) or round_trip_cost_bps < 0:
         raise ValueError("round_trip_cost_bps must be finite and non-negative")
+    if not 0 < float(max_daily_participation) <= 1:
+        raise ValueError("max_daily_participation must be in (0, 1]")
+    if not 0 < float(position_adv_fraction) <= 1:
+        raise ValueError("position_adv_fraction must be in (0, 1]")
 
     universes = {
         "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
@@ -114,7 +122,11 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                             all_composite_buckets.append({**bucket, "symbol": item["symbol"], "ins_code": item["ins_code"]})
                         result["composite_score_walk_forward"] = composite_result.get("audit", {})
                 for trade in result.get("trades", []):
-                    trade.update(apply_liquidity_execution_audit(trade, history))
+                    trade.update(apply_liquidity_execution_audit(
+                        trade, history,
+                        max_daily_participation=max_daily_participation,
+                        position_adv_fraction=position_adv_fraction,
+                    ))
                     trade["symbol"] = item["symbol"]
                     trade["ins_code"] = item["ins_code"]
                 for summary in result.get("summary", []):
@@ -242,6 +254,11 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "staged_exit": "40/30/30 at 2R/3R/4R; ATR(14)*1.5 initial stop; same-bar stop-first; gap stop at open; target at limit; remaining size at horizon close",
             "staged_exit_note": "OHLC bar simulation is conservative but cannot model intraday path, price-limit queues, order-book depth or exchange priority. A separate normalized liquidity audit uses a 1% of 20-session ADV reference position and 1% daily-volume participation cap; unfilled quantity receives zero credited P&L.",
             "cost_sensitivity_bps": [50, 100, 150, 200],
+            "liquidity_execution_assumptions": {
+                "reference_position_fraction_of_20d_adv": float(position_adv_fraction),
+                "maximum_daily_volume_participation": float(max_daily_participation),
+                "unfilled_quantity_pnl_credit": 0.0,
+            },
         },
         "processed_instruments": processed,
         "error_count": len(errors),
