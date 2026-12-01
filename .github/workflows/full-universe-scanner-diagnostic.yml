@@ -26,7 +26,7 @@ jobs:
       NUMEXPR_NUM_THREADS: '1'
       VECLIB_MAXIMUM_THREADS: '1'
       BLIS_NUM_THREADS: '1'
-      SCAN_WORKERS: '2'
+      SCAN_WORKERS: '1'
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
           print("PANDAS_VERSION:", pandas.__version__)
           print("SCAN_WORKERS:", os.environ.get("SCAN_WORKERS"))
           assert numpy.__version__ == "1.26.4"
-          assert int(os.environ["SCAN_WORKERS"]) <= 2
+          assert int(os.environ["SCAN_WORKERS"]) == 1
           PY
       - name: Probe TSETMC
         run: |
