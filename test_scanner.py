@@ -60,6 +60,11 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["legacy_reward_risk_target_2"] == 3.0
     assert plan["target_1_2R"] == 172.0
     assert plan["target_2_3R"] == 198.0
+    assert plan["target_3_4R"] == 224.0
+    assert plan["reward_risk_target_3"] == 4.0
+    assert plan["exit_management"]["target_1"]["position_pct"] == 40
+    assert plan["exit_management"]["target_2"]["position_pct"] == 30
+    assert plan["exit_management"]["target_3"]["position_pct"] == 30
     assert plan["pullback_entry_status"] == "wait_for_deeper_pullback"
     assert plan["pullback_entry_low"] is None
     assert plan["breakout_trigger"] == 124.4
@@ -86,8 +91,11 @@ def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     assert plan["pullback_risk_per_share"] == 1.7
     assert plan["pullback_reward_risk_target_1"] == 2.0
     assert plan["pullback_reward_risk_target_2"] == 3.0
+    assert plan["pullback_target_3"] == 102.3
+    assert plan["pullback_reward_risk_target_3"] == 4.0
     assert plan["breakout_reward_risk_target_1"] == 2.0
     assert plan["breakout_reward_risk_target_2"] == 3.0
+    assert plan["breakout_reward_risk_target_3"] == 4.0
 
 
 def test_trade_plan_requires_sufficient_history_and_atr():
