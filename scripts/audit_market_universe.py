@@ -70,7 +70,7 @@ def main():
 
     # Capture fund-unit labels separately so the scanner classifier can be
     # calibrated against the actual TSETMC symbol/name fields, not guesses.
-    fund_rows = {}
+    yval303_rows = {}
     for market_code in (0,):
         params = dict(PARAMS)
         params["market"] = str(market_code)
@@ -79,8 +79,33 @@ def main():
             if str(row.get("yVal", row.get("yval", ""))).strip() == "303":
                 code = str(row.get("insCode", "")).strip()
                 if code:
-                    fund_rows[code] = row
-    funds = list(fund_rows.values())
+                    yval303_rows[code] = row
+    yval303_candidates = list(yval303_rows.values())
+
+    # Probe the dedicated TSETMC Fund API; yVal=303 is not assumed to be a fund universe.
+    fund_api_audit = {}
+    for fund_type in (0, 5, 6, 17):
+        try:
+            response = requests.get(
+                f"{BASE}/Fund/GetFunds/{fund_type}",
+                headers=HEADERS, timeout=(8, 20)
+            )
+            response.raise_for_status()
+            payload = response.json()
+            fund_items = payload.get("funds", []) if isinstance(payload, dict) else []
+            if not isinstance(fund_items, list):
+                fund_items = []
+            fund_api_audit[str(fund_type)] = {
+                "status": "available",
+                "count": len(fund_items),
+                "sample": fund_items[:5],
+                "sample_fields": sorted({key for item in fund_items[:5] if isinstance(item, dict) for key in item.keys()}),
+            }
+        except Exception as exc:
+            fund_api_audit[str(fund_type)] = {
+                "status": "unavailable",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
 
     def count(field):
         return dict(sorted(Counter(str(r.get(field) if r.get(field) not in (None, "") else "MISSING")
@@ -114,7 +139,7 @@ def main():
     summary = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source": f"{BASE}/ClosingPrice/GetMarketWatch",
-        "official_tse_gateway_cash_marketwatch": gateway_summary,
+        "official_tse_gateway_cash_marketwatch": gateway_summary,\n        "dedicated_fund_api": fund_api_audit,
         "requested_market_codes": [0, 1, 2, 4, 18],
         "per_market_parameter": market_summaries,
         "union_common_stock_yval_300_unique_inscodes": len(stocks),
