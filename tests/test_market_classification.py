@@ -54,6 +54,7 @@ class Market3ClassificationTests(unittest.TestCase):
         self.assertTrue(tal.empty)
         self.assertEqual(len(unresolved), 1)
         self.assertEqual(audit["unrecognized_market_group_codes"], ["G3"])
+        self.assertEqual(audit["unrecognized_market_group_code_symbols"], {"G3": ["نماد3"]})
 
     def test_third_market_title_is_not_misclassified_by_exchange_name(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCotTitle": "بازار سوم فرابورس"}])
