@@ -16,6 +16,11 @@ FIXED_FUNDS = (
     {"symbol": "جوانه کوچک", "ins_code": "67455383896188985", "name": "صندوق س.جوانه كوچك گندم-سهام", "fund_name": "جوانه کوچک", "fund_category": "equity"},
     {"symbol": "نهال", "ins_code": "12913156843322499", "name": "صندوق س.كالاي نوويرا", "fund_name": "صندوق کالای نوویرا", "fund_category": "saffron"},
     {"symbol": "سافرون", "ins_code": "51200575796028449", "name": "صندوق س.كالاي گنجينه زمين", "fund_name": "صندوق کالای گنجینه زمین", "fund_category": "saffron"},
+    {"symbol": "اهرم", "ins_code": "17914401175772326", "name": "صندوق س سهامي كاريزما- اهرمي", "fund_name": "سهامی کاریزما اهرمی", "fund_category": "leveraged"},
+    {"symbol": "دوایکس", "ins_code": "58108537439201620", "name": "ص.س.اهرمي شاخصي كيان-س", "fund_name": "اهرم شاخصی کیان", "fund_category": "leveraged"},
+    {"symbol": "نارنج اهرم", "ins_code": "35831329532779850", "name": "ص.س. اهرمي نارنج-س", "fund_name": "اهرم نارنج", "fund_category": "leveraged"},
+    {"symbol": "موج", "ins_code": "67141987086032267", "name": "ص.س.اهرمي موج فيروزه-س", "fund_name": "اهرم موج فیروزه", "fund_category": "leveraged"},
+    {"symbol": "توان", "ins_code": "41927452991671109", "name": "صندوق س. اهرمي توان مفيد-س", "fund_name": "اهرم توان مفید", "fund_category": "leveraged"},
 )
 
 
@@ -24,12 +29,11 @@ def build_target_fund_universe(
     fund_loader=None,
     instrument_search_loader=None,
 ) -> tuple[pd.DataFrame, dict]:
-    """Build the fixed eight-stock/two-saffron universe using exact insCode only.
+    """Build the fixed user-approved fund universe using exact insCode only.
 
-    The user-selected stock universe is fixed. Saffron inclusion is limited to
-    Nahal and Saffron. No fuzzy name matching or inferred ID is permitted.
-    Leveraged funds are not added until their exact tickers/IDs are explicitly
-    approved; this prevents an unbounded or accidental universe expansion.
+    The user-selected equity, saffron, and leveraged universes are fixed.
+    No fuzzy name matching or inferred ID is permitted. The ambiguous ticker
+    رشد is excluded because its TSETMC fund name does not identify it as leveraged.
     """
     columns = [
         "symbol", "ins_code", "name", "fund_name", "fund_type_code",
@@ -68,7 +72,7 @@ def build_target_fund_universe(
         "fixed_target_count": len(FIXED_FUNDS),
         "included_by_type": {
             "equity": int((result["fund_category"] == "equity").sum()) if not result.empty else 0,
-            "leveraged": 0,
+            "leveraged": int((result["fund_category"] == "leveraged").sum()) if not result.empty else 0,
             "saffron": int((result["fund_category"] == "saffron").sum()) if not result.empty else 0,
         },
         "included_count": int(len(result)),
@@ -77,6 +81,6 @@ def build_target_fund_universe(
         "unmatched_count": len(missing) + len(duplicates),
         "errors": [],
         "status": "available" if len(result) == len(FIXED_FUNDS) else ("partial" if len(result) else "unavailable"),
-        "leveraged_note": "No leveraged funds added: exact user-approved ticker/insCode list is not yet available.",
+        "leveraged_note": "Five exact leveraged funds are fixed; رشد is excluded pending proof that it is leveraged.",
     }
     return result, audit
