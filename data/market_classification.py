@@ -34,7 +34,8 @@ def classify_market3_instruments(instruments: pd.DataFrame):
         return empty, empty, empty, {
             "common_stock_count": 0, "regular_count": 0, "confirmed_tal_count": 0,
             "unresolved_suffix3_count": 0, "confirmed_tal_symbols": [],
-            "unresolved_suffix3_symbols": [], "classification_method": "explicit_metadata_and_verified_override",
+            "unresolved_suffix3_symbols": [], "unrecognized_market_group_codes": [],
+            "classification_method": "explicit_metadata_and_verified_override",
         }
 
     regular_idx, tal_idx, unresolved_idx = [], [], []
@@ -77,5 +78,10 @@ def classify_market3_instruments(instruments: pd.DataFrame):
             normalize_text(value).upper() for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist() if normalize_text(value)
         )),
         "third_market_group_codes": sorted(THIRD_MARKET_GROUP_CODES),
+        "unrecognized_market_group_codes": sorted(set(
+            normalize_text(value).upper()
+            for value in unresolved.get("cgrValCot", pd.Series(dtype=str)).tolist()
+            if normalize_text(value)
+        ) - THIRD_MARKET_GROUP_CODES),
     }
     return regular, tal, unresolved, audit
