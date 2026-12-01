@@ -323,3 +323,50 @@ This section supersedes earlier "latest run" statements above where they conflic
 6. Resume the outstanding 33-case trade-history audit, block-trade separation,
    canceled/unknown status validation, and fund/report verification as listed
    above.
+
+### Run 102 artifact inspection — 2026-12-01
+Artifact `15471552276` was downloaded and inspected before expiry:
+- Files: `scan_progress.json`, `scan_summary.json`,
+  `stock_multi_horizon_diagnostics.csv`, `top_candidates.csv`.
+- Progress checkpoint: 166/673 common-stock instruments completed, 507 pending,
+  elapsed 283 seconds, estimated 864.5 seconds remaining at the last heartbeat.
+- Partial summary generated at 09:32:35 UTC reports 150 market instruments,
+  108 scored, 48 strong, 45 watch, 42 insufficient-history, 0 errors. These are
+  partial-run numbers and must not be presented as a completed full-market scan.
+- The separate universe counts in that summary are 673 common stocks, 60 rights,
+  0 facility rights, 430 fund units, and 2,857 other instruments.
+- The candidate CSV contains 20 rows, but every row has
+  `volume_audit_status=not_checked` and includes the internal `_indicators`
+  DataFrame serialized into the CSV. This is a reporting/data-contract issue:
+  remove internal fields from public reports and do not claim volume verification
+  until the live audit is actually wired into the main scanner path.
+- The artifact's notes describe volume validation and block/cancellation handling
+  more strongly than the candidate rows support. Treat those notes as intended
+  policy, not proof of implementation.
+- Multi-horizon diagnostics CSV contains 320 rows. Partial outputs are useful
+  for diagnostics only; not a successful scan result.
+
+### Pattern crash mitigation attempt — current verification pending
+- Regression test commit: `edbec7590c22b1e01c55bb8cbc7e3f564a38a3ab`
+  (adds nullable/object OHLC coverage to `test_price_action_patterns.py`).
+- Code commit: `91d7898df646a6e1a5b396a5640662b34796f848`
+  (converts high/low/close cells to Python scalar floats once, then performs
+  pivot-window max/min with Python operations; removes repeated pandas
+  `to_numeric` and Series `max/min` from the pattern-analysis hot path).
+- This is a focused mitigation based on the observed pandas
+  `_isna_array` stack, not a confirmed root-cause diagnosis. Do not mark the
+  crash fixed until a complete full-market run succeeds.
+- Runs triggered by the code commit are in progress at checkpoint time:
+  - Full scanner: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475126
+  - Technical scoring tests: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475174
+  - Market data tests: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46618475222
+- Test workflows for the regression-test-only commit `edbec759` completed
+  successfully, but the code-commit test workflows above still need inspection.
+- The durable handoff update itself is commit
+  `b02e334485376470d55144412d29125b70142c36`; this entry supersedes the
+  previous handoff checkpoint after it is committed.
+
+### Immediate next action
+Inspect the three runs above to completion. If targeted tests pass but the full
+scanner still crashes, capture the new last symbol/stage and continue focused
+isolation. Do not make additional broad changes or merge experimental PRs.
