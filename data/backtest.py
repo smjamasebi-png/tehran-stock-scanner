@@ -305,6 +305,15 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
                           "quality": audit_quality,
                           "min_history": min_history}}
 
+    # All indicator columns are causal (rolling/expanding/EMA operations use
+    # only current and prior rows). Compute them once, then expose only each
+    # historical prefix to signal logic. This preserves the no-lookahead
+    # boundary while avoiding a full indicator recalculation on every day.
+    try:
+        precomputed_indicators = calculate_indicators(data)
+    except (ValueError, KeyError, IndexError, TypeError):
+        precomputed_indicators = None
+
     trades = []
     not_matured = 0
     invalid_forward_prices = 0
@@ -312,7 +321,10 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
     for signal_idx in range(min_history - 1, len(data) - 1):
         prefix = data.iloc[:signal_idx + 1].copy().reset_index(drop=True)
         try:
-            indicators = calculate_indicators(prefix)
+            if precomputed_indicators is None:
+                indicators = calculate_indicators(prefix)
+            else:
+                indicators = precomputed_indicators.iloc[:signal_idx + 1].copy().reset_index(drop=True)
             signals = _collect_confirmed_signals(prefix, indicators, signal_idx)
         except (ValueError, KeyError, IndexError, TypeError):
             continue
@@ -424,12 +436,23 @@ def run_composite_score_walk_forward(history: pd.DataFrame, *,
     data=data.sort_values("date").drop_duplicates("date",keep="last").reset_index(drop=True)
     if len(data)<min_history+max(horizons):
         return {"status":"insufficient_history","trades":[],"summary":[],"audit":{"usable_rows":len(data),"min_history":min_history,"max_horizon":max(horizons)}}
+    # Indicator calculations are causal, so a single full-series pass can
+    # be safely sliced to each signal date. The fallback retains the original
+    # prefix calculation if an unusual input causes the precompute to fail.
+    try:
+        precomputed_indicators = add_volume_average(calculate_indicators(data))
+    except (ValueError, KeyError, IndexError, TypeError):
+        precomputed_indicators = None
+
     trades=[]
     skipped=0
     for signal_idx in range(min_history-1,len(data)-max(horizons)):
         prefix=data.iloc[:signal_idx+1].copy().reset_index(drop=True)
         try:
-            indicators=add_volume_average(calculate_indicators(prefix))
+            if precomputed_indicators is None:
+                indicators = add_volume_average(calculate_indicators(prefix))
+            else:
+                indicators = precomputed_indicators.iloc[:signal_idx + 1].copy().reset_index(drop=True)
             technical=score_latest_signal(indicators)
             if not technical.get("ready") or technical.get("score") is None:
                 skipped+=1
