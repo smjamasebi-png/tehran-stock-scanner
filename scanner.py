@@ -31,7 +31,7 @@ from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
-from data.chart_reports import generate_chart_pack
+from data.chart_reports import generate_chart_pack, recover_missing_chart_histories
 from data.investor_presentation import generate_investor_pack
 
 
@@ -1105,6 +1105,20 @@ def main():
                 seen_stock_codes.add(code)
                 stock_chart_candidates.append(candidate)
     print(f"STOCK_CHARTS_START: {len(stock_chart_candidates)} candidates", flush=True)
+
+    def _load_missing_stock_chart_history(ins_code: str):
+        raw_history = get_daily_history(ins_code, pause=0, preserve_invalid=True)
+        valid_history, _ = prepare_valid_history(raw_history)
+        if len(valid_history) < MIN_HISTORY:
+            return None
+        return calculate_indicators(valid_history)
+
+    stock_chart_history_recovery = recover_missing_chart_histories(
+        stock_chart_candidates, chart_history_cache, _load_missing_stock_chart_history,
+        max_attempts=30,
+    )
+    report["summary"]["stock_chart_history_recovery"] = stock_chart_history_recovery
+    print("STOCK_CHART_HISTORY_RECOVERY:", json.dumps(stock_chart_history_recovery, ensure_ascii=False), flush=True)
     stock_chart_report = generate_chart_pack(
         stock_chart_candidates, chart_history_cache,
         REPORT_DIR / "charts" / "stocks", "stock",
