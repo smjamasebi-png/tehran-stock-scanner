@@ -30,6 +30,35 @@ class Market3MetadataTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(audit["attempted"], 0)
 
+
+    def test_placeholder_title_is_not_counted_as_recovered(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
+        enriched, audit = enrich_market3_metadata(
+            frame,
+            lambda code: {
+                "insCode": code,
+                "cgrValCotTitle": "-'",
+                "cgrValCot": "F3",
+                "flowTitle": "بازار فرابورس",
+                "flow": 2,
+            },
+        )
+        self.assertEqual(enriched.loc[0, "cgrValCot"], "F3")
+        self.assertEqual(audit["metadata_records_recovered"], 1)
+        self.assertEqual(audit["metadata_codes_recovered"], 1)
+        self.assertEqual(audit["metadata_titles_recovered"], 0)
+
+    def test_placeholder_only_metadata_is_reported_as_empty(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
+        _, audit = enrich_market3_metadata(
+            frame,
+            lambda code: {"insCode": code, "cgrValCotTitle": "-'", "cgrValCot": "-"},
+        )
+        self.assertEqual(audit["empty_metadata"], 1)
+        self.assertEqual(audit["metadata_records_recovered"], 0)
+        self.assertEqual(audit["metadata_titles_recovered"], 0)
+        self.assertEqual(audit["metadata_codes_recovered"], 0)
+
     def test_lookup_error_is_audited_not_silently_accepted(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
         _, audit = enrich_market3_metadata(frame, lambda code: (_ for _ in ()).throw(TimeoutError("timeout")))
