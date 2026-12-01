@@ -173,6 +173,35 @@ def market_breadth(snapshot: pd.DataFrame, sector_column: str = "csv") -> dict:
     return result
 
 
+def classify_market_regime(breadth: dict, benchmarks: dict | None = None) -> dict:
+    """Conservative market regime label from market breadth and observed index returns."""
+    if not isinstance(breadth, dict) or breadth.get("status") != "ok":
+        return {"status": "unavailable", "label": "unknown", "reason": "Market breadth unavailable."}
+    advance = breadth.get("advance_pct")
+    try:
+        advance = float(advance)
+    except (TypeError, ValueError):
+        return {"status": "unavailable", "label": "unknown", "reason": "Advance percentage unavailable."}
+    benchmark_rows = [v for v in (benchmarks or {}).values() if isinstance(v, dict) and v.get("status") == "available"]
+    positive = sum(1 for v in benchmark_rows if float(v.get("return_20d_pct", 0) or 0) > 0)
+    negative = sum(1 for v in benchmark_rows if float(v.get("return_20d_pct", 0) or 0) < 0)
+    if advance >= 60 and positive >= 1:
+        label = "bullish"
+    elif advance <= 40 and negative >= 1:
+        label = "bearish"
+    else:
+        label = "mixed"
+    return {
+        "status": "ok", "label": label,
+        "advance_pct": round(advance, 2),
+        "benchmark_positive_20d": positive,
+        "benchmark_negative_20d": negative,
+        "benchmarks_available": len(benchmark_rows),
+        "method": "snapshot_breadth_plus_observed_20d_index_returns",
+        "note": "Regime is a conservative screening filter, not a market forecast.",
+    }
+
+
 def risk_diagnostics(history: pd.DataFrame) -> dict:
     """Historical volatility, drawdown and ATR/price diagnostics."""
     data = _valid_ohlcv(history)
