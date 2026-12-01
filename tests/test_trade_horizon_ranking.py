@@ -40,10 +40,12 @@ class TradeHorizonRankingTests(unittest.TestCase):
         candidates = pd.DataFrame([
             {"symbol": "STRONG", "ins_code": "1", "score": 70,
              "composite_score": 68, "signal_quality_score": 65, "close": strong.close.iloc[-1],
+             "volume_audit_status": "not_audited_volume_rule_excluded",
              "trade_plan": {"pullback_entry_status": "wait_for_deeper_pullback",
                             "entry_reference": float(strong.close.iloc[-1])}},
             {"symbol": "WEAK", "ins_code": "2", "score": 60,
              "composite_score": 55, "signal_quality_score": 52, "close": weak.close.iloc[-1],
+             "volume_audit_status": "verified",
              "trade_plan": None},
         ])
         with tempfile.TemporaryDirectory() as folder:
@@ -57,6 +59,11 @@ class TradeHorizonRankingTests(unittest.TestCase):
             self.assertEqual(short[0]["trade_plan_status"], "wait_for_deeper_pullback")
             self.assertEqual(short[0]["trade_plan_basis"], "shared_daily_trade_plan_not_horizon_specific")
             self.assertIn("uncalibrated_diagnostic_not_probability", short[0]["calibration"])
+            self.assertIsNone(short[0]["volume_score"])
+            self.assertEqual(short[0]["volume_evidence_status"], "excluded_unverified_or_unavailable")
+            weak_rank = next(row for row in short if row["symbol"] == "WEAK")
+            self.assertIsNotNone(weak_rank["volume_score"])
+            self.assertEqual(weak_rank["volume_evidence_status"], "included_verified")
 
     def test_unverified_volume_is_excluded_from_horizon_score(self):
         frame = history(140)
