@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - scanner.py
+      - run_backtest.py
       - data/**
       - .github/workflows/main.yml
   workflow_dispatch:
@@ -65,8 +66,44 @@ jobs:
           echo "SCANNER_STAGE_END: $(date -u --iso-8601=seconds)"
           echo "SCANNER_STAGE_DURATION_SECONDS: $((finished-started))"
 
+      # Upload scanner output before the independent backtest starts.
+      - name: Upload ranked screener reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tehran-stock-screener-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  backtest:
+    needs: scan
+    if: needs.scan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONFAULTHANDLER: '1'
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download scanner reports
+        uses: actions/download-artifact@v4
+        with:
+          name: tehran-stock-screener-reports
+          path: reports/
+
       - name: Run walk-forward backtest on stock and fund shortlists
-        timeout-minutes: 45
+        timeout-minutes: 50
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -77,11 +114,11 @@ jobs:
           echo "BACKTEST_STAGE_END: $(date -u --iso-8601=seconds)"
           echo "BACKTEST_STAGE_DURATION_SECONDS: $((finished-started))"
 
-      - name: Upload ranked screener reports
+      - name: Upload backtest reports and checkpoints
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tehran-stock-screener-reports
+          name: tehran-stock-backtest-reports
           path: reports/
           if-no-files-found: warn
           retention-days: 14
