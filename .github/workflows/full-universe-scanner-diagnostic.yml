@@ -7,6 +7,7 @@ on:
       - feature/investor-ready-multihorizon-report
     paths:
       - 'scanner.py'
+      - 'test_*.py'
       - 'data/**'
       - 'tests/**'
       - 'requirements.txt'
