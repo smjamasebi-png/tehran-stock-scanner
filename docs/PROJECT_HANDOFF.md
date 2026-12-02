@@ -67,8 +67,11 @@ The default-branch `.github/workflows/full-universe-scanner-diagnostic.yml` defi
 
 ## Report retention
 
-- The current full-scan workflow uploads reports as an Actions artifact with `retention-days: 14`. This is separate from ChatGPT memory and from the source code, which remains in Git.
-- If month-by-month scan history is required, add a deliberate compact archive for selected CSV/JSON outputs or download important artifacts before expiry. Do not silently commit every full PNG/report bundle to Git because repository size can grow quickly; first choose a small, privacy-safe set of fields and a retention policy.
+- The feature-branch full-scan workflow now uploads diagnostic artifacts with `retention-days: 90` (subject to the repository's configured maximum).
+- After a successful scan, a separate least-privilege job builds a compact snapshot from selected public market fields and appends one JSONL record to the `history-archive` branch under `snapshots/YYYY-MM.jsonl`.
+- The archive deliberately excludes PNG charts, raw API payloads, logs, transient progress files, credentials, and unselected bulky analysis fields. The tested Run 117 snapshot format is about 86 KB; actual size varies by scan.
+- This archive begins accumulating only after the new workflow version has a successful run. Existing Run 117 is not automatically backfilled. The full chart bundle remains an Actions artifact and is not stored indefinitely.
+- The archive job uses the run-scoped `GITHUB_TOKEN` with `contents: write` only for that job; the scan job remains `contents: read`. No personal token or paid service is required.
 
 ## Cost and security rules
 
