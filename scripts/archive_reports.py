@@ -198,7 +198,8 @@ def verify_archive(archive_dir: str | Path) -> dict:
     root = Path(archive_dir)
     records, files = _archive_records(root)
     total_bytes = sum(path.stat().st_size for path in files)
-    latest = max(records, key=lambda item: item["captured_at_utc"]) if records else None
+    latest = max(records, key=lambda item: datetime.fromisoformat(
+        item["captured_at_utc"].replace("Z", "+00:00"))) if records else None
     manifest_path = root / "LAST_UPDATED.json"
     if manifest_path.exists():
         manifest = _read_json(manifest_path)
@@ -267,13 +268,20 @@ def append_snapshot(snapshot_path: str | Path, archive_dir: str | Path,
             f"{max_archive_bytes} bytes); existing archive was left unchanged"
         )
 
-    with target.open("a", encoding="utf-8", newline="") as handle:
-        handle.write(line)
+    # Rewrite the small bounded segment atomically so an interrupted runner
+    # cannot leave a half-written JSONL line in the durable archive.
+    existing = target.read_bytes() if target.exists() else b""
+    temporary_segment = target.with_suffix(target.suffix + ".tmp")
+    with temporary_segment.open("wb") as handle:
+        handle.write(existing)
+        handle.write(line_bytes)
         handle.flush()
         os.fsync(handle.fileno())
+    temporary_segment.replace(target)
 
     updated_records, updated_files = _archive_records(root)
-    latest = max(updated_records, key=lambda item: item["captured_at_utc"])
+    latest = max(updated_records, key=lambda item: datetime.fromisoformat(
+        item["captured_at_utc"].replace("Z", "+00:00")))
     manifest = {
         "schema_version": 1,
         "last_updated_utc": datetime.now(timezone.utc).isoformat(),
