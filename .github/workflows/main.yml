@@ -2,9 +2,6 @@ name: Tehran Stock Scanner
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 13 * * 6,0-3'
-      timezone: Asia/Tehran
 
 # Avoid duplicate full-market scans competing for TSETMC requests.
 concurrency:
