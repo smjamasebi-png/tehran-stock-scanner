@@ -24,16 +24,25 @@ FIXED_FUNDS = (
 )
 
 
+def _normalize_ticker(value) -> str:
+    """Normalize Persian/Arabic ticker spelling without fuzzy matching."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    text = text.replace("\u200c", "").replace("\u200f", "").replace("\u200e", "")
+    text = text.translate(str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک"}))
+    return " ".join(text.split())
+
+
 def build_target_fund_universe(
     marketwatch: pd.DataFrame,
     fund_loader=None,
     instrument_search_loader=None,
 ) -> tuple[pd.DataFrame, dict]:
-    """Build the fixed user-approved fund universe using exact insCode only.
+    """Build the fixed universe only when exact insCode AND ticker both match.
 
-    The user-selected equity, saffron, and leveraged universes are fixed.
-    No fuzzy name matching or inferred ID is permitted. The ambiguous ticker
-    رشد is excluded because its TSETMC fund name does not identify it as leveraged.
+    No fuzzy name matching or inferred ID is permitted. A missing or mismatched
+    ticker fails closed and is retained in the audit report.
     """
     columns = [
         "symbol", "ins_code", "name", "fund_name", "fund_type_code",
@@ -47,7 +56,7 @@ def build_target_fund_universe(
             if code and code.lower() != "nan":
                 by_code.setdefault(code, []).append(row)
 
-    output, missing, duplicates = [], [], []
+    output, missing, duplicates, mismatches, unverified = [], [], [], [], []
     for fund in FIXED_FUNDS:
         matches = by_code.get(fund["ins_code"], [])
         if len(matches) == 0:
@@ -57,18 +66,30 @@ def build_target_fund_universe(
             duplicates.append({"symbol": fund["symbol"], "ins_code": fund["ins_code"], "matches": len(matches)})
             continue
         row = matches[0]
+        actual_symbol = row.get("symbol")
+        if actual_symbol is None or not str(actual_symbol).strip() or str(actual_symbol).strip().lower() == "nan":
+            unverified.append({"symbol": fund["symbol"], "ins_code": fund["ins_code"], "reason": "symbol_missing"})
+            continue
+        if _normalize_ticker(actual_symbol) != _normalize_ticker(fund["symbol"]):
+            mismatches.append({
+                "expected_symbol": fund["symbol"],
+                "actual_symbol": str(actual_symbol),
+                "ins_code": fund["ins_code"],
+            })
+            continue
         output.append({
             **fund,
             "name": str(row.get("name") or fund["name"]),
             "fund_type_code": None,
             "registration_number": None,
-            "fund_source": "TSETMC_MarketWatch_exact_insCode",
+            "fund_source": "TSETMC_MarketWatch_exact_insCode_and_symbol",
         })
 
     result = pd.DataFrame(output, columns=columns)
+    unmatched_count = len(missing) + len(duplicates) + len(mismatches) + len(unverified)
     audit = {
-        "source": "TSETMC MarketWatch exact insCode",
-        "selection_method": "fixed_user_approved_list",
+        "source": "TSETMC MarketWatch exact insCode and symbol",
+        "selection_method": "fixed_user_approved_list_exact_code_and_ticker",
         "fixed_target_count": len(FIXED_FUNDS),
         "included_by_type": {
             "equity": int((result["fund_category"] == "equity").sum()) if not result.empty else 0,
@@ -78,7 +99,9 @@ def build_target_fund_universe(
         "included_count": int(len(result)),
         "missing_from_marketwatch": missing,
         "duplicate_ins_code_matches": duplicates,
-        "unmatched_count": len(missing) + len(duplicates),
+        "symbol_mismatches": mismatches,
+        "symbol_unverified": unverified,
+        "unmatched_count": unmatched_count,
         "errors": [],
         "status": "available" if len(result) == len(FIXED_FUNDS) else ("partial" if len(result) else "unavailable"),
         "leveraged_note": "Five exact leveraged funds are fixed; رشد is excluded pending proof that it is leveraged.",
