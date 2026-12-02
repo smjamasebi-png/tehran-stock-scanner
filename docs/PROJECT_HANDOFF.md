@@ -1,0 +1,81 @@
+# Project handoff — Tehran Stock Scanner
+
+Last verified: 2026-12-02
+Repository: https://github.com/smjamasebi-png/tehran-stock-scanner
+
+## Stable checkpoint
+
+- Last verified successful full-market run: **Run 117**
+- Run URL: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46936208806
+- Scanner branch: `feature/investor-ready-multihorizon-report`
+- Exact tested commit: `b0dbc2e2991efec3ae4dbb489d12aafa6c7b7c02`
+- Backup branch created: `backup/stable-2026-12-02-run117`, pointing to the exact tested commit above.
+- Do not develop directly on `main` or move the backup branch. Make changes on a separate feature branch, test them, and compare before any promotion.
+
+## What Run 117 verified
+
+- Full scan completed successfully; 176 tests passed.
+- 641 market instruments observed; 476 scored; 224 strong; 192 watch; 165 insufficient history; 0 scanner errors.
+- 15 selected funds scanned and scored; no verified NAV feed was included.
+- 20 stock charts and 15 fund charts were present and validated.
+- Investor chart pack: 19/20 validated; `شلعاب` was unavailable because indicator history was not retained/available.
+- `ready_for_entry_review_10.csv` had 0 rows. This is not a buy signal: no instrument passed all entry filters.
+- Top-20 stock candidates were marked `wait_for_deeper_pullback`; breakout/retest levels are conditional references, not executable orders.
+
+## Current selected universe
+
+- Equity fund method: fixed.
+- Saffron funds: نهال، سافرون.
+- Leveraged funds: اهرم، دوایکس، نارنج اهرم، موج، توان.
+- Total configured funds: 15. Exact instrument-code matching is used; do not replace it with fuzzy name matching.
+- `کاذر3` is confirmed by the user as TAL and must not enter the ordinary stock scoring path. Other suffix-3 instruments must not be excluded without trusted market metadata.
+
+## Important known limitations — do not report as resolved
+
+1. Canceled-trade reconciliation is incomplete; unknown/canceled rows must be disclosed and not silently counted as valid volume.
+2. Block-trade reconciliation is not verified; keep block trades separate from regular market volume.
+3. Corporate-action adjustment feeds are source-reported/unverified; historical returns/backtests around capital increases, splits and dividends need caution.
+4. Codal/fundamental enrichment is disabled by default (`SCANNER_ENABLE_CODAL=false`) and must not block the technical scan.
+5. Verified NAV feed is not connected.
+6. Market metadata classification for the remaining suffix-3 instruments is pending.
+7. Investor chart history for شلعاب needs recovery.
+8. Walk-forward validation must be integrated into investor-facing evaluation and checked for leakage, survivorship, costs, and cancellation-history limitations.
+9. Signal quality is not a calibrated probability of profit. Elliott counts are heuristic and must never be forced.
+10. No current candidate should be presented as a guaranteed buy or guaranteed return.
+
+## Execution
+
+### Ask ChatGPT to review/continue
+
+In a new ChatGPT conversation, paste this request (the repository itself remains the source of truth):
+
+> Continue the Tehran Stock Scanner from the GitHub repository. First read docs/PROJECT_HANDOFF.md and README.md. Preserve main and backup/stable-2026-12-02-run117. Work only on a new feature branch, inspect the latest workflow runs and artifacts, make one bounded improvement at a time, run tests, and report exact commit/run links and remaining limitations. Do not incur paid services or request secrets.
+
+### Manually run a full scan on GitHub
+
+1. Open https://github.com/smjamasebi-png/tehran-stock-scanner/actions/workflows/full-universe-scanner-diagnostic.yml
+2. Select **Run workflow**.
+3. Use the default branch `main` for the workflow file.
+4. Keep `scanner_ref` set to `feature/investor-ready-multihorizon-report` (or choose a tested feature/tag explicitly).
+5. Start the run, then open the run entry and inspect the test result and artifact.
+
+The workflow keeps `workflow_dispatch` and accepts a scanner branch/tag. The current ChatGPT GitHub connection can inspect runs and artifacts but does not expose a workflow-dispatch action; if that remains true, the user must press **Run workflow** in GitHub. Do not claim a run was started unless a new run ID is visible.
+
+### Schedule
+
+The default-branch workflow file defines four Tehran-time runs (09:15, 10:15, 11:15, 12:15) Saturday–Wednesday. A configured cron is not proof that a scheduled run occurred: verify an Actions run with event `schedule`. Manual dispatch must remain available when schedule times are changed.
+
+## Cost and security rules
+
+- User has no budget for paid services. Do not add paid APIs, paid hosting, paid data feeds, or paid Actions dependencies.
+- Do not commit credentials, API tokens, passwords, private keys, or personal account data. Never ask the user to paste secrets into chat or public files.
+- Keep Codal optional and bounded; avoid unbounded retries or expensive parallel workers.
+- Do not change repository visibility, delete branches, force-push, or modify `main` without explicit approval.
+- Before a significant change, create/confirm a checkpoint branch. Run tests and inspect the resulting artifact before recommending promotion.
+
+## Useful links
+
+- Repository: https://github.com/smjamasebi-png/tehran-stock-scanner
+- Actions: https://github.com/smjamasebi-png/tehran-stock-scanner/actions
+- Last successful run: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/46936208806
+- Manual run page: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/workflows/full-universe-scanner-diagnostic.yml
