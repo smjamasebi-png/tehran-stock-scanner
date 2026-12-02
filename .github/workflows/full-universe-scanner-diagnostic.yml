@@ -35,7 +35,7 @@ jobs:
       VECLIB_MAXIMUM_THREADS: '1'
       BLIS_NUM_THREADS: '1'
       SCAN_WORKERS: '1'
-      SCANNER_ENABLE_CODAL: 'true'
+      SCANNER_ENABLE_CODAL: 'false'
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
@@ -69,15 +69,30 @@ jobs:
       - name: Probe TSETMC
         run: |
           curl -L --retry 2 --retry-delay 2 --max-time 30 -sS -o /tmp/marketwatch.json -w "HTTP %{http_code} | bytes %{size_download}\n" "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
-      - name: Run full market scanner (30-minute cap)
+      - name: Run full market scanner with RAM telemetry (30-minute cap)
         timeout-minutes: 30
         shell: bash
         run: |
           set -Eeuo pipefail
           echo "DIAGNOSTIC_BRANCH: ${GITHUB_REF_NAME}"
           echo "SCANNER_START_UTC: $(date -u --iso-8601=seconds)"
+          echo "RUNNER_MEMORY_BEFORE:"
+          free -h || true
+          awk '/MemTotal|MemAvailable|SwapTotal|SwapFree/ {print}' /proc/meminfo || true
+          (
+            while true; do
+              echo "RUNNER_MEMORY_SAMPLE_UTC: $(date -u --iso-8601=seconds)"
+              free -h || true
+              awk '/MemAvailable|SwapFree/ {print}' /proc/meminfo || true
+              sleep 30
+            done
+          ) &
+          memory_sampler_pid=$!
+          trap 'kill "$memory_sampler_pid" 2>/dev/null || true' EXIT
           python -u -X faulthandler scanner.py
           echo "SCANNER_END_UTC: $(date -u --iso-8601=seconds)"
+          echo "RUNNER_MEMORY_AFTER:"
+          free -h || true
       - name: Upload diagnostic reports
         if: always()
         uses: actions/upload-artifact@v4
