@@ -1,53 +1,68 @@
 import json
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
-from scripts.archive_reports import build_archive
+from scripts.archive_reports import build_snapshot, write_snapshot
 
 
-class ReportArchiveTests(unittest.TestCase):
-    def test_archives_compact_text_reports_and_excludes_images_and_progress(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "reports"
-            (root / "charts" / "stocks").mkdir(parents=True)
-            (root / "scan_summary.json").write_text('{"errors": 0}', encoding="utf-8")
-            (root / "top_20_stocks.csv").write_text("symbol,score\nAAA,90\n", encoding="utf-8")
-            (root / "scan_progress.json").write_text('{"stage": "live"}', encoding="utf-8")
-            (root / "charts" / "stocks" / "chart_manifest.json").write_text(
-                '{"charts_validated": 1}', encoding="utf-8"
-            )
-            (root / "charts" / "stocks" / "AAA.png").write_bytes(b"image-bytes")
-            output = Path(directory) / "archive.zip"
-
-            result = build_archive(root, output, "123", "abc123")
-
-            self.assertEqual(result["files_count"], 3)
-            with zipfile.ZipFile(output) as archive:
-                self.assertIsNone(archive.testzip())
-                names = set(archive.namelist())
-                self.assertIn("reports/scan_summary.json", names)
-                self.assertIn("reports/top_20_stocks.csv", names)
-                self.assertIn("reports/charts/stocks/chart_manifest.json", names)
-                self.assertFalse(any(name.endswith(".png") for name in names))
-                self.assertFalse(any("scan_progress" in name for name in names))
-                metadata = json.loads(archive.read("archive_metadata.json"))
-                self.assertEqual(metadata["run_id"], "123")
-                self.assertEqual(metadata["source_commit"], "abc123")
-
-    def test_fails_when_no_eligible_reports_exist(self):
+class ReportSnapshotTests(unittest.TestCase):
+    def test_builds_compact_snapshot_from_selected_fields_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "reports"
             root.mkdir()
-            (root / "scan_progress.json").write_text("{}", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "no eligible report files"):
-                build_archive(root, Path(directory) / "empty.zip")
+            (root / "scan_summary.json").write_text(json.dumps({
+                "generated_at_utc": "2026-12-02T18:00:00Z",
+                "market_instruments": 641, "scored_symbols": 476,
+                "strong_symbols": 224, "watch_symbols": 192,
+                "insufficient_history": 165, "errors": 0,
+                "candidates": [{"huge": "not copied"}],
+                "candidate_lists": {"counts": {"top_20_stocks": 20}},
+            }), encoding="utf-8")
+            (root / "fund_summary.json").write_text(json.dumps({
+                "fund_units_scanned": 15, "funds_scored": 15,
+                "nav_status": "not_included_no_verified_nav_feed",
+            }), encoding="utf-8")
+            (root / "investor_report.json").write_text(json.dumps({
+                "charts_validated": 19, "charts_expected": 20,
+                "chart_missing": ["شلعاب"], "huge_image_payload": "do not copy",
+            }), encoding="utf-8")
+            (root / "top_20_stocks.csv").write_text(
+                "rank,symbol,ins_code,close,score,private_unneeded_field\n"
+                "1,TEST,123,1000,90,ignored\n", encoding="utf-8"
+            )
+            (root / "fund_candidates.csv").write_text(
+                "symbol,ins_code,score,nav_status\nFUND,456,80,missing\n", encoding="utf-8"
+            )
+            (root / "scan_progress.json").write_text('{"stage":"live"}', encoding="utf-8")
 
-    def test_fails_when_reports_directory_is_missing(self):
+            snapshot = build_snapshot(root, "789", "abcdef", "schedule")
+
+            self.assertEqual(snapshot["run_id"], "789")
+            self.assertEqual(snapshot["market"]["scored_symbols"], 476)
+            self.assertEqual(snapshot["candidate_counts"]["top_20_stocks"], 20)
+            self.assertEqual(snapshot["stock_candidates"][0]["symbol"], "TEST")
+            self.assertNotIn("private_unneeded_field", snapshot["stock_candidates"][0])
+            self.assertNotIn("candidates", snapshot["market"])
+            self.assertEqual(snapshot["investor_report"]["charts_validated"], 19)
+            self.assertEqual(snapshot["fund_candidates"][0]["symbol"], "FUND")
+
+            output = Path(directory) / "snapshot.json"
+            result = write_snapshot(root, output, "789", "abcdef", "schedule")
+            self.assertTrue(output.is_file())
+            self.assertGreater(result["bytes"], 0)
+
+    def test_requires_scan_summary_or_fund_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "reports"
+            root.mkdir()
+            with self.assertRaisesRegex(ValueError, "no completed scan summary"):
+                build_snapshot(root)
+
+    def test_requires_existing_reports_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(FileNotFoundError):
-                build_archive(Path(directory) / "missing", Path(directory) / "out.zip")
+                build_snapshot(Path(directory) / "missing")
 
 
 if __name__ == "__main__":
