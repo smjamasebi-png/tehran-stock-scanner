@@ -1,3 +1,4 @@
+run-name: "Full market scanner diagnostic / ${{ github.ref_name }}"
 name: Full Universe Scanner Diagnostic
 
 on:
