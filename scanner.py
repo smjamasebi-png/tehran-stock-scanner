@@ -1345,6 +1345,14 @@ def main():
     investor_pack = generate_investor_pack(scored, chart_history_cache, REPORT_DIR)
     report["summary"]["investor_pack"] = investor_pack
     print("INVESTOR PRESENTATION PACK:", json.dumps(investor_pack, ensure_ascii=False), flush=True)
+    # Repeat the complete per-symbol rationale in the Actions log after the ranking
+    # table so users can understand every selection without opening the ZIP artifact.
+    narrative_path = REPORT_DIR / "investor_stock_paragraphs.md"
+    if narrative_path.exists():
+        print("\\nDETAILED TECHNICAL RATIONALE — AFTER TOP CANDIDATES TABLE", flush=True)
+        print(narrative_path.read_text(encoding="utf-8"), flush=True)
+    else:
+        print("DETAILED TECHNICAL RATIONALE UNAVAILABLE: investor narrative file was not generated.", flush=True)
 
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
