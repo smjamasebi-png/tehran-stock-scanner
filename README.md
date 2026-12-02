@@ -225,3 +225,10 @@ Each PNG contains three panels: a short-term 60-session view with a 15-session s
 Chart files and manifests are saved under `reports/charts/stocks/` and `reports/charts/funds/`. Each directory contains PNG charts plus `chart_manifest.json` and `chart_manifest.csv`; the run artifact uploads these with the other reports.
 
 The base path extrapolates the fitted historical trend. Bull/bear paths apply a symmetric square-root-of-time volatility envelope. They are illustrative scenarios, not calibrated probabilities, certainty bands, or price targets. Regression channels are statistical envelopes and are deliberately distinguished from the separate rolling swing channel. Insufficient history or chart errors are reported in the manifest instead of silently fabricating a chart.
+
+## Project continuity and historical scan archive
+
+- Long-term project state and recovery instructions: [`docs/PROJECT_HANDOFF.md`](docs/PROJECT_HANDOFF.md).
+- Stable tested checkpoint: [`backup/stable-2026-12-02-run117`](https://github.com/smjamasebi-png/tehran-stock-scanner/tree/backup/stable-2026-12-02-run117).
+- Compact historical scan records are written to the `history-archive` branch after successful full scans. Monthly JSONL files live under `snapshots/YYYY-MM.jsonl`.
+- Full diagnostic artifacts are retained for up to 90 days, subject to repository settings. The compact history branch is intended for long-term trend and signal review; it does not contain PNG chart bundles.
