@@ -46,17 +46,20 @@ class ReportSnapshotTests(unittest.TestCase):
             self.assertNotIn("candidates", snapshot["market"])
             self.assertEqual(snapshot["investor_report"]["charts_validated"], 19)
             self.assertEqual(snapshot["fund_candidates"][0]["symbol"], "FUND")
+            self.assertIn("ready_for_entry_review_10.csv", snapshot["missing_reports"])
+            self.assertEqual(snapshot["report_inventory"]["top_20_stocks.csv"]["rows"], 1)
 
             output = Path(directory) / "snapshot.json"
             result = write_snapshot(root, output, "789", "abcdef", "schedule")
             self.assertTrue(output.is_file())
             self.assertGreater(result["bytes"], 0)
 
-    def test_requires_scan_summary_or_fund_summary(self):
+    def test_requires_scan_summary_even_if_fund_summary_exists(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "reports"
             root.mkdir()
-            with self.assertRaisesRegex(ValueError, "no completed scan summary"):
+            (root / "fund_summary.json").write_text('{"fund_units_scanned": 15}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "required scan_summary.json is missing"):
                 build_snapshot(root)
 
     def test_requires_existing_reports_directory(self):
