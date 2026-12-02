@@ -1,4 +1,8 @@
-"""Create a small, privacy-safe market scan snapshot for long-term history."""
+"""Build, validate, append, and restore compact long-term scan snapshots.
+
+The archive contains selected report fields only; raw API payloads, credentials,
+logs, temporary files, and chart images are deliberately excluded.
+"""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +11,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 STOCK_FIELDS = (
     "rank", "symbol", "ins_code", "date", "close", "score",
@@ -38,6 +43,7 @@ NO_ENTRY_FIELDS = (
     "block_trade_status", "corporate_actions_status",
 )
 TAL_FIELDS = ("symbol", "ins_code", "marketwatch_price_status", "scanner_treatment")
+DEFAULT_MAX_SEGMENT_BYTES = 5 * 1024 * 1024
 
 
 def _read_json(path: Path) -> dict:
@@ -45,9 +51,11 @@ def _read_json(path: Path) -> dict:
         return {}
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid JSON report {path.name}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"report {path.name} must contain a JSON object")
+    return value
 
 
 def _read_csv(path: Path, fields: tuple[str, ...]) -> list[dict]:
@@ -76,7 +84,7 @@ def build_snapshot(reports_dir: str | Path, run_id: str = "",
         candidate_counts = candidate_counts.get("counts", candidate_counts)
 
     fund_candidates = _read_csv(root / "fund_candidates.csv", FUND_FIELDS)
-    snapshot = {
+    return {
         "schema_version": 1,
         "captured_at_utc": datetime.now(timezone.utc).isoformat(),
         "run_id": str(run_id),
@@ -114,7 +122,136 @@ def build_snapshot(reports_dir: str | Path, run_id: str = "",
             "fund_nav_status": funds.get("nav_status"),
         },
     }
-    return snapshot
+
+
+def _validate_record(record: Any, source: str) -> dict:
+    if not isinstance(record, dict):
+        raise ValueError(f"{source}: record must be a JSON object")
+    if record.get("schema_version") != 1:
+        raise ValueError(f"{source}: unsupported or missing schema_version")
+    if not str(record.get("run_id", "")).strip():
+        raise ValueError(f"{source}: missing run_id")
+    timestamp = record.get("captured_at_utc")
+    if not isinstance(timestamp, str) or not timestamp.strip():
+        raise ValueError(f"{source}: missing captured_at_utc")
+    try:
+        datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{source}: invalid captured_at_utc") from exc
+    return record
+
+
+def _archive_records(archive_dir: Path) -> tuple[list[dict], list[Path]]:
+    snapshots = archive_dir / "snapshots"
+    files = sorted(snapshots.glob("*.jsonl")) if snapshots.exists() else []
+    records: list[dict] = []
+    seen: set[str] = set()
+    for path in files:
+        if path.is_symlink():
+            raise ValueError(f"archive file must not be a symlink: {path.name}")
+        with path.open("r", encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, 1):
+                if not line.strip():
+                    continue
+                try:
+                    record = _validate_record(json.loads(line), f"{path.name}:{line_number}")
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"corrupt JSONL at {path.name}:{line_number}") from exc
+                run_id = str(record["run_id"])
+                if run_id in seen:
+                    raise ValueError(f"duplicate run_id in archive: {run_id}")
+                seen.add(run_id)
+                records.append(record)
+    return records, files
+
+
+def verify_archive(archive_dir: str | Path) -> dict:
+    root = Path(archive_dir)
+    records, files = _archive_records(root)
+    total_bytes = sum(path.stat().st_size for path in files)
+    return {
+        "valid": True,
+        "records": len(records),
+        "files": len(files),
+        "bytes": total_bytes,
+        "latest_run_id": records[-1]["run_id"] if records else None,
+    }
+
+
+def append_snapshot(snapshot_path: str | Path, archive_dir: str | Path,
+                    max_segment_bytes: int = DEFAULT_MAX_SEGMENT_BYTES) -> dict:
+    if max_segment_bytes < 1024:
+        raise ValueError("max_segment_bytes must be at least 1024")
+    snapshot_file = Path(snapshot_path)
+    try:
+        incoming = _validate_record(
+            json.loads(snapshot_file.read_text(encoding="utf-8")),
+            snapshot_file.name,
+        )
+    except json.JSONDecodeError as exc:
+        raise ValueError("snapshot is not valid JSON") from exc
+
+    root = Path(archive_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    records, files = _archive_records(root)
+    incoming_id = str(incoming["run_id"])
+    if any(str(record["run_id"]) == incoming_id for record in records):
+        return {"appended": False, "duplicate": True, "run_id": incoming_id,
+                "records": len(records)}
+
+    timestamp = datetime.fromisoformat(incoming["captured_at_utc"].replace("Z", "+00:00"))
+    month = timestamp.astimezone(timezone.utc).strftime("%Y-%m")
+    snapshots = root / "snapshots"
+    snapshots.mkdir(parents=True, exist_ok=True)
+    base = snapshots / f"{month}.jsonl"
+    month_files = sorted(snapshots.glob(f"{month}*.jsonl"))
+    target = month_files[-1] if month_files else base
+    line = (json.dumps(incoming, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
+    line_bytes = line.encode("utf-8")
+    if target.exists() and target.stat().st_size + len(line_bytes) > max_segment_bytes:
+        index = 2
+        while (snapshots / f"{month}.part-{index:04d}.jsonl").exists():
+            index += 1
+        target = snapshots / f"{month}.part-{index:04d}.jsonl"
+    if len(line_bytes) > max_segment_bytes:
+        raise ValueError("single snapshot exceeds max_segment_bytes")
+
+    with target.open("a", encoding="utf-8", newline="") as handle:
+        handle.write(line)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+    updated_records, updated_files = _archive_records(root)
+    latest = max(updated_records, key=lambda item: item["captured_at_utc"])
+    manifest = {
+        "schema_version": 1,
+        "last_updated_utc": datetime.now(timezone.utc).isoformat(),
+        "latest_run_id": latest["run_id"],
+        "records": len(updated_records),
+        "segments": len(updated_files),
+        "archive_bytes": sum(path.stat().st_size for path in updated_files),
+    }
+    manifest_path = root / "LAST_UPDATED.json"
+    temporary = manifest_path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                         encoding="utf-8")
+    temporary.replace(manifest_path)
+    return {"appended": True, "duplicate": False, "run_id": incoming_id,
+            "file": str(target.relative_to(root)), **manifest}
+
+
+def restore_latest(archive_dir: str | Path, output: str | Path) -> dict:
+    records, _ = _archive_records(Path(archive_dir))
+    if not records:
+        raise ValueError("archive contains no snapshots to restore")
+    latest = max(records, key=lambda item: item["captured_at_utc"])
+    destination = Path(output)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    temporary.write_text(json.dumps(latest, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                         encoding="utf-8")
+    temporary.replace(destination)
+    return {"restored": True, "run_id": latest["run_id"], "output": str(destination)}
 
 
 def write_snapshot(reports_dir: str | Path, output: str | Path,
@@ -133,15 +270,35 @@ def write_snapshot(reports_dir: str | Path, output: str | Path,
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--reports-dir", default="reports")
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", ""))
-    parser.add_argument("--commit-sha", default=os.environ.get("GITHUB_SHA", ""))
-    parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", ""))
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    build = sub.add_parser("build")
+    build.add_argument("--reports-dir", default="reports")
+    build.add_argument("--output", required=True)
+    build.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", ""))
+    build.add_argument("--commit-sha", default=os.environ.get("GITHUB_SHA", ""))
+    build.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", ""))
+    append = sub.add_parser("append")
+    append.add_argument("--snapshot", required=True)
+    append.add_argument("--archive-dir", required=True)
+    append.add_argument("--max-segment-bytes", type=int, default=DEFAULT_MAX_SEGMENT_BYTES)
+    verify = sub.add_parser("verify")
+    verify.add_argument("--archive-dir", required=True)
+    restore = sub.add_parser("restore")
+    restore.add_argument("--archive-dir", required=True)
+    restore.add_argument("--output", required=True)
     args = parser.parse_args()
-    print(json.dumps(write_snapshot(args.reports_dir, args.output, args.run_id,
-                                    args.commit_sha, args.event), ensure_ascii=False))
+
+    if args.command == "build":
+        result = write_snapshot(args.reports_dir, args.output, args.run_id,
+                                args.commit_sha, args.event)
+    elif args.command == "append":
+        result = append_snapshot(args.snapshot, args.archive_dir, args.max_segment_bytes)
+    elif args.command == "verify":
+        result = verify_archive(args.archive_dir)
+    else:
+        result = restore_latest(args.archive_dir, args.output)
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 
 
