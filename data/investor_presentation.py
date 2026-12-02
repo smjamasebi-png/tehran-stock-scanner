@@ -470,7 +470,54 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     structure = (pa.get("market_structure") or {})
     events = structure.get("events") or []
     family_scores = _obj(candidate.get("family_scores"))
-    family_text = "، ".join(f"{name}={_fmt((value or {}).get('score'))}" for name, value in family_scores.items()) or "جزئیات خانواده امتیاز در دسترس نیست"
+    family_labels = {
+        "trend": "روند",
+        "momentum": "مومنتوم",
+        "participation": "مشارکت و حجم",
+        "trend_strength": "قدرت روند",
+    }
+    family_text = "؛ ".join(
+        f"{family_labels.get(name, name)}: {_fmt((value or {}).get('score'))}/۱۰۰ "
+        f"(وزن {(value or {}).get('weight', 'نامشخص')}، "
+        f"{(value or {}).get('components_available', 0)}/{(value or {}).get('components_total', 0)} مؤلفه)"
+        for name, value in family_scores.items()
+    ) or "جزئیات خانواده امتیاز در دسترس نیست"
+    positive_reasons = candidate.get("reasons") if isinstance(candidate.get("reasons"), list) else []
+    reasons_text = "؛ ".join(str(x) for x in positive_reasons) or "محرک مثبت قابل اتکایی در فهرست دلایل ثبت نشده"
+    weak_families = [
+        f"{family_labels.get(name, name)} ({_fmt((value or {}).get('score'))}/۱۰۰)"
+        for name, value in family_scores.items()
+        if (value or {}).get("score") is not None and float((value or {}).get("score")) < 50
+    ]
+    weak_family_text = "؛ ".join(weak_families) if weak_families else "خانواده امتیاز ضعیف زیر ۵۰ ثبت نشده"
+    unavailable_components = candidate.get("unavailable") if isinstance(candidate.get("unavailable"), list) else []
+    unavailable_text = "، ".join(str(x) for x in unavailable_components[:8]) or "ندارد"
+    quality_score = candidate.get("signal_quality_score")
+    technical_score = candidate.get("score")
+    available_points = candidate.get("available_points")
+    try:
+        quality_coverage = float(available_points) / 100.0
+        available_family_values = [
+            float((value or {}).get("score"))
+            for value in family_scores.values()
+            if (value or {}).get("score") is not None
+        ]
+        quality_confluence = (
+            sum(value >= 60 for value in available_family_values) / len(available_family_values)
+            if available_family_values else 0.0
+        )
+        quality_parts = (
+            f"سهم قدرت تکنیکال ۶۰٪={_fmt(float(technical_score) * 0.60, 1)}؛ "
+            f"پوشش داده ۲۵٪={_fmt(quality_coverage * 25 * 100, 1)}؛ "
+            f"هم‌گرایی خانواده‌ها ۱۵٪={_fmt(quality_confluence * 15 * 100, 1)}"
+        )
+        if candidate.get("breakout_status") == "failed_upside_breakout":
+            quality_parts += "؛ جریمه شکست ناموفق=۱۲- امتیاز"
+        else:
+            quality_parts += "؛ جریمه شکست ناموفق اعمال نشده"
+    except (TypeError, ValueError):
+        quality_parts = "اجزای محاسبه کیفیت سیگنال به‌علت داده ناکافی قابل بازسازی نیست"
+    indicator_text = _indicator_interpretation(indicator_snapshot, float(candidate.get("close") or 0))
     history_horizons = _obj(candidate.get("history_horizons"))
     indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     adjustment_status = history_horizons.get("adjustment_status", "not_verified")
@@ -526,8 +573,12 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
-        f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال {_fmt(candidate.get('signal_quality_score'))} از ۱۰۰ "
-        f"(غیرکالیبره و نه احتمال موفقیت) ارزیابی شده است. ساختار پرایس‌اکشن {structure.get('trend','نامشخص')} است؛ "
+        f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
+        f"با برچسب {candidate.get('signal_quality_label','نامشخص')} ارزیابی شده است. "
+        f"منطق کیفیت سیگنال: {quality_parts}. این امتیاز یک شاخص ابتکاریِ قدرت، پوشش داده و هم‌گرایی است و احتمال موفقیت معامله نیست. "
+        f"دلایل مثبت ثبت‌شده در امتیاز تکنیکال: {reasons_text}. "
+        f"خانواده‌های ضعیف‌تر: {weak_family_text}. مؤلفه‌های فاقد داده: {unavailable_text}. "
+        f"تفسیر اندیکاتورهای روز آخر: {indicator_text}. ساختار پرایس‌اکشن {structure.get('trend','نامشخص')} است؛ "
         f"رویدادها: {pa_text}. الگوهای کلاسیک: {classical_text}. موج‌شماری الیوت: {wave_text}؛ وضعیت ممیزی الیوت {elliott_diag.get('status','not_reported')}. "
         f"سطوح فیبوناچی اصلاحی: {fib_text}. اجزای امتیاز تکنیکال (روند/مومنتوم/مشارکت/قدرت روند): {family_text}. " +
         f"امتیاز ترکیبی {_fmt(candidate.get('composite_score'))} با پوشش {_fmt(candidate.get('composite_coverage_pct'))}٪. " +
