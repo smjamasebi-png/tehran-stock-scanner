@@ -6,6 +6,7 @@ not personalized advice or automatic orders.
 from __future__ import annotations
 
 import faulthandler
+import gc
 import json
 import os
 import time
@@ -377,9 +378,37 @@ def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: 
     return result
 
 
+def _memory_snapshot_mb() -> dict:
+    """Return best-effort Linux process and host memory metrics for CI diagnostics."""
+    snapshot = {}
+    try:
+        with open("/proc/self/status", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith(("VmRSS:", "VmHWM:")):
+                    key, value = line.split(":", 1)
+                    snapshot[key.lower() + "_mb"] = round(int(value.strip().split()[0]) / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    snapshot["host_mem_available_mb"] = round(int(line.split()[1]) / 1024, 1)
+                    break
+    except (OSError, ValueError, IndexError):
+        pass
+    return snapshot
+
+
 def _symbol_stage(symbol: str, stage: str) -> None:
-    """Emit a flushed breadcrumb so a native crash can be tied to one symbol and stage."""
-    print(f"SYMBOL_STAGE: {symbol} | {stage} | {datetime.now(timezone.utc).isoformat()}", flush=True)
+    """Emit a flushed breadcrumb and memory snapshot to identify native-crash location."""
+    memory = _memory_snapshot_mb()
+    print(
+        f"SYMBOL_STAGE: {symbol} | {stage} | "
+        f"{datetime.now(timezone.utc).isoformat()} | "
+        f"memory={json.dumps(memory, ensure_ascii=False)}",
+        flush=True,
+    )
 
 
 def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = None, corporate_action_events: dict | None = None) -> dict:
@@ -830,6 +859,7 @@ def _write_scan_progress(stage: str, **details) -> None:
     payload = {
         "stage": stage,
         "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "memory": _memory_snapshot_mb(),
         **details,
     }
     target = REPORT_DIR / "scan_progress.json"
@@ -1056,9 +1086,12 @@ def main():
                     })
                 completed += 1
             retained_frames, pruned_frames = _prune_indicator_cache(results, keep=TOP_N)
+            # Release unreachable intermediate DataFrames before the next batch.
+            collected_objects = gc.collect()
             print(
                 f"INDICATOR_CACHE: retained={retained_frames} pruned_this_pass={pruned_frames} "
-                f"limit={TOP_N}",
+                f"limit={TOP_N} gc_collected={collected_objects} "
+                f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
                 flush=True,
             )
             elapsed = time.perf_counter() - started
