@@ -63,7 +63,7 @@ The workflow keeps `workflow_dispatch` and accepts a scanner branch/tag. The cur
 
 ### Schedule
 
-The default-branch workflow file defines four Tehran-time runs (09:15, 10:15, 11:15, 12:15) Saturday–Wednesday. A configured cron is not proof that a scheduled run occurred: verify an Actions run with event `schedule`. Manual dispatch must remain available when schedule times are changed.
+The default-branch `.github/workflows/full-universe-scanner-diagnostic.yml` defines four Tehran-time runs (09:15, 10:15, 11:15, 12:15) Saturday–Wednesday. As of 2026-12-02, no `schedule` event was yet listed for this specific workflow; older scheduled runs belong to the legacy `.github/workflows/main.yml` and must not be mistaken for a full-universe scan. A configured cron is not proof that a scheduled run occurred: verify the workflow path and event. Manual dispatch must remain available when schedule times are changed.
 
 ## Cost and security rules
 
