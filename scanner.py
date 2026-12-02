@@ -520,6 +520,12 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         return result
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
+        print(
+            f"SYMBOL_ANALYSIS_ERROR: {symbol or ins_code} | "
+            f"{type(exc).__name__}: {exc} | "
+            f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+            flush=True,
+        )
         return result
 
 
@@ -1072,6 +1078,12 @@ def main():
                 try:
                     results.append(future.result())
                 except Exception as exc:
+                    print(
+                        f"SYMBOL_WORKER_ERROR: index={futures[future]} | "
+                        f"{type(exc).__name__}: {exc} | "
+                        f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                        flush=True,
+                    )
                     results.append({
                         "symbol": f"worker-{futures[future]}",
                         "ins_code": "",
