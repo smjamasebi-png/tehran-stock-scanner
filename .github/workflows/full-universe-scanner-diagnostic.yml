@@ -169,7 +169,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           python scripts/archive_reports.py verify --archive-dir /tmp/tehran-stock-scanner-history
-          python scripts/archive_reports.py append --snapshot /tmp/scan-snapshot.json --archive-dir /tmp/tehran-stock-scanner-history --max-segment-bytes 5242880
+          python scripts/archive_reports.py append --snapshot /tmp/scan-snapshot.json --archive-dir /tmp/tehran-stock-scanner-history --max-segment-bytes 5242880 --max-archive-bytes 524288000
           python scripts/archive_reports.py verify --archive-dir /tmp/tehran-stock-scanner-history
       - name: Commit and push verified archive
         env:
