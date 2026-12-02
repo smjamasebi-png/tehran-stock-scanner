@@ -14,8 +14,15 @@ on:
       - 'requirements.txt'
       - '.github/workflows/full-universe-scanner-diagnostic.yml'
   workflow_dispatch:
+    inputs:
+      scanner_ref:
+        description: "Code branch or tag to scan (scheduled runs use the tested feature branch)"
+        required: false
+        default: "feature/investor-ready-multihorizon-report"
+        type: string
   schedule:
-    # Tehran time (UTC+03:30): 09:15, 10:15, 11:15, 12:15 on Sat-Wed
+    # Tehran time (UTC+03:30): 09:15, 10:15, 11:15, 12:15 on Sat-Wed.
+    # To add/change run times, update this UTC cron list; keep workflow_dispatch above.
     - cron: '45 5,6,7,8 * * 6,0-3'
 
 concurrency:
@@ -44,8 +51,13 @@ jobs:
       - name: Checkout tested scanner feature branch
         uses: actions/checkout@v4
         with:
-          ref: feature/investor-ready-multihorizon-report
+          ref: ${{ inputs.scanner_ref || 'feature/investor-ready-multihorizon-report' }}
           persist-credentials: false
+      - name: Record scanner source revision
+        run: |
+          echo "WORKFLOW_REF: ${GITHUB_REF_NAME}"
+          echo "SCANNER_SOURCE_REF: ${{ inputs.scanner_ref || 'feature/investor-ready-multihorizon-report' }}"
+          git rev-parse HEAD
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
