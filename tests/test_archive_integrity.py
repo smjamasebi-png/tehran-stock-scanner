@@ -76,6 +76,30 @@ class ArchiveIntegrityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "corrupt JSONL"):
                 verify_archive(archive)
 
+    def test_total_size_limit_preserves_existing_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "archive"
+            incoming = root / "snapshot.json"
+            self.write_record(incoming, record("large", "2026-12-01T10:00:00+00:00", payload="z" * 800))
+            with self.assertRaisesRegex(ValueError, "archive size limit reached"):
+                append_snapshot(incoming, archive, max_segment_bytes=1024, max_archive_bytes=1024)
+            self.assertEqual(verify_archive(archive)["records"], 0)
+
+    def test_manifest_mismatch_is_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "archive"
+            incoming = root / "snapshot.json"
+            self.write_record(incoming, record("manifest-test", "2026-12-01T10:00:00+00:00"))
+            append_snapshot(incoming, archive)
+            manifest = archive / "LAST_UPDATED.json"
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["records"] = 999
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "record count"):
+                verify_archive(archive)
+
     def test_duplicate_run_id_already_in_archive_is_rejected_by_verifier(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "archive"
