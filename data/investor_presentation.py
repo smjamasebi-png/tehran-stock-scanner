@@ -508,7 +508,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         )
         quality_parts = (
             f"سهم قدرت تکنیکال ۶۰٪={_fmt(float(technical_score) * 0.60, 1)}؛ "
-            f"پوشش داده ۲۵٪={_fmt(quality_coverage * 25 * 100, 1)}؛ "
+            f"پوشش داده ۲۵٪={_fmt(quality_coverage * 25, 1)}؛ "
             f"هم‌گرایی خانواده‌ها ۱۵٪={_fmt(quality_confluence * 15 * 100, 1)}"
         )
         if candidate.get("breakout_status") == "failed_upside_breakout":
