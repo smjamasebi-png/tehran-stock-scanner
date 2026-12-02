@@ -465,6 +465,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     advanced = _obj(candidate.get("advanced_analysis"))
     fundamental = _obj(candidate.get("fundamental_analysis"))
     plan = _obj(candidate.get("trade_plan"))
+    indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     elliott = patterns.get("elliott") or []
     classical = patterns.get("classical") or []
     structure = (pa.get("market_structure") or {})
@@ -519,7 +520,6 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         quality_parts = "اجزای محاسبه کیفیت سیگنال به‌علت داده ناکافی قابل بازسازی نیست"
     indicator_text = _indicator_interpretation(indicator_snapshot, float(candidate.get("close") or 0))
     history_horizons = _obj(candidate.get("history_horizons"))
-    indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     adjustment_status = history_horizons.get("adjustment_status", "not_verified")
     elliott_diag = patterns.get("elliott_diagnostics") or {}
     integrity = _obj(candidate.get("data_integrity"))
