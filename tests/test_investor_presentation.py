@@ -101,6 +101,36 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertGreater(score, 0)
         self.assertLess(score, 100)
 
+    def test_investor_paragraph_explains_technical_and_quality_scores(self):
+        candidate = {
+            "symbol": "نمادآزمایشی", "close": 1000, "score": 75,
+            "rank": 2, "signal_quality_score": 78.5,
+            "signal_quality_label": "moderate_heuristic",
+            "available_points": 80, "breakout_status": "no_confirmed_breakout",
+            "reasons": ["قیمت نسبت به میانگین ۲۰ روزه", "شتاب MACD"],
+            "unavailable": ["volume_expansion"],
+            "family_scores": {
+                "trend": {"score": 80, "weight": 40, "components_available": 5, "components_total": 7},
+                "momentum": {"score": 70, "weight": 25, "components_available": 4, "components_total": 5},
+                "participation": {"score": 40, "weight": 15, "components_available": 3, "components_total": 5},
+                "trend_strength": {"score": 65, "weight": 20, "components_available": 1, "components_total": 1},
+            },
+            "indicator_snapshot": {"RSI_14": 58, "ADX_14": 28, "PLUS_DI_14": 25, "MINUS_DI_14": 15},
+            "price_patterns": {"elliott": [], "classical": []},
+            "price_action": {"market_structure": {"trend": "bullish", "events": []}},
+            "fibonacci": {"retracements": []},
+        }
+        paragraph = _paragraph(
+            candidate, [], [], {"score": 68, "alignment": "mixed"}
+        )
+        self.assertIn("دلایل مثبت ثبت‌شده", paragraph)
+        self.assertIn("قیمت نسبت به میانگین ۲۰ روزه", paragraph)
+        self.assertIn("مشارکت و حجم (40.0/۱۰۰)", paragraph)
+        self.assertIn("پوشش داده ۲۵٪=20.0", paragraph)
+        self.assertIn("مؤلفه‌های فاقد داده: volume_expansion", paragraph)
+        self.assertIn("RSI 58.0", paragraph)
+        self.assertIn("احتمال موفقیت معامله نیست", paragraph)
+
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
             "symbol": "نمادآزمایشی", "close": 1000, "score": 75,
