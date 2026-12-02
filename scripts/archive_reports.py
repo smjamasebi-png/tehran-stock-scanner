@@ -44,6 +44,8 @@ NO_ENTRY_FIELDS = (
 )
 TAL_FIELDS = ("symbol", "ins_code", "marketwatch_price_status", "scanner_treatment")
 DEFAULT_MAX_SEGMENT_BYTES = 5 * 1024 * 1024
+DEFAULT_MAX_ARCHIVE_BYTES = 500 * 1024 * 1024
+ARCHIVE_WARNING_BYTES = 300 * 1024 * 1024
 
 
 def _read_json(path: Path) -> dict:
@@ -169,19 +171,35 @@ def verify_archive(archive_dir: str | Path) -> dict:
     root = Path(archive_dir)
     records, files = _archive_records(root)
     total_bytes = sum(path.stat().st_size for path in files)
+    latest = max(records, key=lambda item: item["captured_at_utc"]) if records else None
+    manifest_path = root / "LAST_UPDATED.json"
+    if manifest_path.exists():
+        manifest = _read_json(manifest_path)
+        if manifest.get("schema_version") != 1:
+            raise ValueError("archive manifest has unsupported schema_version")
+        if manifest.get("records") != len(records):
+            raise ValueError("archive manifest record count does not match JSONL data")
+        if manifest.get("archive_bytes") != total_bytes:
+            raise ValueError("archive manifest byte count does not match JSONL data")
+        if latest and manifest.get("latest_run_id") != latest.get("run_id"):
+            raise ValueError("archive manifest latest_run_id does not match JSONL data")
     return {
         "valid": True,
         "records": len(records),
         "files": len(files),
         "bytes": total_bytes,
-        "latest_run_id": records[-1]["run_id"] if records else None,
+        "warning": total_bytes >= ARCHIVE_WARNING_BYTES,
+        "latest_run_id": latest["run_id"] if latest else None,
     }
 
 
 def append_snapshot(snapshot_path: str | Path, archive_dir: str | Path,
-                    max_segment_bytes: int = DEFAULT_MAX_SEGMENT_BYTES) -> dict:
+                    max_segment_bytes: int = DEFAULT_MAX_SEGMENT_BYTES,
+                    max_archive_bytes: int = DEFAULT_MAX_ARCHIVE_BYTES) -> dict:
     if max_segment_bytes < 1024:
         raise ValueError("max_segment_bytes must be at least 1024")
+    if max_archive_bytes < max_segment_bytes:
+        raise ValueError("max_archive_bytes must be at least max_segment_bytes")
     snapshot_file = Path(snapshot_path)
     try:
         incoming = _validate_record(
@@ -215,6 +233,12 @@ def append_snapshot(snapshot_path: str | Path, archive_dir: str | Path,
         target = snapshots / f"{month}.part-{index:04d}.jsonl"
     if len(line_bytes) > max_segment_bytes:
         raise ValueError("single snapshot exceeds max_segment_bytes")
+    current_bytes = sum(path.stat().st_size for path in files)
+    if current_bytes + len(line_bytes) > max_archive_bytes:
+        raise ValueError(
+            f"archive size limit reached ({current_bytes} + {len(line_bytes)} > "
+            f"{max_archive_bytes} bytes); existing archive was left unchanged"
+        )
 
     with target.open("a", encoding="utf-8", newline="") as handle:
         handle.write(line)
@@ -237,7 +261,8 @@ def append_snapshot(snapshot_path: str | Path, archive_dir: str | Path,
                          encoding="utf-8")
     temporary.replace(manifest_path)
     return {"appended": True, "duplicate": False, "run_id": incoming_id,
-            "file": str(target.relative_to(root)), **manifest}
+            "file": str(target.relative_to(root)),
+            "warning": manifest["archive_bytes"] >= ARCHIVE_WARNING_BYTES, **manifest}
 
 
 def restore_latest(archive_dir: str | Path, output: str | Path) -> dict:
@@ -282,6 +307,7 @@ def main() -> int:
     append.add_argument("--snapshot", required=True)
     append.add_argument("--archive-dir", required=True)
     append.add_argument("--max-segment-bytes", type=int, default=DEFAULT_MAX_SEGMENT_BYTES)
+    append.add_argument("--max-archive-bytes", type=int, default=DEFAULT_MAX_ARCHIVE_BYTES)
     verify = sub.add_parser("verify")
     verify.add_argument("--archive-dir", required=True)
     restore = sub.add_parser("restore")
@@ -293,7 +319,8 @@ def main() -> int:
         result = write_snapshot(args.reports_dir, args.output, args.run_id,
                                 args.commit_sha, args.event)
     elif args.command == "append":
-        result = append_snapshot(args.snapshot, args.archive_dir, args.max_segment_bytes)
+        result = append_snapshot(args.snapshot, args.archive_dir, args.max_segment_bytes,
+                                 args.max_archive_bytes)
     elif args.command == "verify":
         result = verify_archive(args.archive_dir)
     else:
