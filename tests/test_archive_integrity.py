@@ -80,11 +80,13 @@ class ArchiveIntegrityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive = root / "archive"
-            incoming = root / "snapshot.json"
-            self.write_record(incoming, record("large", "2026-12-01T10:00:00+00:00", payload="z" * 800))
+            first, second = root / "first.json", root / "second.json"
+            self.write_record(first, record("large-1", "2026-12-01T10:00:00+00:00", payload="z" * 600))
+            self.write_record(second, record("large-2", "2026-12-02T10:00:00+00:00", payload="y" * 600))
+            append_snapshot(first, archive, max_segment_bytes=1024, max_archive_bytes=2048)
             with self.assertRaisesRegex(ValueError, "archive size limit reached"):
-                append_snapshot(incoming, archive, max_segment_bytes=1024, max_archive_bytes=1024)
-            self.assertEqual(verify_archive(archive)["records"], 0)
+                append_snapshot(second, archive, max_segment_bytes=1024, max_archive_bytes=1024)
+            self.assertEqual(verify_archive(archive)["records"], 1)
 
     def test_manifest_mismatch_is_detected(self):
         with tempfile.TemporaryDirectory() as directory:
