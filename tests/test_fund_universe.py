@@ -39,6 +39,32 @@ class FundUniverseTests(unittest.TestCase):
         self.assertNotIn(item["ins_code"], set(funds["ins_code"]))
         self.assertEqual(audit["duplicate_ins_code_matches"][0]["matches"], 2)
 
+    def test_symbol_mismatch_is_rejected_even_when_ins_code_matches(self):
+        item = FIXED_FUNDS[0]
+        marketwatch = pd.DataFrame([
+            {"ins_code": item["ins_code"], "symbol": "نماد اشتباه", "name": item["name"]}
+        ])
+        funds, audit = build_target_fund_universe(marketwatch)
+        self.assertNotIn(item["ins_code"], set(funds["ins_code"]))
+        self.assertEqual(audit["symbol_mismatches"][0]["expected_symbol"], item["symbol"])
+        self.assertEqual(audit["symbol_mismatches"][0]["actual_symbol"], "نماد اشتباه")
+
+    def test_missing_symbol_is_rejected_and_audited(self):
+        item = FIXED_FUNDS[0]
+        marketwatch = pd.DataFrame([{"ins_code": item["ins_code"], "name": item["name"]}])
+        funds, audit = build_target_fund_universe(marketwatch)
+        self.assertNotIn(item["ins_code"], set(funds["ins_code"]))
+        self.assertEqual(audit["symbol_unverified"][0]["reason"], "symbol_missing")
+
+    def test_arabic_persian_character_variants_are_normalized(self):
+        item = FIXED_FUNDS[0]
+        # Arabic yeh/kaf variants and ZWNJ are normalized, not fuzzy-matched.
+        variant = item["symbol"].replace("ی", "ي").replace("ک", "ك")
+        marketwatch = pd.DataFrame([{"ins_code": item["ins_code"], "symbol": variant}])
+        funds, audit = build_target_fund_universe(marketwatch)
+        self.assertIn(item["ins_code"], set(funds["ins_code"]))
+        self.assertEqual(audit["symbol_mismatches"], [])
+
     def test_universe_is_exactly_eight_equity_two_saffron_and_five_leveraged(self):
         self.assertEqual(len(FIXED_FUNDS), 15)
         self.assertEqual(sum(x["fund_category"] == "equity" for x in FIXED_FUNDS), 8)
