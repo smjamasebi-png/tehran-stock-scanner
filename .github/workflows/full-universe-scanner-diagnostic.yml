@@ -58,6 +58,7 @@ jobs:
           print("PANDAS_VERSION:", pandas.__version__)
           print("SCAN_WORKERS:", os.environ.get("SCAN_WORKERS"))
           assert numpy.__version__ == "1.26.4"
+          assert pandas.__version__ == "2.3.3"
           assert int(os.environ["SCAN_WORKERS"]) == 1
           PY
       - name: Run complete test suite
