@@ -65,6 +65,11 @@ The workflow keeps `workflow_dispatch` and accepts a scanner branch/tag. The cur
 
 The default-branch `.github/workflows/full-universe-scanner-diagnostic.yml` defines four Tehran-time runs (09:15, 10:15, 11:15, 12:15) Saturday–Wednesday. As of 2026-12-02, no `schedule` event was yet listed for this specific workflow; older scheduled runs belong to the legacy `.github/workflows/main.yml` and must not be mistaken for a full-universe scan. A configured cron is not proof that a scheduled run occurred: verify the workflow path and event. Manual dispatch must remain available when schedule times are changed.
 
+## Report retention
+
+- The current full-scan workflow uploads reports as an Actions artifact with `retention-days: 14`. This is separate from ChatGPT memory and from the source code, which remains in Git.
+- If month-by-month scan history is required, add a deliberate compact archive for selected CSV/JSON outputs or download important artifacts before expiry. Do not silently commit every full PNG/report bundle to Git because repository size can grow quickly; first choose a small, privacy-safe set of fields and a retention policy.
+
 ## Cost and security rules
 
 - User has no budget for paid services. Do not add paid APIs, paid hosting, paid data feeds, or paid Actions dependencies.
