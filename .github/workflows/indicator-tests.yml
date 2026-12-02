@@ -1,3 +1,4 @@
+run-name: "Indicator regression tests / ${{ github.ref_name }}"
 name: Indicator Tests
 
 concurrency:
