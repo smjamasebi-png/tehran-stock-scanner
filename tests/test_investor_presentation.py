@@ -127,6 +127,8 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn("قیمت نسبت به میانگین ۲۰ روزه", paragraph)
         self.assertIn("مشارکت و حجم (40.0/۱۰۰)", paragraph)
         self.assertIn("پوشش داده ۲۵٪=20.0", paragraph)
+        self.assertIn("هم‌گرایی خانواده‌ها ۱۵٪=11.2", paragraph)
+        self.assertNotIn("1125.0", paragraph)
         self.assertIn("مؤلفه‌های فاقد داده: volume_expansion", paragraph)
         self.assertIn("RSI 58.0", paragraph)
         self.assertIn("احتمال موفقیت معامله نیست", paragraph)
