@@ -64,14 +64,20 @@ The workflow keeps `workflow_dispatch` and accepts a scanner branch/tag. The cur
 
 The default-branch `.github/workflows/full-universe-scanner-diagnostic.yml` defines four Tehran-time runs (09:15, 10:15, 11:15, 12:15) Saturday–Wednesday. As of 2026-12-02, no `schedule` event was yet listed for this specific workflow; older scheduled runs belong to the legacy `.github/workflows/main.yml` and must not be mistaken for a full-universe scan. A configured cron is not proof that a scheduled run occurred: verify the workflow path and event. Manual dispatch must remain available when schedule times are changed.
 
-## Report retention
+## Report retention and archive integrity
 
-- The feature-branch full-scan workflow now uploads diagnostic artifacts with `retention-days: 90` (subject to the repository's configured maximum).
-- After a successful scan, a separate least-privilege job builds a compact snapshot from selected public market fields and appends one JSONL record to the `history-archive` branch under `snapshots/YYYY-MM.jsonl`.
-- The archive deliberately excludes PNG charts, raw API payloads, logs, transient progress files, credentials, and unselected bulky analysis fields. The Run 117 data produced an 85,742-byte snapshot in a local format check; actual size varies by scan.
-- Archive branch link: https://github.com/smjamasebi-png/tehran-stock-scanner/tree/history-archive (the branch is created by the first successful archive job).
-- This archive begins accumulating only after the new workflow version has a successful run. Existing Run 117 is not automatically backfilled. The full chart bundle remains an Actions artifact and is not stored indefinitely.
+- The feature-branch full-scan workflow uploads diagnostic artifacts with `retention-days: 90` (subject to the repository's configured maximum) and reports the report-directory file count and byte size.
+- After a successful scan, a separate least-privilege job builds a compact snapshot from selected report fields and appends it to the `history-archive` branch.
+- Monthly JSONL segments are capped at 5 MiB; additional segments are named `YYYY-MM.part-0002.jsonl`, etc. This prevents a single monthly file from growing without bound.
+- `LAST_UPDATED.json` records record count, segment count, latest run ID, and total archive bytes. The archive has a 500 MiB safety ceiling and a warning threshold at 300 MiB. This is a guardrail, not unlimited storage; export/compress/rotate older history before reaching the ceiling.
+- Before append, the tool validates every JSONL record, schema version, timestamp and unique run ID. It rejects corrupt records and manifest mismatches. Repeated run IDs are idempotent and do not create duplicate records.
+- After append and push, the workflow clones the archive branch, verifies it again, restores the latest snapshot to a temporary file, and parses the restored JSON.
+- Scan and archive outcomes are reported separately. An archive failure remains visible as a failed job, while the successful scan artifact remains independently accessible.
+- The archive excludes PNG charts, raw API payloads, logs, transient progress files, credentials, and unselected bulky analysis fields. The Run 117 data produced an 85,742-byte snapshot in a local format check; actual size varies by scan.
+- The archive branch is separate from `main`; it is created by the first successful archive job. Existing Run 117 is not automatically backfilled.
+- Operational instructions and recovery commands: [docs/ARCHIVE_OPERATIONS.md](ARCHIVE_OPERATIONS.md).
 - The archive job uses the run-scoped `GITHUB_TOKEN` with `contents: write` only for that job; the scan job remains `contents: read`. No personal token or paid service is required.
+- The new archive flow is not considered production-verified until a real feature-branch Actions run succeeds, the archive branch exists, and the post-push recovery step passes.
 
 ## Cost and security rules
 
