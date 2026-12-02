@@ -54,10 +54,9 @@ In a new ChatGPT conversation, paste this request (the repository itself remains
 ### Manually run a full scan on GitHub
 
 1. Open https://github.com/smjamasebi-png/tehran-stock-scanner/actions/workflows/full-universe-scanner-diagnostic.yml
-2. Select **Run workflow**.
-3. Use the default branch `main` for the workflow file.
-4. Keep `scanner_ref` set to `feature/investor-ready-multihorizon-report` (or choose a tested feature/tag explicitly).
-5. Start the run, then open the run entry and inspect the test result and artifact.
+2. To test the newest scanner code and compact archive job, choose branch `feature/investor-ready-multihorizon-report` in the workflow branch selector, then select **Run workflow**. This branch's workflow checks out itself and has no `scanner_ref` input.
+3. To run the currently published default-branch workflow instead, choose `main`; its `scanner_ref` input can select a scanner branch, but it does not yet include the new archive job.
+4. Start the run, then open the run entry and inspect test results, scan output, and (for the feature-branch run) the archive job.
 
 The workflow keeps `workflow_dispatch` and accepts a scanner branch/tag. The current ChatGPT GitHub connection can inspect runs and artifacts but does not expose a workflow-dispatch action; if that remains true, the user must press **Run workflow** in GitHub. Do not claim a run was started unless a new run ID is visible.
 
@@ -69,7 +68,8 @@ The default-branch `.github/workflows/full-universe-scanner-diagnostic.yml` defi
 
 - The feature-branch full-scan workflow now uploads diagnostic artifacts with `retention-days: 90` (subject to the repository's configured maximum).
 - After a successful scan, a separate least-privilege job builds a compact snapshot from selected public market fields and appends one JSONL record to the `history-archive` branch under `snapshots/YYYY-MM.jsonl`.
-- The archive deliberately excludes PNG charts, raw API payloads, logs, transient progress files, credentials, and unselected bulky analysis fields. The tested Run 117 snapshot format is about 86 KB; actual size varies by scan.
+- The archive deliberately excludes PNG charts, raw API payloads, logs, transient progress files, credentials, and unselected bulky analysis fields. The Run 117 data produced an 85,742-byte snapshot in a local format check; actual size varies by scan.
+- Archive branch link: https://github.com/smjamasebi-png/tehran-stock-scanner/tree/history-archive (the branch is created by the first successful archive job).
 - This archive begins accumulating only after the new workflow version has a successful run. Existing Run 117 is not automatically backfilled. The full chart bundle remains an Actions artifact and is not stored indefinitely.
 - The archive job uses the run-scoped `GITHUB_TOKEN` with `contents: write` only for that job; the scan job remains `contents: read`. No personal token or paid service is required.
 
