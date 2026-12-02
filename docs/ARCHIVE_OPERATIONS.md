@@ -8,7 +8,7 @@ The long-term archive lives on the separate `history-archive` branch:
 - `snapshots/YYYY-MM.jsonl` is the first segment for a UTC month.
 - If a segment reaches 5 MiB, new records roll into `snapshots/YYYY-MM.part-0002.jsonl`, then the next numbered segment.
 - `LAST_UPDATED.json` records the latest run ID, record count, segment count, and total JSONL bytes.
-- The archive has a 500 MiB safety ceiling. A warning is raised at 300 MiB. The ceiling protects the repository from unbounded growth; it is not a promise of unlimited retention. Review and export/compress older history before approaching the ceiling.
+- The active JSONL snapshot tree has a 500 MiB safety ceiling; a warning is raised at 300 MiB. This limit measures the current JSONL files, not all historical Git objects. The workflow separately reads GitHub's repository-size metadata and warns at approximately 500,000 KiB. These are guardrails, not unlimited retention. Review and export/compress older history before approaching either threshold.
 
 ## Integrity and duplicate protection
 
@@ -55,5 +55,5 @@ The scheduled workflow and manual `workflow_dispatch` entry remain enabled. A ma
 - The 90-day artifact retention is temporary and subject to repository settings.
 - The compact archive retains selected report fields, not complete charts or raw market feeds.
 - The archive branch is separate from `main`; it does not change the scanner's published default branch.
-- The 500 MiB guard stops further appends rather than deleting old records. Export/compress/rotate old history before reaching the limit.
+- The 500 MiB guard stops further appends when the current JSONL tree reaches its ceiling rather than deleting old records. Git history can consume additional storage; the workflow separately monitors GitHub's reported repository size. Export/compress/rotate old history before reaching either warning threshold.
 - A successful archive-format unit test is not a substitute for the first real GitHub Actions archive run and recovery check.
