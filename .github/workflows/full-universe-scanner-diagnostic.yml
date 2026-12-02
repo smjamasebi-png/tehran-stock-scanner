@@ -157,7 +157,15 @@ jobs:
           git -C "$archive_repo" config user.name "github-actions[bot]"
           git -C "$archive_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$archive_repo" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git -C "$archive_repo" fetch --depth=1 origin history-archive; then
+          set +e
+          remote_ref="$(git -C "$archive_repo" ls-remote --heads origin refs/heads/history-archive)"
+          remote_status=$?
+          set -e
+          if [ "$remote_status" -ne 0 ]; then
+            echo "Could not inspect remote archive branch; refusing to initialize over a possible existing archive."
+            exit 1
+          elif [ -n "$remote_ref" ]; then
+            git -C "$archive_repo" fetch --depth=1 origin history-archive
             git -C "$archive_repo" checkout -B history-archive FETCH_HEAD
           else
             git -C "$archive_repo" checkout --orphan history-archive
@@ -184,7 +192,26 @@ jobs:
             exit 0
           fi
           git -C "$archive_repo" commit -m "Archive compact market scan ${GITHUB_RUN_ID}"
-          git -C "$archive_repo" push origin HEAD:history-archive
+          local_sha="$(git -C "$archive_repo" rev-parse HEAD)"
+          pushed=0
+          for attempt in 1 2 3; do
+            if git -C "$archive_repo" push origin HEAD:history-archive; then
+              pushed=1
+              break
+            fi
+            remote_sha="$(git -C "$archive_repo" ls-remote --heads origin refs/heads/history-archive | awk '{print $1}')"
+            if [ "$remote_sha" = "$local_sha" ]; then
+              echo "Remote confirms the commit was accepted despite the push response."
+              pushed=1
+              break
+            fi
+            echo "Archive push attempt $attempt failed; retrying safely."
+            sleep $((attempt * 3))
+          done
+          if [ "$pushed" -ne 1 ]; then
+            echo "Archive push failed after three bounded attempts; scan artifact remains available."
+            exit 1
+          fi
       - name: Verify committed archive and test recovery
         shell: bash
         run: |
@@ -193,6 +220,15 @@ jobs:
           python scripts/archive_reports.py verify --archive-dir /tmp/archive-verification
           python scripts/archive_reports.py restore --archive-dir /tmp/archive-verification --output /tmp/restored-latest-snapshot.json
           python -m json.tool /tmp/restored-latest-snapshot.json >/dev/null
+          python - <<'PY'
+          import json, os
+          with open("/tmp/restored-latest-snapshot.json", encoding="utf-8") as handle:
+              restored = json.load(handle)
+          assert str(restored["run_id"]) == os.environ["GITHUB_RUN_ID"], (
+              "restored snapshot is not the current successful scan"
+          )
+          print("RESTORED_RUN_ID:", restored["run_id"])
+          PY
           echo "Archive validation and latest-snapshot recovery passed."
       - name: Publish archive metrics
         if: always()
