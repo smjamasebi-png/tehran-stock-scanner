@@ -12,7 +12,7 @@ The long-term archive lives on the separate `history-archive` branch:
 
 ## Integrity and duplicate protection
 
-Before each append, the archive tool parses every JSONL record, checks schema version and required metadata, and rejects malformed lines or duplicate run IDs. Appending an already archived run is idempotent. It also checks the manifest against actual record and byte counts. Segment writes are flushed to disk before the manifest is atomically replaced.
+Before each append, the archive tool parses every JSONL record, checks schema version and required metadata, and rejects malformed lines or duplicate run IDs. Appending an already archived run is idempotent. It also checks the manifest against actual record and byte counts. Each bounded JSONL segment is rewritten through a temporary file and atomically replaced, then the manifest is atomically replaced. Temporary files left by an interrupted write are not treated as valid archive segments. Snapshot construction requires the main scan summary and records the presence, size, and row count of expected report files so missing or empty outputs are visible instead of silently appearing complete.
 
 The workflow validates the archive before and after append, pushes only verified data, then clones the committed branch and repeats verification. It also restores the latest snapshot to a temporary file and parses it as JSON. The scan and archive jobs have separate outcomes: a failed archive is visible as a failed job without deleting or hiding the successful scan artifact.
 
