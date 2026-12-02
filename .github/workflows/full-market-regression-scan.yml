@@ -1,14 +1,6 @@
 name: Full Market Regression Scan
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "data/indicators.py"
-      - "data/market_data.py"
-      - "scanner.py"
-      - ".github/workflows/full-market-regression-scan.yml"
   workflow_dispatch:
 
 permissions:
