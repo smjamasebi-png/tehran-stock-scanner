@@ -199,8 +199,11 @@ jobs:
               pushed=1
               break
             fi
+            set +e
             remote_sha="$(git -C "$archive_repo" ls-remote --heads origin refs/heads/history-archive | awk '{print $1}')"
-            if [ "$remote_sha" = "$local_sha" ]; then
+            remote_status=$?
+            set -e
+            if [ "$remote_status" -eq 0 ] && [ "$remote_sha" = "$local_sha" ]; then
               echo "Remote confirms the commit was accepted despite the push response."
               pushed=1
               break
