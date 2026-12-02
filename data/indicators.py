@@ -234,6 +234,9 @@ def calculate_indicators(df):
                      (ema20 > ema20.shift(5)).astype(float)) / 2
     data["PULLBACK_QUALITY"] = proximity * trend_context
 
+    # Mid-price baseline for Supertrend's ATR bands.
+    midpoint = (high + low) / 2
+
     # Supertrend (ATR multiplier = 3).
     # Use detached NumPy arrays for all stateful writes. Repeated pandas
     # scalar .iloc assignments in this hot path can enter pandas' native
