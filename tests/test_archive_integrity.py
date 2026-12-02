@@ -43,6 +43,16 @@ class ArchiveIntegrityTests(unittest.TestCase):
             self.assertTrue(recovery["restored"])
             self.assertEqual(json.loads(restored.read_text())["run_id"], "102")
 
+    def test_timezone_is_required_for_archive_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "archive"
+            incoming = root / "snapshot.json"
+            self.write_record(incoming, record("naive-time", "2026-12-01T10:00:00"))
+            with self.assertRaisesRegex(ValueError, "must include a timezone"):
+                append_snapshot(incoming, archive)
+            self.assertEqual(verify_archive(archive)["records"], 0)
+
     def test_duplicate_run_id_is_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
