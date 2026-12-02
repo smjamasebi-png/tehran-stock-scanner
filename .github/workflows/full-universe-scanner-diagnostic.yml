@@ -215,6 +215,24 @@ jobs:
             echo "Archive push failed after three bounded attempts; scan artifact remains available."
             exit 1
           fi
+      - name: Monitor total GitHub repository size (best effort)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if repo_size_kb="$(curl -fsS --retry 2 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}" | python -c 'import json,sys; print(json.load(sys.stdin).get("size", 0))')"; then
+            echo "GITHUB_REPOSITORY_SIZE_KB=${repo_size_kb}"
+            {
+              echo "### Repository storage monitor"
+              echo "- GitHub-reported repository size: ${repo_size_kb} KiB"
+              if [ "${repo_size_kb}" -ge 500000 ]; then
+                echo "- Warning: repository is approaching large-repository territory; export and compact historical data."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Could not retrieve repository size metadata; archive integrity checks remain authoritative."
+          fi
       - name: Verify committed archive and test recovery
         shell: bash
         run: |
