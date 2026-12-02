@@ -69,17 +69,41 @@ def _read_csv(path: Path, fields: tuple[str, ...]) -> list[dict]:
                 for row in reader]
 
 
+def _report_inventory(root: Path) -> dict:
+    expected = (
+        "scan_summary.json", "fund_summary.json", "investor_report.json",
+        "top_20_stocks.csv", "ready_for_entry_review_10.csv", "no_entry_10.csv",
+        "investor_trade_plans.csv", "fund_candidates.csv", "tal_instrument_audit.csv",
+    )
+    inventory = {}
+    for name in expected:
+        path = root / name
+        if not path.is_file():
+            inventory[name] = {"status": "missing", "bytes": 0}
+            continue
+        size = path.stat().st_size
+        entry = {"status": "ok" if size else "empty", "bytes": size}
+        if path.suffix.lower() == ".csv" and size:
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                entry["rows"] = max(sum(1 for _ in handle) - 1, 0)
+        inventory[name] = entry
+    return inventory
+
+
 def build_snapshot(reports_dir: str | Path, run_id: str = "",
                    commit_sha: str = "", event: str = "") -> dict:
     root = Path(reports_dir)
     if not root.is_dir():
         raise FileNotFoundError(f"reports directory not found: {root}")
 
+    if not (root / "scan_summary.json").is_file():
+        raise ValueError("required scan_summary.json is missing; refusing to archive an incomplete scan")
     scan = _read_json(root / "scan_summary.json")
     funds = _read_json(root / "fund_summary.json")
     investor = _read_json(root / "investor_report.json")
-    if not scan and not funds:
-        raise ValueError("no completed scan summary found")
+    inventory = _report_inventory(root)
+    missing_reports = [name for name, item in inventory.items() if item["status"] == "missing"]
+    empty_reports = [name for name, item in inventory.items() if item["status"] == "empty"]
 
     candidate_counts = scan.get("candidate_lists", {})
     if isinstance(candidate_counts, dict):
@@ -99,6 +123,9 @@ def build_snapshot(reports_dir: str | Path, run_id: str = "",
             ) if key in scan
         },
         "candidate_counts": candidate_counts,
+        "report_inventory": inventory,
+        "missing_reports": missing_reports,
+        "empty_reports": empty_reports,
         "stock_candidates": _read_csv(root / "top_20_stocks.csv", STOCK_FIELDS),
         "ready_for_entry_review": _read_csv(root / "ready_for_entry_review_10.csv", STOCK_FIELDS),
         "no_entry_candidates": _read_csv(root / "no_entry_10.csv", NO_ENTRY_FIELDS),
