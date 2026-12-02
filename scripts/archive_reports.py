@@ -164,9 +164,11 @@ def _validate_record(record: Any, source: str) -> dict:
     if not isinstance(timestamp, str) or not timestamp.strip():
         raise ValueError(f"{source}: missing captured_at_utc")
     try:
-        datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError(f"{source}: invalid captured_at_utc") from exc
+    if parsed_timestamp.tzinfo is None:
+        raise ValueError(f"{source}: captured_at_utc must include a timezone")
     return record
 
 
