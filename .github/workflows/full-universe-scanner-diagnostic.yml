@@ -10,6 +10,7 @@ on:
       - 'scanner.py'
       - 'test_*.py'
       - 'data/**'
+      - 'scripts/**'
       - 'tests/**'
       - 'requirements.txt'
       - '.github/workflows/full-universe-scanner-diagnostic.yml'
@@ -104,4 +105,49 @@ jobs:
           name: full-universe-scanner-diagnostic
           path: reports/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 90
+
+  archive:
+    name: Archive compact market history
+    needs: scan
+    if: needs.scan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout scanner source
+        uses: actions/checkout@v4
+      - name: Download scan reports
+        uses: actions/download-artifact@v4
+        with:
+          name: full-universe-scanner-diagnostic
+          path: reports
+      - name: Build compact historical snapshot
+        run: python scripts/archive_reports.py --reports-dir reports --output /tmp/scan-snapshot.json
+      - name: Append snapshot to history-archive branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          archive_repo="/tmp/tehran-stock-scanner-history"
+          git init "$archive_repo"
+          git -C "$archive_repo" config user.name "github-actions[bot]"
+          git -C "$archive_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$archive_repo" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$archive_repo" fetch --depth=1 origin history-archive 2>/dev/null || true
+          if git -C "$archive_repo" rev-parse --verify FETCH_HEAD >/dev/null 2>&1; then
+            git -C "$archive_repo" checkout -B history-archive FETCH_HEAD
+          else
+            git -C "$archive_repo" checkout --orphan history-archive
+            printf '# Tehran Stock Scanner — compact history archive\n\nOne JSONL record per successful scan. Full charts remain in short-lived Actions artifacts.\n' > "$archive_repo/README.md"
+            git -C "$archive_repo" add README.md
+            git -C "$archive_repo" commit -m "Initialize compact scan history archive"
+          fi
+          month="$(date -u +%Y-%m)"
+          mkdir -p "$archive_repo/snapshots"
+          cat /tmp/scan-snapshot.json >> "$archive_repo/snapshots/${month}.jsonl"
+          printf '\nLast updated: %s UTC\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$archive_repo/LAST_UPDATED.txt"
+          git -C "$archive_repo" add snapshots/${month}.jsonl LAST_UPDATED.txt
+          git -C "$archive_repo" commit -m "Archive compact market scan ${GITHUB_RUN_ID}"
+          git -C "$archive_repo" push origin HEAD:history-archive
