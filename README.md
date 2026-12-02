@@ -225,3 +225,21 @@ Each PNG contains three panels: a short-term 60-session view with a 15-session s
 Chart files and manifests are saved under `reports/charts/stocks/` and `reports/charts/funds/`. Each directory contains PNG charts plus `chart_manifest.json` and `chart_manifest.csv`; the run artifact uploads these with the other reports.
 
 The base path extrapolates the fitted historical trend. Bull/bear paths apply a symmetric square-root-of-time volatility envelope. They are illustrative scenarios, not calibrated probabilities, certainty bands, or price targets. Regression channels are statistical envelopes and are deliberately distinguished from the separate rolling swing channel. Insufficient history or chart errors are reported in the manifest instead of silently fabricating a chart.
+
+## Scheduled full-market scans
+
+The GitHub Actions workflow `.github/workflows/full-universe-scanner-diagnostic.yml` is installed on the default branch so GitHub can trigger scheduled runs.
+
+- Tehran local time: 09:15, 10:15, 11:15 and 12:15.
+- Days: Saturday through Wednesday.
+- UTC cron: `45 5,6,7,8 * * 6,0-3` (Tehran is UTC+03:30; no seasonal clock change is assumed).
+- Manual execution remains available through **Actions → Full Universe Scanner Diagnostic → Run workflow**.
+- Manual runs expose an optional `scanner_ref` input, so a tested branch or tag can be selected without editing the workflow.
+- Scheduled runs use `feature/investor-ready-multihorizon-report` as the scanner source. The workflow definition itself stays on the default branch, as required by GitHub scheduled workflows.
+- The scanner source is deliberately separated from the workflow's default-branch revision. Promote application code to `main` only after review and a successful full test/scan; do not merge a diverged development branch wholesale.
+
+### Extending the schedule safely
+
+To add or change scan times, edit the UTC cron entries under `on.schedule` in the workflow on the default branch. Keep `workflow_dispatch` so immediate manual runs remain possible. Add a matching Tehran-time comment for every cron expression, and verify the UTC conversion before committing. Multiple cron entries may be added; avoid overlapping runs and review Actions usage before increasing frequency.
+
+The workflow keeps the 30-minute scanner cap, one worker, bounded numerical-library threads, RAM telemetry, test/compile checks, and 14-day report artifact retention. These are operational guardrails, not guarantees that GitHub-hosted runner capacity or free usage will always be available.
