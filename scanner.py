@@ -1327,6 +1327,19 @@ def main():
         if recovered_code not in investor_codes:
             chart_history_cache.pop(recovered_code, None)
 
+    # Investor-ready deliverables use the exact scored top-20 universe, which can
+    # differ from the filtered candidate-list union above. Recover any missing
+    # histories for these exact symbols before building the investor dashboards.
+    investor_chart_candidates = scored.head(TOP_N).to_dict("records")
+    investor_chart_history_recovery = recover_missing_chart_histories(
+        investor_chart_candidates, chart_history_cache,
+        _load_missing_stock_chart_history, max_attempts=TOP_N,
+    )
+    report["summary"]["investor_chart_history_recovery"] = investor_chart_history_recovery
+    print("INVESTOR_CHART_HISTORY_RECOVERY:", json.dumps(
+        investor_chart_history_recovery, ensure_ascii=False
+    ), flush=True)
+
     # Investor-ready deliverables: one narrative per top-20 symbol, transparent
     # horizon scorecards (1w through 20y), and a clean OHLC dashboard per symbol.
     investor_pack = generate_investor_pack(scored, chart_history_cache, REPORT_DIR)
