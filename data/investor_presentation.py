@@ -719,7 +719,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
         f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
         f"سلامت داده: {volume_audit_text}. " +
-        f"تطبیق ردیف‌های معتبر، ابطالی، نامعلوم و تکراری فقط برای ۳۰ نماد برتر اولیه انجام شده است؛ سایر نمادها تا زمان ممیزی حجم واجد شرایط فهرست ورود نیستند. معاملات بلوکی جداگانه ارزیابی نشده‌اند. تحلیل بنیادی/کدال نیز تا دریافت صورت‌های مالی قابل مقایسه غیرفعال است. سطوح معاملاتی مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
+        f"تطبیق ردیف‌های معتبر، ابطالی، نامعلوم و تکراری فقط برای ۵۰ نماد برتر اولیه انجام شده است؛ سایر نمادها تا زمان ممیزی حجم واجد شرایط فهرست ورود نیستند. معاملات بلوکی جداگانه ارزیابی نشده‌اند. تحلیل بنیادی/کدال نیز تا دریافت صورت‌های مالی قابل مقایسه غیرفعال است. سطوح معاملاتی مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
     )
 
 
@@ -870,7 +870,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "limitations": [
             "Corporate-action adjustment remains unverified for long historical comparisons.",
             "Fundamental and Codal analysis is intentionally deferred to a later development phase.",
-            "Canceled/unknown/duplicate trade-row reconciliation is performed for the expanded top-30 shortlist; block-trade assessment remains separate and is not inferred from regular trades.",
+            "Canceled/unknown/duplicate trade-row reconciliation is performed for the expanded top-50 shortlist; block-trade assessment remains separate and is not inferred from regular trades.",
             "Risk/reward references are conditional and not executable orders until entry confirmation.",
             "Walk-forward backtesting is not executed in this scan; the research module exists but has not yet been integrated into the investor report.",
         ],
