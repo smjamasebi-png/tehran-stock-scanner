@@ -52,3 +52,79 @@ def test_get_closing_price_info_rejects_malformed_payload(monkeypatch):
     )
     with pytest.raises(ValueError, match="closingPriceInfo"):
         market_data.get_closing_price_info("65883838195688438")
+
+
+def _quote_item(date=20261202):
+    return {"ins_code": "65883838195688438", "date": date}
+
+
+def _instrument_info(code="65883838195688438"):
+    return {"insCode": code}
+
+
+def _quote_info(**overrides):
+    info = {
+        "pDrCotVal": 846,
+        "pClosing": 846,
+        "dEven": 20261202,
+        "hEven": 120000,
+        "priceMin": 800,
+        "priceMax": 900,
+        "instrumentState": {"cEtavalTitle": "مجاز"},
+    }
+    info.update(overrides)
+    return info
+
+
+def test_live_quote_requires_exact_instrument_identity():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(), _instrument_info("999999"), _quote_info()
+    )
+    assert result["live_quote_status"] == "identity_unverified"
+    assert result["live_last"] is None
+
+
+def test_live_quote_rejects_stale_session_date():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(), _instrument_info(), _quote_info(dEven=20261201)
+    )
+    assert result["live_quote_status"] == "stale_or_date_mismatch"
+    assert result["live_last"] is None
+
+
+def test_live_quote_accepts_exact_identity_date_and_valid_prices():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(), _instrument_info(), _quote_info()
+    )
+    assert result["live_quote_status"] == "valid"
+    assert result["live_last"] == 846
+    assert result["live_close"] == 846
+    assert result["live_quote_date"] == 20261202
+    assert result["live_market_state"] == "مجاز"
+
+
+def test_live_quote_rejects_price_outside_provider_limits():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(), _instrument_info(), _quote_info(pDrCotVal=950)
+    )
+    assert result["live_quote_status"] == "unavailable"
+    assert result["live_last"] is None
+    assert "price limits" in result["live_quote_error"]
+
+
+def test_live_quote_marks_zero_last_as_incomplete_without_fabricating_price():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(), _instrument_info(), _quote_info(pDrCotVal=0)
+    )
+    assert result["live_quote_status"] == "incomplete"
+    assert result["live_last"] is None
