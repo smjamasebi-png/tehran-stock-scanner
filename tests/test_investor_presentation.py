@@ -162,7 +162,7 @@ class InvestorPresentationTests(unittest.TestCase):
             "trade_plan": {},
         }
         with tempfile.TemporaryDirectory() as directory:
-            result = generate_investor_pack([candidate], {"123": history}, directory)
+            result = generate_investor_pack(pd.DataFrame([candidate]), {"123": history}, directory)
             report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
             self.assertIn("قیمت پایانی **120**", report)
             self.assertIn("امتیاز کیفیت سیگنال **88.0 از ۱۰۰**", report)
