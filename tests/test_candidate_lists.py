@@ -4,7 +4,7 @@ import unittest
 
 import pandas as pd
 
-from data.candidate_lists import build_candidate_lists
+from data.candidate_lists import build_candidate_lists, _valid_trade_plan, _valid_horizon_plans
 
 
 class CandidateListNestedEvidenceTests(unittest.TestCase):
@@ -60,6 +60,35 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         self.assertEqual(candidate["money_flow"]["cmf"], 0.25)
         self.assertEqual(candidate["volume_audit"]["canceled_rows"], 2)
         self.assertEqual(candidate["trade_plan_by_horizon"]["medium_term_3_6m"]["support_120"], 80)
+
+
+    def test_entry_review_requires_coherent_breakout_and_both_horizons(self):
+        def plan(lookback):
+            return {
+                "breakout_trigger": 110,
+                "breakout_retest_zone_low": 108,
+                "breakout_retest_zone_high": 112,
+                "breakout_stop_loss": 100,
+                "breakout_target_1": 130,
+                "breakout_target_2": 140,
+                "breakout_target_3": 150,
+                f"support_{lookback}": 90,
+                f"resistance_{lookback}": 105,
+            }
+        self.assertTrue(_valid_trade_plan(plan(20), 20))
+        self.assertTrue(_valid_trade_plan(plan(120), 120))
+        self.assertTrue(_valid_horizon_plans({
+            "short_term_1_2w": plan(20),
+            "medium_term_3_6m": plan(120),
+        }))
+        self.assertFalse(_valid_horizon_plans({
+            "short_term_1_2w": plan(20),
+            "medium_term_3_6m": None,
+        }))
+        inconsistent = plan(20)
+        inconsistent["breakout_stop_loss"] = 115
+        self.assertFalse(_valid_trade_plan(inconsistent, 20))
+
 
 
 if __name__ == "__main__":
