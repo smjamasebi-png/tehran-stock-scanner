@@ -1061,18 +1061,20 @@ def main():
         try:
             if not quote["ins_code"].isdigit():
                 raise ValueError("Instrument code is missing or invalid")
-            info = get_closing_price_info(quote["ins_code"])
+            # ClosingPriceInfo does not reliably include the instrument code.
+            # Verify identity independently through InstrumentInfo first.
+            instrument_info = get_instrument_info(quote["ins_code"])
             returned_code = str(
-                info.get("insCode")
-                or (info.get("instrument") or {}).get("insCode", "")
+                instrument_info.get("insCode")
+                or instrument_info.get("ins_code")
+                or ""
             ).strip()
-            if returned_code and returned_code != quote["ins_code"]:
-                raise ValueError(
-                    f"Instrument identity mismatch: requested={quote['ins_code']} returned={returned_code}"
-                )
-            if not returned_code:
+            if returned_code != quote["ins_code"]:
                 quote["live_quote_status"] = "identity_unverified"
-                raise ValueError("Response does not contain an instrument identity; quote not certified")
+                raise ValueError(
+                    f"Instrument identity mismatch: requested={quote['ins_code']} returned={returned_code or 'missing'}"
+                )
+            info = get_closing_price_info(quote["ins_code"])
 
             last_value = pd.to_numeric(pd.Series([info.get("pDrCotVal")]), errors="coerce").iloc[0]
             close_value = pd.to_numeric(pd.Series([info.get("pClosing")]), errors="coerce").iloc[0]
@@ -1134,10 +1136,9 @@ def main():
             })
             live_quote_rows.append(quote)
 
-    live_quote_rows.sort(key=lambda row: shortlist_indices.index(
-        next(index for index in shortlist_indices
-             if str(results[index].get("ins_code", "")).strip() == row["ins_code"])
-    ))
+    live_quote_order = {str(results[index].get("ins_code", "")).strip(): rank
+                         for rank, index in enumerate(shortlist_indices)}
+    live_quote_rows.sort(key=lambda row: live_quote_order.get(row["ins_code"], len(live_quote_order)))
     live_quote_frame = pd.DataFrame(live_quote_rows)
     live_quote_frame.to_csv(REPORT_DIR / "live_quote_shortlist.csv", index=False, encoding="utf-8-sig")
     live_quote_summary = {
