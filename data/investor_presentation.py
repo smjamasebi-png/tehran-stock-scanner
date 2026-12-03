@@ -412,7 +412,9 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
     _draw_candles(axes[1, 0], weekly.tail(260), "Long term | weekly candles", 180)
     _draw_candles(axes[1, 1], monthly.tail(240), "Long term | monthly candles", 180)
 
-    plan = _obj(candidate.get("trade_plan"))
+    horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+    plan = horizon_plans.get("short_term_1_2w")
+    plan = plan if isinstance(plan, dict) else {}
     levels = [
         ("Breakout retest", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
         ("Breakout stop", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
@@ -460,7 +462,6 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
             continue
     ax.legend(loc="best", fontsize=6, ncol=2)
 
-    horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
     medium_plan = horizon_plans.get("medium_term_3_6m")
     if isinstance(medium_plan, dict):
         medium_ax = axes[0, 1]
@@ -677,20 +678,9 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         )
     else:
         volume_audit_text = f"ممیزی معاملات {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف‌ها موجود نیست"
-    trade_text = (
-        f"شکست: ماشه {_fmt(plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(plan.get('breakout_retest_zone_low'),0)} تا {_fmt(plan.get('breakout_retest_zone_high'),0)}؛ "
-        f"حد ضرر {_fmt(plan.get('breakout_stop_loss'),0)}؛ اهداف {_fmt(plan.get('breakout_target_1_zone_low'),0)}–{_fmt(plan.get('breakout_target_1_zone_high'),0)} و "
-        f"{_fmt(plan.get('breakout_target_2_zone_low'),0)}–{_fmt(plan.get('breakout_target_2_zone_high'),0)}؛ "
-        f"RR هدف۱ {_fmt(plan.get('breakout_reward_risk_target_1'),2)} و هدف۲ {_fmt(plan.get('breakout_reward_risk_target_2'),2)} و هدف۳ {_fmt(plan.get('breakout_reward_risk_target_3'),2)}؛ "
-        f"هدف۳ شکست {_fmt(plan.get('breakout_target_3'),0)}؛ هدف۳ پولبک {_fmt(plan.get('pullback_target_3'),0)}؛ "
-        f"وضعیت پولبک {plan.get('pullback_entry_status','نامشخص')}؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
-        "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
-    ) if plan else (
-        "برنامه مرجع ۲۰جلسه‌ای معتبر موجود نیست؛ برنامه‌های مستقل افق در ادامه آمده‌اند."
-        if any(isinstance(value, dict) for value in horizon_plans.values())
-        else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
-    )
-    trade_text += ". " + horizon_plan_text
+    # Only independently generated horizon plans are presented as actionable
+    # references; legacy shared reference levels can conflict with these plans.
+    trade_text = horizon_plan_text
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
@@ -760,23 +750,32 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             trade_horizon_rows.append({"symbol": symbol, "ins_code": code, **row})
         mtf_rows.append({"symbol": symbol, "ins_code": code, **mtf_structure})
         paragraphs.append(_paragraph(candidate, technical_windows, trade_horizons, mtf_structure))
-        plan = _obj(candidate.get("trade_plan"))
         horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+        short_plan = horizon_plans.get("short_term_1_2w")
+        medium_plan = horizon_plans.get("medium_term_3_6m")
+        short_plan = short_plan if isinstance(short_plan, dict) else {}
+        medium_plan = medium_plan if isinstance(medium_plan, dict) else {}
         volume_audit = _obj(candidate.get("volume_audit"))
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
-            "entry_low": plan.get("breakout_retest_zone_low"), "entry_high": plan.get("breakout_retest_zone_high"),
-            "breakout_trigger": plan.get("breakout_trigger"), "stop_loss": plan.get("breakout_stop_loss"),
-            "target1_low": plan.get("breakout_target_1_zone_low"), "target1_high": plan.get("breakout_target_1_zone_high"),
-            "target2_low": plan.get("breakout_target_2_zone_low"), "target2_high": plan.get("breakout_target_2_zone_high"),
-            "target3": plan.get("breakout_target_3"),
-            "rr_target1": plan.get("breakout_reward_risk_target_1"), "rr_target2": plan.get("breakout_reward_risk_target_2"),
-            "rr_target3": plan.get("breakout_reward_risk_target_3"),
-            "pullback_target3": plan.get("pullback_target_3"),
-            "pullback_rr_target3": plan.get("pullback_reward_risk_target_3"),
-            "short_term_plan": json.dumps(horizon_plans.get("short_term_1_2w"), ensure_ascii=False) if horizon_plans.get("short_term_1_2w") else None,
-            "medium_term_plan": json.dumps(horizon_plans.get("medium_term_3_6m"), ensure_ascii=False) if horizon_plans.get("medium_term_3_6m") else None,
+            "entry_low": short_plan.get("breakout_retest_zone_low"), "entry_high": short_plan.get("breakout_retest_zone_high"),
+            "breakout_trigger": short_plan.get("breakout_trigger"), "stop_loss": short_plan.get("breakout_stop_loss"),
+            "target1_low": short_plan.get("breakout_target_1_zone_low"), "target1_high": short_plan.get("breakout_target_1_zone_high"),
+            "target2_low": short_plan.get("breakout_target_2_zone_low"), "target2_high": short_plan.get("breakout_target_2_zone_high"),
+            "target3": short_plan.get("breakout_target_3"),
+            "rr_target1": short_plan.get("breakout_reward_risk_target_1"), "rr_target2": short_plan.get("breakout_reward_risk_target_2"),
+            "rr_target3": short_plan.get("breakout_reward_risk_target_3"),
+            "pullback_entry_low": short_plan.get("pullback_entry_low"),
+            "pullback_entry_high": short_plan.get("pullback_entry_high"),
+            "pullback_stop_loss": short_plan.get("pullback_stop_loss"),
+            "pullback_target1": short_plan.get("pullback_target_1"),
+            "pullback_target2": short_plan.get("pullback_target_2"),
+            "pullback_target3": short_plan.get("pullback_target_3"),
+            "pullback_entry_status": short_plan.get("pullback_entry_status", "unavailable"),
+            "pullback_rr_target3": short_plan.get("pullback_reward_risk_target_3"),
+            "short_term_plan": json.dumps(short_plan, ensure_ascii=False) if short_plan else None,
+            "medium_term_plan": json.dumps(medium_plan, ensure_ascii=False) if medium_plan else None,
             "canceled_rows": volume_audit.get("canceled_rows"),
             "unknown_status_rows": volume_audit.get("unknown_status_rows"),
             "ntran_collision_groups": volume_audit.get("ntran_collision_groups"),
@@ -785,8 +784,9 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "volume_complete": volume_audit.get("volume_complete"),
             "valid_volume": volume_audit.get("valid_volume"),
             "daily_volume": volume_audit.get("daily_volume"),
-            "support20": plan.get("support_20"), "resistance20": plan.get("resistance_20"),
-            "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
+            "support20": short_plan.get("support_20"), "resistance20": short_plan.get("resistance_20"),
+            "support120": medium_plan.get("support_120"), "resistance120": medium_plan.get("resistance_120"),
+            "atr14": short_plan.get("atr_14"), "entry_status": short_plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
             "volume_audit_status": candidate.get("volume_audit_status"),
          })
