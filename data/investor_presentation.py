@@ -435,7 +435,8 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
             continue
     # Explicit three-scenario decision map on the short-term panel.
     scenario_lines = [
-        ("Bull: target 3", plan.get("breakout_target_3"), "--"),
+        ("Bull: breakout target 3", plan.get("breakout_target_3"), "--"),
+        ("Pullback target 3", plan.get("pullback_target_3"), ":"),
         ("Base: entry midpoint", (
             (float(plan.get("breakout_retest_zone_low")) + float(plan.get("breakout_retest_zone_high"))) / 2
             if plan.get("breakout_retest_zone_low") is not None and plan.get("breakout_retest_zone_high") is not None else None
