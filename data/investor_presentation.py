@@ -527,6 +527,23 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
             sum(value >= 60 for value in available_family_values) / len(available_family_values)
             if available_family_values else 0.0
         )
+        # Reconstruct the documented heuristic when an upstream CSV/merge left
+        # the stored quality field blank. Never present it as a probability.
+        if quality_score is None or pd.isna(quality_score):
+            quality_score = (
+                0.60 * float(technical_score)
+                + 25.0 * quality_coverage
+                + 15.0 * quality_confluence
+            )
+            if candidate.get("breakout_status") == "failed_upside_breakout":
+                quality_score -= 12.0
+            quality_score = round(max(0.0, min(100.0, quality_score)), 2)
+            candidate["signal_quality_score"] = quality_score
+            candidate["signal_quality_label"] = (
+                "high_heuristic" if quality_score >= 80
+                else "moderate_heuristic" if quality_score >= 65
+                else "low_heuristic"
+            )
         quality_parts = (
             f"سهم قدرت تکنیکال ۶۰٪={_fmt(float(technical_score) * 0.60, 1)}؛ "
             f"پوشش داده ۲۵٪={_fmt(quality_coverage * 25, 1)}؛ "
@@ -632,6 +649,17 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         symbol = str(candidate.get("symbol", ""))
         code = str(candidate.get("ins_code", "")).strip()
         history = history_cache.get(code)
+        # Some upstream ranking joins can leave close blank even though the
+        # validated OHLC history is present. Use the actual latest history close.
+        if isinstance(history, pd.DataFrame) and not history.empty:
+            history_close = pd.to_numeric(history.get("close"), errors="coerce").dropna()
+            current_close = candidate.get("close")
+            try:
+                current_close_valid = current_close is not None and math.isfinite(float(current_close)) and float(current_close) > 0
+            except (TypeError, ValueError):
+                current_close_valid = False
+            if not current_close_valid and not history_close.empty:
+                candidate["close"] = float(history_close.iloc[-1])
         indicator_snapshot = _indicator_snapshot(history) if isinstance(history, pd.DataFrame) else {}
         candidate["indicator_snapshot"] = indicator_snapshot
         for field, value in indicator_snapshot.items():
@@ -680,10 +708,21 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     pd.DataFrame(mtf_rows).to_csv(root / "investor_multi_timeframe_structure.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(indicator_rows).to_csv(root / "investor_indicator_values.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(trade_rows).to_csv(root / "investor_trade_plans.csv", index=False, encoding="utf-8-sig")
+    chart_by_symbol = {str(item.get("symbol", "")): item for item in charts}
+    report_sections = []
+    for position, (candidate, paragraph) in enumerate(zip(candidates, paragraphs), start=1):
+        symbol = str(candidate.get("symbol", ""))
+        chart = chart_by_symbol.get(symbol)
+        section = f"## رتبه {candidate.get('rank') or position}: {symbol}\n\n{paragraph}"
+        if chart and chart.get("path"):
+            section += f"\n\n![نمودار چندبازه‌ای {symbol}]({chart['path']})"
+        else:
+            section += "\n\nنمودار این نماد در این اجرا تولید نشد؛ علت در investor_report.json ثبت شده است."
+        report_sections.append(section)
     (root / "investor_stock_paragraphs.md").write_text(
         "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
-        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازها تشخیصی‌اند و احتمال موفقیت نیستند. بازه‌های ۱ هفته تا ۲۰ سال، پنجره بررسی نمودارند و افق سرمایه‌گذاری محسوب نمی‌شوند.\n\n"
-        + ( "\n\n---\n\n" ).join(paragraphs),
+        "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازها تشخیصی‌اند و احتمال موفقیت نیستند. بازه‌های ۱ هفته تا ۲۰ سال، پنجره بررسی نمودارند و افق سرمایه‌گذاری محسوب نمی‌شوند. نمودار هر نماد بلافاصله پس از تحلیل آن درج شده است.\n\n"
+        + ( "\n\n---\n\n" ).join(report_sections),
         encoding="utf-8",
     )
     payload = {
