@@ -722,6 +722,19 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
             f"؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای "
             f"{_fmt(plan.get('resistance_20'),0)} (صرفاً زمینه ساختاری، نه نقطه ورود)"
         )
+    experimental = _obj(advanced.get("signal_quality_experimental"))
+    vcp = _obj(experimental.get("vcp_breakout"))
+    flow_persistence = _obj(experimental.get("flow_persistence"))
+    rs_excess = _obj(_obj(experimental.get("relative_strength")).get("excess_return_pct"))
+    experimental_text = (
+        f"فیلترهای آزمایشی (بدون اثر بر امتیاز/خرید): کارایی روند ER20={_fmt(experimental.get('efficiency_ratio_20'),2)} "
+        f"({experimental.get('efficiency_interpretation','نامشخص')})؛ چاپینس CHOP14={_fmt(experimental.get('choppiness_index_14'),1)} "
+        f"({experimental.get('choppiness_interpretation','نامشخص')})؛ "
+        f"VCP روزانه={vcp.get('label','نامشخص')}؛ جریان پول چندجلسه‌ای={flow_persistence.get('status','ناموجود')}؛ "
+        f"قدرت نسبی مازاد بازده ۲۰/۶۰/۱۲۰جلسه‌ای={json.dumps(rs_excess, ensure_ascii=False)}؛ "
+        f"مطالعه رویدادی walk-forward={_obj(experimental.get('walk_forward_event_study')).get('events','ناموجود')} رخداد. "
+        "این نتایج اکتشافی و درون‌نمونه‌ای‌اند و تا اعتبارسنجی خارج‌ازنمونه مبنای سیگنال خرید نیستند."
+    )
     trade_text = (
         horizon_plan_text + structural_context
         + "؛ مدیریت ریسک: اندازه موقعیت با ریسک یک‌درصدی سرمایه "
@@ -739,6 +752,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"سطوح فیبوناچی اصلاحی: {fib_text}. اجزای امتیاز تکنیکال (روند/مومنتوم/مشارکت/قدرت روند): {family_text}. " +
         f"امتیاز ترکیبی {_fmt(candidate.get('composite_score'))} با پوشش {_fmt(candidate.get('composite_coverage_pct'))}٪. " +
         f"امتیاز افق‌های معاملاتی: {trade_horizon_text}. {mtf_text}. "
+        f"{experimental_text}. "
         f"پنجره‌های بررسی نمودار/بازه تاریخی (نه افق سرمایه‌گذاری): {lookback_text}. "
         f"وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
