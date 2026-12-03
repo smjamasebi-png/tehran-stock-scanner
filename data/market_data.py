@@ -435,3 +435,26 @@ def get_corporate_action_events():
         "instrument_count": len(index),
         "errors": errors,
     }
+
+
+
+def get_closing_price_info(ins_code):
+    """Fetch the authoritative per-instrument closing/last-trade snapshot.
+
+    MarketWatch has intermittently returned zero pDrCotVal for actively
+    traded shares. This endpoint is used as a bounded fallback, and callers
+    must still validate the returned instrument/date/prices before use.
+    """
+    code = str(ins_code).strip()
+    if not code.isdigit():
+        raise ValueError("ins_code must contain only digits")
+    url = f"{BASE_URL}/ClosingPrice/GetClosingPriceInfo/{code}"
+    response = _http_get(
+        url, timeout=(5, 12), endpoint="closing_price_info", instrument=code
+    )
+    response.raise_for_status()
+    payload = response.json()
+    info = payload.get("closingPriceInfo") if isinstance(payload, dict) else None
+    if not isinstance(info, dict):
+        raise ValueError("TSETMC closingPriceInfo is missing or malformed")
+    return info
