@@ -87,6 +87,7 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertIn("برنامه ۱ تا ۲ هفته", report_text)
             self.assertIn("برنامه ۳ تا ۶ ماه", report_text)
             self.assertIn("اهداف شکست 112/117/122", report_text)
+            self.assertIn("پولبک در دسترس نیست", report_text)
             self.assertIn("ابطالی 2", report_text)
             plans = pd.read_csv(result["trade_plans_file"])
             self.assertIn("medium_term_plan", plans.columns)
