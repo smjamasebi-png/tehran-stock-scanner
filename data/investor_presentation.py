@@ -616,7 +616,13 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     """Write an investor-facing Markdown, JSON, CSV and one clear chart per top candidate."""
     root = Path(report_dir)
     root.mkdir(parents=True, exist_ok=True)
-    candidates = scored.head(20).to_dict("records") if scored is not None else []
+    if isinstance(scored, pd.DataFrame):
+        candidates = scored.head(20).to_dict("records")
+    elif isinstance(scored, (list, tuple)):
+        # Preserve the exact upstream candidate ranking (e.g. composite top-20).
+        candidates = [dict(item) for item in scored[:20] if isinstance(item, dict)]
+    else:
+        candidates = []
     lookback_rows, trade_horizon_rows, mtf_rows, trade_rows, paragraphs, charts, errors, indicator_rows, chart_missing = [], [], [], [], [], [], [], [], []
     for position, candidate in enumerate(candidates, start=1):
         candidate = dict(candidate)
