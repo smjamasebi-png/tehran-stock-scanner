@@ -114,6 +114,15 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
         result["live_quote_error"] = "Last trade or closing price is missing/non-positive."
         return result
 
+    expected_close = pd.to_numeric(pd.Series([item.get("close")]), errors="coerce").iloc[0]
+    if pd.notna(expected_close) and expected_close > 0 and float(close_value) != float(expected_close):
+        result.update({
+            "live_quote_status": "close_mismatch",
+            "live_quote_date": int(quote_date),
+            "live_quote_error": f"Per-instrument close {float(close_value)} does not match daily-history close {float(expected_close)}",
+        })
+        return result
+
     result.update({
         "live_quote_status": "valid",
         "live_last": float(last_value),
@@ -787,6 +796,14 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "symbol": str(row["symbol"]),
             "date": int(row["date"]),
             "close": float(row["close"]),
+            "live_quote_status": row.get("live_quote_status", "not_requested"),
+            "live_last": row.get("live_last"),
+            "live_close": row.get("live_close"),
+            "live_quote_date": row.get("live_quote_date"),
+            "live_quote_time": row.get("live_quote_time"),
+            "live_market_state": row.get("live_market_state"),
+            "live_quote_source": row.get("live_quote_source"),
+            "live_quote_error": row.get("live_quote_error"),
             "score": float(row["score"]),
             "signal_quality_score": row.get("signal_quality_score"),
             "signal_quality_label": row.get("signal_quality_label", "unavailable"),
