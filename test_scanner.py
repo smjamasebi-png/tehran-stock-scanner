@@ -20,9 +20,13 @@ def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
         {"date": 20260104, "close": 104, "last": 104, "high": 108, "low": 100, "volume": 0},
         # Official pClosing may be outside the intraday range while last trade is valid.
         {"date": 20260105, "close": 110, "last": 105, "high": 108, "low": 100, "volume": 1500},
+        # A missing last-trade quote must not discard a valid closing-price session.
+        {"date": 20260106, "close": 106, "last": 0, "high": 107, "low": 103, "volume": 1600},
     ])
     cleaned, audit = prepare_valid_history(raw)
-    assert cleaned["date"].tolist() == [20260101, 20260102, 20260105]
+    assert cleaned["date"].tolist() == [20260101, 20260102, 20260105, 20260106]
+    assert cleaned.loc[cleaned["date"] == 20260106, "last"].iloc[0] == 0
+    assert audit["missing_last_records"] == 1
     assert cleaned.loc[cleaned["date"] == 20260102, "close"].iloc[0] == 103
     assert audit["duplicate_dates"] == 1
     assert audit["usable_records"] == 3
