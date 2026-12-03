@@ -53,6 +53,78 @@ FUND_UNIT_YVAL = 303
 REPORT_DIR = Path("reports")
 
 
+
+def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) -> dict:
+    """Validate quote identity, session date, and provider price bounds."""
+    requested_code = str(item.get("ins_code", "")).strip()
+    returned_code = str(
+        (instrument_info or {}).get("insCode")
+        or (instrument_info or {}).get("ins_code")
+        or ""
+    ).strip()
+    result = {
+        "live_quote_status": "unavailable",
+        "live_last": None,
+        "live_close": None,
+        "live_quote_date": None,
+        "live_quote_time": None,
+        "live_market_state": None,
+        "live_quote_source": "GetClosingPriceInfo",
+        "live_quote_error": None,
+    }
+    if not requested_code.isdigit() or returned_code != requested_code:
+        result["live_quote_status"] = "identity_unverified"
+        result["live_quote_error"] = (
+            f"Instrument identity mismatch: requested={requested_code or 'missing'} "
+            f"returned={returned_code or 'missing'}"
+        )
+        return result
+
+    info = info if isinstance(info, dict) else {}
+    last_value = pd.to_numeric(pd.Series([info.get("pDrCotVal")]), errors="coerce").iloc[0]
+    close_value = pd.to_numeric(pd.Series([info.get("pClosing")]), errors="coerce").iloc[0]
+    quote_date = pd.to_numeric(pd.Series([info.get("dEven")]), errors="coerce").iloc[0]
+    expected_date = pd.to_numeric(pd.Series([item.get("date")]), errors="coerce").iloc[0]
+    state = info.get("instrumentState") if isinstance(info.get("instrumentState"), dict) else {}
+
+    if pd.isna(quote_date) or quote_date <= 0:
+        result["live_quote_error"] = "Quote date is missing or invalid"
+        return result
+    if pd.notna(expected_date) and expected_date > 0 and int(quote_date) != int(expected_date):
+        result.update({
+            "live_quote_status": "stale_or_date_mismatch",
+            "live_quote_date": int(quote_date),
+            "live_quote_error": (
+                f"Quote date mismatch: quote={int(quote_date)} daily_history={int(expected_date)}"
+            ),
+        })
+        return result
+
+    price_min = pd.to_numeric(pd.Series([info.get("priceMin")]), errors="coerce").iloc[0]
+    price_max = pd.to_numeric(pd.Series([info.get("priceMax")]), errors="coerce").iloc[0]
+    if pd.notna(price_min) and price_min > 0 and pd.notna(price_max) and price_max >= price_min:
+        for label, value in (("Last trade", last_value), ("Closing price", close_value)):
+            if pd.notna(value) and value > 0 and not price_min <= value <= price_max:
+                result["live_quote_error"] = f"{label} is outside provider daily price limits"
+                return result
+
+    if pd.isna(last_value) or last_value <= 0 or pd.isna(close_value) or close_value <= 0:
+        result["live_quote_status"] = "incomplete"
+        result["live_quote_date"] = int(quote_date)
+        result["live_quote_error"] = "Last trade or closing price is missing/non-positive."
+        return result
+
+    result.update({
+        "live_quote_status": "valid",
+        "live_last": float(last_value),
+        "live_close": float(close_value),
+        "live_quote_date": int(quote_date),
+        "live_quote_time": info.get("hEven"),
+        "live_market_state": state.get("cEtavalTitle"),
+    })
+    return result
+
+
 def split_tal_instruments(instruments: pd.DataFrame):
     """Split regular, explicitly confirmed TAL, and unresolved market-3 rows."""
     return classify_market3_instruments(instruments)
@@ -1064,58 +1136,8 @@ def main():
             # ClosingPriceInfo does not reliably include the instrument code.
             # Verify identity independently through InstrumentInfo first.
             instrument_info = get_instrument_info(quote["ins_code"])
-            returned_code = str(
-                instrument_info.get("insCode")
-                or instrument_info.get("ins_code")
-                or ""
-            ).strip()
-            if returned_code != quote["ins_code"]:
-                quote["live_quote_status"] = "identity_unverified"
-                raise ValueError(
-                    f"Instrument identity mismatch: requested={quote['ins_code']} returned={returned_code or 'missing'}"
-                )
             info = get_closing_price_info(quote["ins_code"])
-
-            last_value = pd.to_numeric(pd.Series([info.get("pDrCotVal")]), errors="coerce").iloc[0]
-            close_value = pd.to_numeric(pd.Series([info.get("pClosing")]), errors="coerce").iloc[0]
-            quote_date = pd.to_numeric(pd.Series([info.get("dEven")]), errors="coerce").iloc[0]
-            expected_date = pd.to_numeric(pd.Series([item.get("date")]), errors="coerce").iloc[0]
-            state = info.get("instrumentState") if isinstance(info.get("instrumentState"), dict) else {}
-            if pd.isna(quote_date) or quote_date <= 0:
-                raise ValueError("Quote date is missing or invalid")
-            if pd.notna(expected_date) and expected_date > 0 and int(quote_date) != int(expected_date):
-                quote.update({
-                    "live_quote_status": "stale_or_date_mismatch",
-                    "live_quote_date": int(quote_date),
-                })
-                raise ValueError(
-                    f"Quote date mismatch: quote={int(quote_date)} daily_history={int(expected_date)}"
-                )
-            price_min = pd.to_numeric(pd.Series([info.get("priceMin")]), errors="coerce").iloc[0]
-            price_max = pd.to_numeric(pd.Series([info.get("priceMax")]), errors="coerce").iloc[0]
-            if pd.notna(price_min) and price_min > 0 and pd.notna(price_max) and price_max >= price_min:
-                if (
-                    pd.notna(last_value) and last_value > 0
-                    and not price_min <= last_value <= price_max
-                ):
-                    raise ValueError("Last trade is outside provider daily price limits")
-                if (
-                    pd.notna(close_value) and close_value > 0
-                    and not price_min <= close_value <= price_max
-                ):
-                    raise ValueError("Closing price is outside provider daily price limits")
-            if pd.notna(last_value) and last_value > 0 and pd.notna(close_value) and close_value > 0:
-                quote.update({
-                    "live_quote_status": "valid",
-                    "live_last": float(last_value),
-                    "live_close": float(close_value),
-                    "live_quote_date": int(quote_date),
-                    "live_quote_time": info.get("hEven"),
-                    "live_market_state": state.get("cEtavalTitle"),
-                })
-            else:
-                quote["live_quote_status"] = "incomplete"
-                quote["live_quote_error"] = "Last trade or closing price is missing/non-positive."
+            quote.update(validate_live_quote_snapshot(item, instrument_info, info))
         except Exception as exc:
             quote["live_quote_error"] = f"{type(exc).__name__}: {exc}"
         return index, quote
