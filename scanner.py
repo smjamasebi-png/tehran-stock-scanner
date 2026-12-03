@@ -224,8 +224,24 @@ def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> d
         return None
     latest = indicators.iloc[-1]
     prior = indicators.iloc[-lookback_sessions-1:-1]
+    close_series = pd.to_numeric(indicators["close"], errors="coerce")
     close = pd.to_numeric(pd.Series([latest.get("close")]), errors="coerce").iloc[0]
-    atr = pd.to_numeric(pd.Series([latest.get("ATR_14")]), errors="coerce").iloc[0]
+    atr_period = 60 if lookback_sessions >= 60 else 14
+    if atr_period == 14:
+        atr = pd.to_numeric(pd.Series([latest.get("ATR_14")]), errors="coerce").iloc[0]
+    else:
+        # Medium-term plans use a 60-session average true range, not the
+        # short-term ATR14. Require full data coverage; never silently fall back.
+        highs_all = pd.to_numeric(indicators["high"], errors="coerce")
+        lows_all = pd.to_numeric(indicators["low"], errors="coerce")
+        previous_close = close_series.shift(1)
+        true_range = pd.concat([
+            highs_all - lows_all,
+            (highs_all - previous_close).abs(),
+            (lows_all - previous_close).abs(),
+        ], axis=1).max(axis=1)
+        atr_series = true_range.rolling(atr_period, min_periods=atr_period).mean()
+        atr = pd.to_numeric(pd.Series([atr_series.iloc[-1]]), errors="coerce").iloc[0]
     lows = pd.to_numeric(prior.get("low"), errors="coerce")
     highs = pd.to_numeric(prior.get("high"), errors="coerce")
     if pd.isna(close) or pd.isna(atr) or close <= 0 or atr <= 0 or lows.isna().any() or highs.isna().any():
@@ -287,7 +303,9 @@ def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> d
         "legacy_reward_risk_target_1": round((float(close) + 2 * legacy_risk - float(close)) / legacy_risk, 4),
         "legacy_reward_risk_target_2": round((float(close) + 3 * legacy_risk - float(close)) / legacy_risk, 4),
         "distance_to_resistance_pct": round((resistance / float(close) - 1) * 100, 2),
-        "atr_14": round(float(atr), 4),
+        "atr_14": round(float(atr), 4) if atr_period == 14 else None,
+        "atr_period": atr_period,
+        "atr_value": round(float(atr), 4),
         "pullback_entry_status": "available" if pullback_available else "wait_for_deeper_pullback",
         "pullback_entry_low": round(pullback_low, 4) if pullback_available else None,
         "pullback_entry_high": round(pullback_high, 4) if pullback_available else None,
@@ -319,7 +337,7 @@ def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> d
         "breakout_reward_risk_target_3": 4.0,
         "breakout_target_2_zone_low": round(b_t2 - exit_buffer, 4),
         "breakout_target_2_zone_high": round(b_t2 + exit_buffer, 4),
-        "method": f"prior_{lookback_sessions}_session_support_resistance_atr14_zones_v2",
+        "method": f"prior_{lookback_sessions}_session_support_resistance_atr{atr_period}_zones_v3",
         "disclaimer": "Conditional chart references; confirm regular trades, cancellation audit, liquidity and market regime.",
     }
 
