@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info
+from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
 from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history
 from data.data_quality import check_history, prepare_history
@@ -1041,6 +1041,59 @@ def main():
         ["score", "available_points"], ascending=[False, False]
     )
     shortlist_indices = initial_scored.head(TOP_N).index.tolist()
+
+    # Refresh only the top technical shortlist from the per-instrument endpoint.
+    # Technical scoring remains based on daily history; close is never substituted for last.
+    live_quote_rows = []
+    for index in shortlist_indices:
+        item = results[index]
+        quote = {
+            "symbol": item.get("symbol"),
+            "ins_code": item.get("ins_code"),
+            "live_quote_status": "unavailable",
+            "live_last": None,
+            "live_close": None,
+            "live_quote_date": None,
+            "live_quote_time": None,
+            "live_market_state": None,
+            "live_quote_source": "GetClosingPriceInfo",
+            "live_quote_error": None,
+        }
+        try:
+            info = get_closing_price_info(item.get("ins_code"))
+            last_value = pd.to_numeric(pd.Series([info.get("pDrCotVal")]), errors="coerce").iloc[0]
+            close_value = pd.to_numeric(pd.Series([info.get("pClosing")]), errors="coerce").iloc[0]
+            quote_date = pd.to_numeric(pd.Series([info.get("dEven")]), errors="coerce").iloc[0]
+            state = info.get("instrumentState") if isinstance(info.get("instrumentState"), dict) else {}
+            if pd.notna(last_value) and last_value > 0 and pd.notna(close_value) and close_value > 0:
+                quote.update({
+                    "live_quote_status": "valid",
+                    "live_last": float(last_value),
+                    "live_close": float(close_value),
+                    "live_quote_date": int(quote_date) if pd.notna(quote_date) else None,
+                    "live_quote_time": info.get("hEven"),
+                    "live_market_state": state.get("cEtavalTitle"),
+                })
+            else:
+                quote["live_quote_status"] = "incomplete"
+                quote["live_quote_error"] = "Last trade or closing price is missing/non-positive."
+        except Exception as exc:
+            quote["live_quote_error"] = f"{type(exc).__name__}: {exc}"
+        item.update({key: value for key, value in quote.items() if key not in {"symbol", "ins_code"}})
+        live_quote_rows.append(quote)
+    live_quote_frame = pd.DataFrame(live_quote_rows)
+    live_quote_frame.to_csv(REPORT_DIR / "live_quote_shortlist.csv", index=False, encoding="utf-8-sig")
+    live_quote_summary = {
+        "source": "TSETMC ClosingPrice/GetClosingPriceInfo/{insCode}",
+        "requested": len(live_quote_rows),
+        "valid": int((live_quote_frame["live_quote_status"] == "valid").sum()) if not live_quote_frame.empty else 0,
+        "incomplete": int((live_quote_frame["live_quote_status"] == "incomplete").sum()) if not live_quote_frame.empty else 0,
+        "unavailable": int((live_quote_frame["live_quote_status"] == "unavailable").sum()) if not live_quote_frame.empty else 0,
+        "scope": "top technical shortlist only; not a full-market live quote snapshot",
+    }
+    (REPORT_DIR / "live_quote_summary.json").write_text(json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("LIVE_QUOTE_SHORTLIST:", json.dumps(live_quote_summary, ensure_ascii=False), flush=True)
+
     print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using 4 bounded workers...", flush=True)
     if shortlist_indices:
         with ThreadPoolExecutor(max_workers=1) as audit_executor:
