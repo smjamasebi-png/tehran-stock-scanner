@@ -151,11 +151,23 @@ def _trade_plan_fields(value, horizon_specific: bool = False) -> dict:
             "trade_plan_basis": "no_valid_horizon_trade_plan",
         }
     return {
+        # Keep the legacy status column for compatibility, but expose both
+        # scenarios independently so a waiting pullback is not mistaken for
+        # an unavailable breakout setup.
         "trade_plan_status": value.get("pullback_entry_status", "reference_only"),
+        "pullback_entry_status": value.get("pullback_entry_status", "unavailable"),
+        "breakout_status": value.get("breakout_status", "unavailable"),
+        "breakout_trigger": _finite(value.get("breakout_trigger")),
+        "breakout_retest_zone_low": _finite(value.get("breakout_retest_zone_low")),
+        "breakout_retest_zone_high": _finite(value.get("breakout_retest_zone_high")),
+        "breakout_stop_loss": _finite(value.get("breakout_stop_loss")),
+        "breakout_target_1": _finite(value.get("breakout_target_1")),
+        "breakout_target_2": _finite(value.get("breakout_target_2")),
+        "breakout_target_3": _finite(value.get("breakout_target_3")),
         "trade_plan_json": json.dumps(value, ensure_ascii=False, sort_keys=True),
         "trade_plan_basis": (
             "horizon_specific_20_or_120_session_support_resistance"
-            if horizon_specific else "shared_daily_trade_plan_fallback"
+            if horizon_specific else "no_valid_horizon_trade_plan"
         ),
     }
 
