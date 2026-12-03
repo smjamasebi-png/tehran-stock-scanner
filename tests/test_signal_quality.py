@@ -42,6 +42,13 @@ class SignalQualityTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertGreater(result["excess_return_pct"]["index"]["20"], 0)
 
+    def test_relative_strength_accepts_date_close_only_index_history(self):
+        stock = history()
+        benchmark = history(drift=.2)[["date", "close"]]
+        result = relative_strength_matrix(stock, {"index": benchmark})
+        self.assertEqual(result["status"], "ok")
+        self.assertIsNotNone(result["excess_return_pct"]["index"]["20"])
+
     def test_vcp_proxy_does_not_claim_confirmed_breakout_without_volume(self):
         result = vcp_breakout_diagnostic(history())
         self.assertEqual(result["status"], "ok")
