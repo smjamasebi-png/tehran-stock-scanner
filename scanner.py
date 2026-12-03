@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COM
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
@@ -756,7 +757,18 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     # Keep an untouched copy for JSON: the CSV view below stringifies
     # list/dict columns, which must not erase structured report fields.
-    summary_display = scored.head(TOP_N).copy()
+    summary_display = scored.copy()
+    if not summary_display.empty:
+        for column in ("score", "composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+            if column not in summary_display.columns:
+                summary_display[column] = np.nan
+            summary_display[column] = pd.to_numeric(summary_display[column], errors="coerce")
+        summary_display["_ranking_score"] = summary_display["composite_score"].fillna(summary_display["score"])
+        sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"]
+        summary_display = summary_display.sort_values(
+            sort_columns, ascending=[False] * len(sort_columns), kind="stable"
+        ).head(TOP_N).copy()
+        summary_display.insert(0, "rank", range(1, len(summary_display) + 1))
     display = summary_display.drop(columns=["_horizon_history", "_score_without_volume"], errors="ignore").copy()
 
     if not display.empty:
@@ -767,7 +779,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "history_horizons", "adjustment_audit", "audit"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "history_horizons", "adjustment_audit", "audit", "trade_plan_by_horizon"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -844,6 +856,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "available_points": int(row["available_points"]),
             "reasons": row["reasons"] if isinstance(row["reasons"], list) else [],
             "trade_plan": row["trade_plan"] if isinstance(row["trade_plan"], dict) else None,
+            "trade_plan_by_horizon": row.get("trade_plan_by_horizon") if isinstance(row.get("trade_plan_by_horizon"), dict) else {},
             "volume_audit_status": row.get("volume_audit_status", "not_checked"),
             "volume_audit": row.get("volume_audit"),
             "volume_rule_included": row.get("volume_rule_included"),
@@ -1281,7 +1294,7 @@ def main():
     initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
         ["score", "available_points"], ascending=[False, False]
     )
-    shortlist_indices = initial_scored.head(30).index.tolist()
+    shortlist_indices = initial_scored.head(VOLUME_AUDIT_TOP_N).index.tolist()
 
     # Refresh only the top technical shortlist from the per-instrument endpoint.
     # Technical scoring remains based on daily history; live quotes never replace it.
@@ -1358,7 +1371,7 @@ def main():
     (REPORT_DIR / "live_quote_summary.json").write_text(json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print("LIVE_QUOTE_SHORTLIST:", json.dumps(live_quote_summary, ensure_ascii=False), flush=True)
 
-    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using 4 bounded workers...", flush=True)
+    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using one bounded worker...", flush=True)
     if shortlist_indices:
         with ThreadPoolExecutor(max_workers=1) as audit_executor:
             audit_futures = {
