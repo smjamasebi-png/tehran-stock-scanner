@@ -352,6 +352,7 @@ class InvestorPresentationTests(unittest.TestCase):
             "rank": 1, "symbol": "TEST", "close": 1234, "score": 82.5,
             "signal_quality_score": 88.0, "reasons": ["روند صعودی"],
             "family_scores": {"trend": {"score": 80}},
+            "indicator_snapshot": {"RSI_14": 78.9, "MFI_14": 85.0},
             "trade_plan_by_horizon": {
                 "short_term_1_2w": {"pullback_entry_status": "unavailable",
                     "breakout_trigger": 1250, "breakout_retest_zone_low": 1240,
@@ -359,10 +360,10 @@ class InvestorPresentationTests(unittest.TestCase):
                     "breakout_target_1": 1300, "breakout_target_2": 1350,
                     "breakout_target_3": 1400, "support_20": 1180, "resistance_20": 1250},
                 "medium_term_3_6m": {"pullback_entry_status": "unavailable",
-                    "breakout_trigger": 1400, "breakout_retest_zone_low": 1380,
-                    "breakout_retest_zone_high": 1400, "breakout_stop_loss": 1300,
-                    "breakout_target_1": 1500, "breakout_target_2": 1600,
-                    "breakout_target_3": 1700, "support_120": 1100, "resistance_120": 1400},
+                    "breakout_trigger": 1250, "breakout_retest_zone_low": 1240,
+                    "breakout_retest_zone_high": 1250, "breakout_stop_loss": 1200,
+                    "breakout_target_1": 1300, "breakout_target_2": 1350,
+                    "breakout_target_3": 1400, "support_120": 1100, "resistance_120": 1250},
             },
         }
         row = {"symbol": "TEST", "overall_entry_decision": "wait_for_entry_confirmation",
@@ -378,6 +379,8 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertIn("charts/TEST.png", content)
             self.assertIn("دلایل تکنیکال", content)
             self.assertIn("ممیزی حجم", content)
+            self.assertIn("RSI بالا", content)
+            self.assertIn("سطوح شکست/حدضرر/اهداف دو افق", content)
 
 
 if __name__ == "__main__":
