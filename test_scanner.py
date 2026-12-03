@@ -80,6 +80,26 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v2"
 
 
+def test_full_market_trade_audit_shortlist_keeps_thirty_indicator_frames():
+    assert scanner.SCAN_WORKERS == 1
+    assert scanner.VOLUME_AUDIT_TOP_N == 30
+
+
+def test_trade_plan_builds_independent_120_session_levels():
+    rows = []
+    for index in range(121):
+        close = 100 + index * 0.1
+        rows.append({"close": close, "high": close + 5, "low": close - 5, "ATR_14": 2.0})
+    rows[-1].update({"close": 120.0, "high": 999.0, "low": 1.0})
+    plan = build_trade_plan(pd.DataFrame(rows), lookback_sessions=120)
+    assert plan is not None
+    assert plan["lookback_sessions"] == 120
+    assert plan["support_120"] == 95.0
+    assert plan["resistance_120"] == 116.9
+    assert plan["support_20"] is None
+    assert plan["resistance_20"] is None
+
+
 def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     rows = [{"close": 100.0, "high": 105.0, "low": 95.0, "ATR_14": 2.0} for _ in range(21)]
     rows[-1].update({"close": 98.0, "high": 100.0, "low": 96.0, "ATR_14": 2.0})

@@ -48,7 +48,7 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
             data[col] = pd.to_numeric(data[col], errors="coerce")
     defaults = {
         "available_points": 0, "volume_audit_status": "unavailable",
-        "trade_plan": None, "history_quality_status": "unavailable",
+        "trade_plan": None, "trade_plan_by_horizon": None, "history_quality_status": "unavailable",
         "history_records": 0, "reasons": None, "family_scores": None,
         "fundamental_analysis": None, "composite_score": None,
         "composite_coverage_pct": 0, "composite_components": None,
@@ -85,6 +85,8 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
         "breakout_stop_loss", "breakout_target_1_zone_low", "breakout_target_1_zone_high",
         "breakout_target_2_zone_low", "breakout_target_2_zone_high",
+        "pullback_target_3", "breakout_target_3",
+        "pullback_reward_risk_target_3", "breakout_reward_risk_target_3",
         "legacy_reward_risk_target_1", "legacy_reward_risk_target_2",
         "pullback_risk_per_share", "pullback_reward_risk_target_1",
         "pullback_reward_risk_target_2", "breakout_risk_per_share",
@@ -272,6 +274,8 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "reason_summary": str(row.get("reason_summary", "")),
                 "trade_plan": row.get("trade_plan")
                 if isinstance(row.get("trade_plan"), dict) else None,
+                "trade_plan_by_horizon": row.get("trade_plan_by_horizon")
+                if isinstance(row.get("trade_plan_by_horizon"), dict) else {},
             })
         return output
 

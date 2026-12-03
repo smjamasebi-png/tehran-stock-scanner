@@ -138,7 +138,7 @@ def score_horizon(history: pd.DataFrame, spec: dict, include_volume: bool = True
     }
 
 
-def _trade_plan_fields(value) -> dict:
+def _trade_plan_fields(value, horizon_specific: bool = False) -> dict:
     if isinstance(value, str) and value.strip():
         try:
             value = json.loads(value)
@@ -148,12 +148,15 @@ def _trade_plan_fields(value) -> dict:
         return {
             "trade_plan_status": "unavailable",
             "trade_plan_json": None,
-            "trade_plan_basis": "no_valid_daily_trade_plan",
+            "trade_plan_basis": "no_valid_horizon_trade_plan",
         }
     return {
         "trade_plan_status": value.get("pullback_entry_status", "reference_only"),
         "trade_plan_json": json.dumps(value, ensure_ascii=False, sort_keys=True),
-        "trade_plan_basis": "shared_daily_trade_plan_not_horizon_specific",
+        "trade_plan_basis": (
+            "horizon_specific_20_or_120_session_support_resistance"
+            if horizon_specific else "shared_daily_trade_plan_fallback"
+        ),
     }
 
 
@@ -176,7 +179,15 @@ def build_trade_horizon_rankings(
             history = history_cache.get(code) if isinstance(history_cache, dict) else None
             verified_volume = str(candidate.get("volume_audit_status", "")).strip().lower() == "verified"
             metrics = score_horizon(history, spec, include_volume=verified_volume)
-            plan = _trade_plan_fields(candidate.get("trade_plan"))
+            horizon_plans = candidate.get("trade_plan_by_horizon")
+            horizon_plan = (
+                horizon_plans.get(spec["key"])
+                if isinstance(horizon_plans, dict) else None
+            )
+            plan = _trade_plan_fields(
+                horizon_plan if isinstance(horizon_plan, dict) else candidate.get("trade_plan"),
+                horizon_specific=isinstance(horizon_plan, dict),
+            )
             rows.append({
                 "symbol": str(candidate.get("symbol", code)),
                 "ins_code": code,
@@ -220,7 +231,7 @@ def build_trade_horizon_rankings(
             "csv": str(file_path),
             "candidates": ranked.head(int(top_n)).to_dict("records"),
             "calibration": "uncalibrated_diagnostic_not_probability",
-            "trade_plan_note": "Attached plans are shared daily references, not separately optimized horizon plans.",
+            "trade_plan_note": "Uses a horizon-specific support/resistance lookback when enough valid history exists; otherwise reports an explicit shared-plan fallback.",
         }
 
     summary_path = root / "trade_horizon_rankings.json"

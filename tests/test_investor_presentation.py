@@ -41,6 +41,57 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertEqual(result["charts_missing"], 2)
             self.assertEqual(result["charts_generated"], 0)
 
+    def test_investor_report_discloses_horizon_plans_third_targets_and_canceled_rows(self):
+        base = {
+            "close": 1000, "score": 75, "signal_quality_score": 80,
+            "signal_quality_label": "moderate_heuristic", "available_points": 80,
+            "breakout_status": "no_confirmed_breakout",
+            "reasons": ["روند صعودی"], "unavailable": [],
+            "family_scores": {"trend": {"score": 80}, "momentum": {"score": 70}},
+            "price_patterns": {"elliott": [], "classical": []},
+            "price_action": {"market_structure": {"trend": "bullish", "events": []}},
+            "fibonacci": {"retracements": []}, "trade_plan": {},
+            "trade_plan_by_horizon": {
+                "short_term_1_2w": {
+                    "pullback_entry_low": 98, "pullback_entry_high": 99,
+                    "pullback_stop_loss": 95, "pullback_target_1": 107,
+                    "pullback_target_2": 111, "pullback_target_3": 115,
+                    "breakout_trigger": 102, "breakout_retest_zone_low": 101,
+                    "breakout_retest_zone_high": 103, "breakout_stop_loss": 97,
+                    "breakout_target_1": 112, "breakout_target_2": 117,
+                    "breakout_target_3": 122, "support_20": 94, "resistance_20": 104,
+                },
+                "medium_term_3_6m": {
+                    "pullback_entry_low": 96, "pullback_entry_high": 98,
+                    "pullback_stop_loss": 90, "pullback_target_1": 112,
+                    "pullback_target_2": 120, "pullback_target_3": 128,
+                    "breakout_trigger": 108, "breakout_retest_zone_low": 106,
+                    "breakout_retest_zone_high": 109, "breakout_stop_loss": 98,
+                    "breakout_target_1": 128, "breakout_target_2": 138,
+                    "breakout_target_3": 148, "support_120": 85, "resistance_120": 110,
+                },
+            },
+            "volume_audit_status": "verified",
+            "volume_audit": {
+                "source_rows": 20, "valid_rows": 17, "canceled_rows": 2,
+                "unknown_status_rows": 1, "exact_duplicate_rows": 0,
+                "valid_volume": 1000, "daily_volume": 1000, "volume_complete": True,
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_investor_pack(
+                [{**base, "symbol": "TEST", "ins_code": "123", "rank": 1}], {}, directory
+            )
+            report_text = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
+            self.assertIn("برنامه ۱ تا ۲ هفته", report_text)
+            self.assertIn("برنامه ۳ تا ۶ ماه", report_text)
+            self.assertIn("اهداف شکست 112/117/122", report_text)
+            self.assertIn("ابطالی 2", report_text)
+            plans = pd.read_csv(result["trade_plans_file"])
+            self.assertIn("medium_term_plan", plans.columns)
+            self.assertIn("canceled_rows", plans.columns)
+            self.assertEqual(plans.iloc[0]["canceled_rows"], 2)
+
     def test_dashboard_reports_daily_weekly_monthly_ohlc_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             n = 420
@@ -190,7 +241,7 @@ class InvestorPresentationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = generate_investor_pack([candidate], {"123": history}, directory)
             report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
-            self.assertIn("قیمت پایانی **120**", report)
+            self.assertIn("با قیمت پایانی 120", report)
             self.assertIn("امتیاز کیفیت سیگنال **88.0 از ۱۰۰**", report)
             self.assertIn("![نمودار چندبازه‌ای TEST](investor_charts/123.png)", report)
             self.assertEqual(result["charts_validated"], 1)
