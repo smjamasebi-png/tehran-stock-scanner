@@ -31,6 +31,27 @@ class Market3MetadataTests(unittest.TestCase):
         self.assertEqual(audit["attempted"], 0)
 
 
+    def test_partial_group_code_still_retries_to_recover_missing_title(self):
+        frame = pd.DataFrame([{
+            "symbol": "نماد3", "ins_code": "123",
+            "cgrValCotTitle": "-'", "cgrValCot": "G3",
+        }])
+        calls = []
+        enriched, audit = enrich_market3_metadata(
+            frame,
+            lambda code: calls.append(code) or {
+                "insCode": code,
+                "cgrValCotTitle": "معاملات پیوسته",
+                "cgrValCot": "N1",
+            },
+        )
+        self.assertEqual(calls, ["123"])
+        self.assertEqual(enriched.loc[0, "cgrValCotTitle"], "معاملات پیوسته")
+        self.assertEqual(enriched.loc[0, "cgrValCot"], "N1")
+        self.assertEqual(audit["attempted"], 1)
+        self.assertEqual(audit["metadata_titles_recovered"], 1)
+        self.assertEqual(audit["metadata_codes_recovered"], 1)
+
     def test_placeholder_title_is_not_counted_as_recovered(self):
         frame = pd.DataFrame([{
             "symbol": "نماد3", "ins_code": "123",
