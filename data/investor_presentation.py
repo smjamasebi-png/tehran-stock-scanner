@@ -682,7 +682,11 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"هدف۳ شکست {_fmt(plan.get('breakout_target_3'),0)}؛ هدف۳ پولبک {_fmt(plan.get('pullback_target_3'),0)}؛ "
         f"وضعیت پولبک {plan.get('pullback_entry_status','نامشخص')}؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
         "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
-    ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
+    ) if plan else (
+        "برنامه مرجع ۲۰جلسه‌ای معتبر موجود نیست؛ برنامه‌های مستقل افق در ادامه آمده‌اند."
+        if any(isinstance(value, dict) for value in horizon_plans.values())
+        else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
+    )
     trade_text += ". " + horizon_plan_text
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
