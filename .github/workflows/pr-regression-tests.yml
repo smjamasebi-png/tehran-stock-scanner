@@ -8,12 +8,18 @@ on:
         required: true
         default: "integration/final-audit-main-sync"
         type: string
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-regression-${{ inputs.scanner_ref || github.ref }}
+  group: pr-regression-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -30,7 +36,7 @@ jobs:
       - name: Checkout selected scanner ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.scanner_ref || github.ref }}
+          ref: ${{ inputs.scanner_ref || github.sha }}
       - name: Record tested revision
         run: |
           echo "TESTED_REF=${{ inputs.scanner_ref || github.ref }}"
