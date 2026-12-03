@@ -97,6 +97,11 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         & (history[required_ohlcv] > 0).all(axis=1)
         & (history["high"] >= history["low"])
     )
+    # If a last-trade quote exists, it must be within the session range.
+    # A missing/zero quote is allowed because close/high/low/volume remain usable.
+    last_missing = history["last"].isna() | (history["last"] <= 0)
+    last_in_range = history["last"].between(history["low"], history["high"], inclusive="both")
+    valid &= last_missing | last_in_range
     cleaned = history.loc[valid].copy().reset_index(drop=True)
     active_rows = int((history["volume"] > 0).sum())
     usable_ratio = len(cleaned) / active_rows if active_rows else 0.0
