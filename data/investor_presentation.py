@@ -748,6 +748,123 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     )
 
 
+
+
+def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
+                                 charts: list[dict], output_path: str | Path) -> str:
+    """Render a mobile-first Persian card report with both trading horizons."""
+    import html
+    from datetime import datetime, timezone
+
+    def esc(value):
+        return html.escape(str(value if value is not None else "—"))
+
+    def number(value, digits=0):
+        try:
+            value = float(value)
+            return f"{value:,.{digits}f}" if math.isfinite(value) else "—"
+        except (TypeError, ValueError):
+            return "—"
+
+    labels = {
+        "blocked_pending_data_validation": "مسدود؛ کنترل داده",
+        "not_a_buy_now_wait_for_setup": "فعلاً فرصت خرید تأییدشده نیست",
+        "wait_for_entry_confirmation": "در انتظار تأیید ورود",
+        "wait_for_deeper_pullback": "انتظار اصلاح عمیق‌تر",
+        "wait_for_close_above_breakout_trigger": "انتظار تثبیت بالای ماشه شکست",
+        "wait_for_breakout_retest": "انتظار بازآزمایی شکست",
+        "unavailable_no_medium_term_plan": "برنامه میان‌مدت در دسترس نیست",
+        "verified": "تأییدشده",
+        "unverified": "تأییدنشده",
+        "not_audited_volume_rule_excluded": "حجم ممیزی نشده؛ خارج از قاعده",
+    }
+    by_symbol = {str(x.get("symbol", "")): x for x in trade_rows}
+    chart_by_symbol = {str(x.get("symbol", "")): x for x in charts}
+    buy_count = sum(bool(x.get("buy_now")) for x in trade_rows)
+    wait_count = sum(x.get("overall_entry_decision") == "wait_for_entry_confirmation" for x in trade_rows)
+    setup_count = sum(x.get("overall_entry_decision") == "not_a_buy_now_wait_for_setup" for x in trade_rows)
+    blocked_count = sum(x.get("overall_entry_decision") == "blocked_pending_data_validation" for x in trade_rows)
+
+    def plan_card(plan, title, support_key, resistance_key, decision):
+        if not isinstance(plan, dict) or not plan:
+            return f'<section class="horizon unavailable"><h4>{title}</h4><p>برای این افق برنامه مستقل و معتبر تولید نشده است.</p></section>'
+        pullback = plan.get("pullback_entry_status") == "available"
+        pb = (f'<p><b>محدوده پولبک:</b> {number(plan.get("pullback_entry_low"))} تا {number(plan.get("pullback_entry_high"))}'
+              f' | <b>حد ضرر:</b> {number(plan.get("pullback_stop_loss"))}'
+              f' | <b>اهداف:</b> {number(plan.get("pullback_target_1"))} / {number(plan.get("pullback_target_2"))} / {number(plan.get("pullback_target_3"))}</p>'
+              if pullback else '<p><b>پولبک:</b> در این مقطع محدوده معتبر ندارد؛ ورود پولبکی صادر نشده است.</p>')
+        breakout_status = plan.get("breakout_status", "unavailable")
+        return f'''<section class="horizon">
+          <h4>{title}</h4><p class="decision">{esc(labels.get(decision, decision or "نامشخص"))}</p>
+          {pb}
+          <p><b>شکست:</b> ماشه {number(plan.get("breakout_trigger"))}؛ بازآزمایی {number(plan.get("breakout_retest_zone_low"))} تا {number(plan.get("breakout_retest_zone_high"))}؛ وضعیت {esc(breakout_status)}</p>
+          <p><b>حد ضرر شکست:</b> {number(plan.get("breakout_stop_loss"))}
+          | <b>اهداف:</b> {number(plan.get("breakout_target_1"))} / {number(plan.get("breakout_target_2"))} / {number(plan.get("breakout_target_3"))}</p>
+          <p><b>حمایت/مقاومت:</b> {number(plan.get(support_key))} / {number(plan.get(resistance_key))}</p>
+        </section>'''
+
+    cards = []
+    for pos, candidate in enumerate(candidates, 1):
+        symbol = str(candidate.get("symbol", ""))
+        row = by_symbol.get(symbol, {})
+        plans = _obj(candidate.get("trade_plan_by_horizon"))
+        chart = chart_by_symbol.get(symbol)
+        chart_html = (f'<figure><img src="{esc(chart.get("path"))}" alt="نمودار تکنیکال {esc(symbol)}"><figcaption>نمودار چندبازه‌ای و سطوح سناریویی؛ مسیرهای برآوردی پیش‌بینی قطعی نیستند.</figcaption></figure>'
+                      if chart and chart.get("path") else '<p class="muted">نمودار این نماد در این اجرا تولید نشده است.</p>')
+        status = row.get("overall_entry_decision", "unavailable")
+        cards.append(f'''<article class="stock">
+          <header><div><small>رتبه {esc(candidate.get("rank") or pos)}</small><h2>{esc(symbol)}</h2></div>
+          <span class="pill">{esc(labels.get(status, status))}</span></header>
+          <div class="metrics">
+            <div><small>قیمت پایانی</small><b>{number(candidate.get("close"))}</b></div>
+            <div><small>امتیاز تکنیکال</small><b>{number(candidate.get("score"),1)} / 100</b></div>
+            <div><small>کیفیت سیگنال</small><b>{number(candidate.get("signal_quality_score"),1)} / 100</b></div>
+          </div>
+          <p><b>دلایل تکنیکال:</b> {esc("؛ ".join(candidate.get("reasons", [])[:5]) or "دلیل مثبت ثبت نشده")}</p>
+          <p><b>خانواده‌های امتیاز:</b> {esc("؛ ".join(f"{k}: {number((v or {}).get('score'),1)}" for k,v in _obj(candidate.get("family_scores")).items()) or "داده موجود نیست")}</p>
+          {plan_card(plans.get("short_term_1_2w"), "برنامه کوتاه‌مدت (۱ تا ۲ هفته)", "support_20", "resistance_20", row.get("overall_entry_decision"))}
+          {plan_card(plans.get("medium_term_3_6m"), "برنامه میان‌مدت (۳ تا ۶ ماه)", "support_120", "resistance_120", row.get("medium_term_overall_decision"))}
+          <p class="audit"><b>ممیزی حجم:</b> {esc(labels.get(row.get("volume_audit_status"), row.get("volume_audit_status", "نامشخص")))}
+          | ردیف ابطالی: {esc(row.get("canceled_rows", "—"))} | وضعیت نامعلوم: {esc(row.get("unknown_status_rows", "—"))}</p>
+          {chart_html}
+        </article>''')
+
+    html_doc = f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>گزارش تحلیلی نمادهای منتخب بورس تهران</title><style>
+    @page {{size:A4;margin:12mm}} * {{box-sizing:border-box}}
+    body {{font-family:"Noto Naskh Arabic","DejaVu Sans",sans-serif;color:#203040;background:#f5f7fa;margin:0;line-height:1.9}}
+    main {{max-width:980px;margin:auto;padding:18px}}
+    h1 {{font-size:23px;margin:0}} .intro {{background:#edf3f7;padding:14px 18px;border-radius:12px;margin:16px 0}}
+    .summary {{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 22px}}
+    .summary div,.metrics div {{background:#f1f4f8;border-radius:9px;padding:10px;text-align:center}}
+    .summary b,.metrics b {{display:block;font-size:19px}} small {{color:#637386}}
+    .stock {{background:white;border:1px solid #dce3e9;border-radius:14px;padding:16px;margin:0 0 18px;break-inside:avoid-page;page-break-inside:avoid}}
+    header {{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebef;padding-bottom:8px;gap:8px}}
+    h2 {{margin:0;color:#155477;font-size:21px}} header small {{display:block}}
+    .pill {{background:#fff3dd;color:#79541c;padding:5px 10px;border-radius:8px;font-size:12px}}
+    .metrics {{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}}
+    .horizon {{background:#f8fafc;border:1px solid #e1e7ed;border-radius:10px;padding:10px 13px;margin:10px 0}}
+    .horizon h4 {{margin:0;color:#244b62;font-size:15px}} .decision {{font-weight:bold;color:#815b1e}}
+    .unavailable {{background:#fff8ee}} .audit {{background:#eef6f1;padding:8px;border-radius:8px}}
+    figure {{margin:12px 0 0}} img {{width:100%;height:auto;display:block}} figcaption,.muted {{font-size:12px;color:#687887}}
+    .foot {{font-size:12px;color:#596a78;margin:18px 0}}
+    @media(max-width:600px) {{main{{padding:10px}} .summary{{grid-template-columns:repeat(2,minmax(0,1fr))}} .stock{{padding:12px}} h1{{font-size:19px}}}}
+    </style></head><body><main>
+    <h1>گزارش تصمیم معاملاتی نمادهای منتخب بورس تهران</h1>
+    <div class="intro">خلاصه ۲۰ نماد برتر بر اساس آخرین اسکن. امتیاز تکنیکال و کیفیت سیگنال شاخص‌های تشخیصی هستند و احتمال سود نیستند. هیچ رتبه‌ای به‌تنهایی مجوز خرید نیست.</div>
+    <div class="summary">
+      <div>خرید فوری<b>{buy_count}</b></div><div>انتظار تأیید ورود<b>{wait_count}</b></div>
+      <div>انتظار شکل‌گیری موقعیت<b>{setup_count}</b></div><div>مسدود؛ کنترل داده<b>{blocked_count}</b></div>
+    </div>
+    {''.join(cards)}
+    <div class="foot">روش استفاده: ورود فقط پس از تحقق شرط سناریو، تأیید قیمت پایانی/رفتار قیمت، کنترل مجدد قیمت زنده و نقدشوندگی مجاز است. داده‌های حجم شامل ابطالی‌ها و وضعیت‌های نامعلوم‌اند؛ موارد تأییدنشده نباید مبنای ورود باشند. سطوح و سناریوها تضمین تحقق قیمت نیستند. تاریخ ساخت: {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}.</div>
+    </main></body></html>'''
+    target = Path(output_path)
+    target.write_text(html_doc, encoding="utf-8")
+    return str(target)
+
+
 def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir: str | Path) -> dict:
     """Write an investor-facing Markdown, JSON, CSV and one clear chart per top candidate."""
     root = Path(report_dir)
@@ -918,6 +1035,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         ],
     }
     (root / "investor_report.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    mobile_html_file = _render_mobile_investor_html(candidates, trade_rows, charts, root / "investor_mobile_report.html")
     return {
         "candidate_count": len(candidates),
         "paragraphs_file": str(root / "investor_stock_paragraphs.md"),
@@ -929,6 +1047,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "indicator_values_rows": len(indicator_rows),
         "trade_plans_file": str(root / "investor_trade_plans.csv"),
         "json_file": str(root / "investor_report.json"),
+        "mobile_html_file": mobile_html_file,
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": str(root / "investor_charts"),
         "charts_generated": len(charts),
