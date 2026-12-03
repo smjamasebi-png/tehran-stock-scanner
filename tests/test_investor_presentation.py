@@ -85,7 +85,7 @@ class InvestorPresentationTests(unittest.TestCase):
             report_text = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
             self.assertIn("برنامه ۱ تا ۲ هفته", report_text)
             self.assertIn("برنامه ۳ تا ۶ ماه", report_text)
-            self.assertIn("هدف۳ شکست 122", report_text)
+            self.assertIn("اهداف شکست 112/117/122", report_text)
             self.assertIn("ابطالی 2", report_text)
             plans = pd.read_csv(result["trade_plans_file"])
             self.assertIn("medium_term_plan", plans.columns)
@@ -241,7 +241,7 @@ class InvestorPresentationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = generate_investor_pack([candidate], {"123": history}, directory)
             report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
-            self.assertIn("قیمت پایانی **120**", report)
+            self.assertIn("با قیمت پایانی 120", report)
             self.assertIn("امتیاز کیفیت سیگنال **88.0 از ۱۰۰**", report)
             self.assertIn("![نمودار چندبازه‌ای TEST](investor_charts/123.png)", report)
             self.assertEqual(result["charts_validated"], 1)
