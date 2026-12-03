@@ -40,6 +40,7 @@ from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
 from data.chart_reports import generate_chart_pack
 from data.investor_presentation import generate_investor_pack
+from data.investor_pdf import generate_investor_pdf
 from data.trade_decision import apply_trade_decisions
 
 
@@ -1675,6 +1676,8 @@ def main():
     investor_pack = generate_investor_pack(
         investor_candidates, investor_chart_history_cache, REPORT_DIR
     )
+    investor_pdf = generate_investor_pdf(REPORT_DIR)
+    investor_pack["pdf_report"] = investor_pdf
     report["summary"]["investor_pack"] = investor_pack
     print("INVESTOR PRESENTATION PACK:", json.dumps(
         investor_pack, ensure_ascii=False
