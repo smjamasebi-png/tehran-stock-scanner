@@ -852,7 +852,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "buy_now": bool(trade_decision.get("buy_now", False)),
             "short_term_pullback_decision": _obj(short_decision.get("pullback")).get("status"),
             "short_term_breakout_decision": _obj(short_decision.get("breakout")).get("status"),
-            "medium_term_overall_decision": medium_decision.get("overall_status"),
+            "medium_term_overall_decision": medium_decision.get("overall_status") or "unavailable_no_medium_term_plan",
             "short_term_decision_reasons": json.dumps(short_decision.get("data_gates", {}), ensure_ascii=False),
          })
         if isinstance(history, pd.DataFrame) and not history.empty:
