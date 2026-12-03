@@ -16,8 +16,8 @@ on:
       - '.github/workflows/full-universe-scanner-diagnostic.yml'
   workflow_dispatch:
   schedule:
-    # Tehran time (UTC+03:30): 09:15, 10:15, 11:15, 12:15 on Sat-Wed
-    - cron: '45 5,6,7,8 * * 6,0-3'
+    # Tehran time (UTC+03:30): one automatic scan at 09:15 on Sat-Wed
+    - cron: '45 5 * * 6,0-3'
 
 concurrency:
   group: full-universe-scanner-diagnostic
