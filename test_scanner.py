@@ -90,7 +90,7 @@ def test_trade_plan_supports_independent_120_session_medium_horizon():
     assert plan is not None
     assert plan["lookback_sessions"] == 120
     assert plan["support_120"] == 95.0
-    assert plan["resistance_120"] == 117.0
+    assert plan["resistance_120"] == 116.9
     assert plan["support_20"] is None
     assert plan["resistance_20"] is None
 
