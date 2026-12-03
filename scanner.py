@@ -237,7 +237,7 @@ def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> d
         pullback_available = False
         pullback_low = pullback_high = None
 
-    pullback_stop = min(support - 0.3 * float(atr), pullback_low - 0.6 * float(atr)) if pullback_available else None
+    pullback_stop = min(support - 0.5 * float(atr), pullback_low - 0.6 * float(atr)) if pullback_available else None
     pullback_mid = (pullback_low + pullback_high) / 2 if pullback_available else None
     pullback_risk = pullback_mid - pullback_stop if pullback_available else None
     p_t1 = pullback_mid + 2 * pullback_risk if pullback_available else None
