@@ -766,6 +766,13 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
         except (TypeError, ValueError):
             return "—"
 
+    def finite(value):
+        try:
+            value = float(value)
+            return value if math.isfinite(value) else None
+        except (TypeError, ValueError):
+            return None
+
     labels = {
         "blocked_pending_data_validation": "مسدود؛ کنترل داده",
         "not_a_buy_now_wait_for_setup": "فعلاً فرصت خرید تأییدشده نیست",
@@ -813,8 +820,8 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
                       if chart and chart.get("path") else '<p class="muted">نمودار این نماد در این اجرا تولید نشده است.</p>')
         status = row.get("overall_entry_decision", "unavailable")
         snapshot = _obj(candidate.get("indicator_snapshot"))
-        rsi = _finite(snapshot.get("RSI_14"))
-        mfi = _finite(snapshot.get("MFI_14"))
+        rsi = finite(snapshot.get("RSI_14"))
+        mfi = finite(snapshot.get("MFI_14"))
         warnings = []
         if rsi is not None and rsi >= 70:
             warnings.append(f"RSI بالا و احتمال کشیدگی قیمت ({number(rsi,1)})")
