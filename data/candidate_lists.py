@@ -39,6 +39,17 @@ def _valid_trade_plan(value) -> bool:
     )
 
 
+def _parse_nested(value, expected_type=None):
+    if isinstance(value, str) and value.strip():
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    if expected_type is not None and not isinstance(value, expected_type):
+        return None
+    return value
+
+
 def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     if frame is None or frame.empty:
         return pd.DataFrame()
@@ -56,9 +67,31 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "adjustment_audit": None, "corporate_actions_status": "unverified",
         "corporate_action_feed_status": "unavailable",
     }
+    defaults.update({
+        "technical_components": None, "indicator_snapshot": None,
+        "price_patterns": None, "price_action": None, "fibonacci": None,
+        "divergences": None, "advanced_analysis": None, "money_flow": None,
+        "unavailable": None, "audit": None,
+    })
     for col, default in defaults.items():
         if col not in data:
             data[col] = default
+
+    # Nested dictionaries can arrive from GitHub/CSV round-trips as JSON strings.
+    object_columns = (
+        "family_scores", "technical_components", "indicator_snapshot",
+        "price_patterns", "price_action", "fibonacci", "divergences",
+        "advanced_analysis", "money_flow", "fundamental_analysis",
+        "composite_components", "data_integrity", "volume_audit", "live_quote",
+        "history_horizons", "adjustment_audit", "trade_plan",
+        "trade_plan_by_horizon", "audit",
+    )
+    for column in object_columns:
+        if column in data:
+            data[column] = data[column].map(lambda value: _parse_nested(value, dict))
+    for column in ("reasons", "unavailable"):
+        if column in data:
+            data[column] = data[column].map(lambda value: _parse_nested(value, list))
 
     # Expose comparable 0..100 family subscores as first-class CSV columns.
     for family, column in FAMILY_COLUMNS.items():
@@ -256,10 +289,24 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "breakout_status": str(row.get("breakout_status", "unknown")),
                 "available_points": float(row["available_points"]),
                 "rating": str(row.get("rating", "")),
-                "family_scores": {
-                    family: (float(row[column]) if pd.notna(row[column]) else None)
-                    for family, column in FAMILY_COLUMNS.items()
-                },
+                "family_scores": (
+                    row.get("family_scores") if isinstance(row.get("family_scores"), dict)
+                    else {
+                        family: (float(row[column]) if pd.notna(row[column]) else None)
+                        for family, column in FAMILY_COLUMNS.items()
+                    }
+                ),
+                "technical_components": row.get("technical_components") if isinstance(row.get("technical_components"), dict) else None,
+                "indicator_snapshot": row.get("indicator_snapshot") if isinstance(row.get("indicator_snapshot"), dict) else None,
+                "reasons": row.get("reasons") if isinstance(row.get("reasons"), list) else [],
+                "unavailable": row.get("unavailable") if isinstance(row.get("unavailable"), list) else [],
+                "price_patterns": row.get("price_patterns") if isinstance(row.get("price_patterns"), dict) else None,
+                "price_action": row.get("price_action") if isinstance(row.get("price_action"), dict) else None,
+                "fibonacci": row.get("fibonacci") if isinstance(row.get("fibonacci"), dict) else None,
+                "divergences": row.get("divergences") if isinstance(row.get("divergences"), dict) else None,
+                "advanced_analysis": row.get("advanced_analysis") if isinstance(row.get("advanced_analysis"), dict) else None,
+                "money_flow": row.get("money_flow") if isinstance(row.get("money_flow"), dict) else None,
+                "fundamental_analysis": row.get("fundamental_analysis") if isinstance(row.get("fundamental_analysis"), dict) else None,
                 "fundamental_score": (
                     float(row["fundamental_score"])
                     if pd.notna(row["fundamental_score"]) else None
