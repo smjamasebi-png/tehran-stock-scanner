@@ -91,5 +91,30 @@ class TradeHorizonRankingTests(unittest.TestCase):
         self.assertIsNone(result["volume_score"])
 
 
+    def test_missing_horizon_plan_never_falls_back_to_shared_daily_plan(self):
+        frame = history(140)
+        candidates = pd.DataFrame([{
+            "symbol": "NO_HORIZON", "ins_code": "9", "score": 80,
+            "composite_score": 80, "signal_quality_score": 75,
+            "close": float(frame["close"].iloc[-1]),
+            "volume_audit_status": "verified",
+            "trade_plan": {
+                "entry_reference": float(frame["close"].iloc[-1]),
+                "stop_loss_reference": float(frame["close"].iloc[-1] * 0.9),
+                "target_1_2R": float(frame["close"].iloc[-1] * 1.2),
+            },
+            "trade_plan_by_horizon": {},
+        }])
+        with tempfile.TemporaryDirectory() as folder:
+            result = build_trade_horizon_rankings(
+                candidates, {"9": frame}, folder, top_n=1
+            )
+        row = result["rankings"]["short_term_1_2w"]["candidates"][0]
+        self.assertEqual(row["trade_plan_status"], "unavailable")
+        self.assertEqual(row["trade_plan_basis"], "no_valid_horizon_trade_plan")
+        self.assertIsNone(row["trade_plan_json"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
