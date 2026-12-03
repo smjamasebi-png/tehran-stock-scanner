@@ -414,10 +414,14 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
 
     plan = _obj(candidate.get("trade_plan"))
     levels = [
-        ("Entry/retest", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
-        ("Stop loss", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
-        ("Target 1", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
-        ("Target 2", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
+        ("Breakout retest", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
+        ("Breakout stop", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
+        ("Breakout target 1", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
+        ("Breakout target 2", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
+        ("Pullback entry", plan.get("pullback_entry_low"), plan.get("pullback_entry_high")),
+        ("Pullback stop", plan.get("pullback_stop_loss"), plan.get("pullback_stop_loss")),
+        ("Pullback target 1", plan.get("pullback_target_1_zone_low"), plan.get("pullback_target_1_zone_high")),
+        ("Pullback target 2", plan.get("pullback_target_2_zone_low"), plan.get("pullback_target_2_zone_high")),
     ]
     ax = axes[0, 0]
     for label, low, high in levels:
@@ -429,7 +433,7 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
             continue
     # Explicit three-scenario decision map on the short-term panel.
     scenario_lines = [
-        ("Bull: target 2", plan.get("breakout_target_2_zone_high"), "--"),
+        ("Bull: target 3", plan.get("breakout_target_3"), "--"),
         ("Base: entry midpoint", (
             (float(plan.get("breakout_retest_zone_low")) + float(plan.get("breakout_retest_zone_high"))) / 2
             if plan.get("breakout_retest_zone_low") is not None and plan.get("breakout_retest_zone_high") is not None else None
@@ -441,6 +445,17 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
             level = float(value)
             if math.isfinite(level) and level > 0:
                 ax.axhline(level, linestyle=style, linewidth=1.1, label=label)
+        except (TypeError, ValueError):
+            continue
+    for label, key in (
+        ("Support 20", "support_20"),
+        ("Resistance 20", "resistance_20"),
+        ("Pullback target 3", "pullback_target_3"),
+    ):
+        try:
+            level = float(plan.get(key))
+            if math.isfinite(level) and level > 0:
+                ax.axhline(level, linestyle="--", linewidth=0.8, alpha=0.75, label=label)
         except (TypeError, ValueError):
             continue
     ax.legend(loc="best", fontsize=6, ncol=2)
