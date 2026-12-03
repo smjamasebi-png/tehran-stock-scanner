@@ -807,10 +807,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         short_plan = short_plan if isinstance(short_plan, dict) else {}
         medium_plan = medium_plan if isinstance(medium_plan, dict) else {}
         volume_audit = _obj(candidate.get("volume_audit"))
-        trade_decision = _obj(candidate.get("trade_decision"))
-        horizon_decisions = _obj(candidate.get("trade_decision_by_horizon"))
-        short_decision = _obj(horizon_decisions.get("short_term_1_2w"))
-        medium_decision = _obj(horizon_decisions.get("medium_term_3_6m"))
+        # Decisions are attached to each canonical horizon plan by scanner.py.
+        # Read them from those plans (the presentation candidates are separate objects).
+        short_decision = _obj(short_plan.get("entry_decision"))
+        medium_decision = _obj(medium_plan.get("entry_decision"))
+        trade_decision = short_decision
         pullback_available = short_plan.get("pullback_entry_status") == "available"
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
