@@ -55,7 +55,7 @@ jobs:
         timeout-minutes: 8
         run: |
           python -u test_scanner.py
-          python -u -m unittest discover -s tests
+          python -m pytest -q tests/
       - name: Probe TSETMC market watch
         timeout-minutes: 2
         run: |
