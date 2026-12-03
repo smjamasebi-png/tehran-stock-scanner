@@ -777,6 +777,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         short_plan = short_plan if isinstance(short_plan, dict) else {}
         medium_plan = medium_plan if isinstance(medium_plan, dict) else {}
         volume_audit = _obj(candidate.get("volume_audit"))
+        pullback_available = short_plan.get("pullback_entry_status") == "available"
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
@@ -787,16 +788,16 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "target3": short_plan.get("breakout_target_3"),
             "rr_target1": short_plan.get("breakout_reward_risk_target_1"), "rr_target2": short_plan.get("breakout_reward_risk_target_2"),
             "rr_target3": short_plan.get("breakout_reward_risk_target_3"),
-            "pullback_entry_low": short_plan.get("pullback_entry_low"),
-            "pullback_entry_high": short_plan.get("pullback_entry_high"),
-            "pullback_stop_loss": short_plan.get("pullback_stop_loss"),
-            "pullback_target1": short_plan.get("pullback_target_1"),
-            "pullback_target2": short_plan.get("pullback_target_2"),
-            "pullback_target3": short_plan.get("pullback_target_3"),
+            "pullback_entry_low": short_plan.get("pullback_entry_low") if pullback_available else None,
+            "pullback_entry_high": short_plan.get("pullback_entry_high") if pullback_available else None,
+            "pullback_stop_loss": short_plan.get("pullback_stop_loss") if pullback_available else None,
+            "pullback_target1": short_plan.get("pullback_target_1") if pullback_available else None,
+            "pullback_target2": short_plan.get("pullback_target_2") if pullback_available else None,
+            "pullback_target3": short_plan.get("pullback_target_3") if pullback_available else None,
             "pullback_entry_status": short_plan.get("pullback_entry_status", "unavailable"),
             "breakout_status": short_plan.get("breakout_status", "unavailable"),
             "medium_breakout_status": medium_plan.get("breakout_status", "unavailable"),
-            "pullback_rr_target3": short_plan.get("pullback_reward_risk_target_3"),
+            "pullback_rr_target3": short_plan.get("pullback_reward_risk_target_3") if pullback_available else None,
             "short_term_plan": json.dumps(short_plan, ensure_ascii=False) if short_plan else None,
             "medium_term_plan": json.dumps(medium_plan, ensure_ascii=False) if medium_plan else None,
             "canceled_rows": volume_audit.get("canceled_rows"),
