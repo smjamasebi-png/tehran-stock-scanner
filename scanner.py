@@ -1243,7 +1243,7 @@ def main():
     # for multi-year weekly/monthly technical context.
     investor_chart_history_cache = {}
     investor_history_errors = []
-    investor_candidates = scored.head(TOP_N).to_dict("records")
+    investor_candidates = candidate_lists.get("lists", {}).get("top_20_stocks", [])[:TOP_N]
     for candidate in investor_candidates:
         code = str(candidate.get("ins_code", "")).strip()
         symbol = str(candidate.get("symbol", code))
@@ -1279,7 +1279,7 @@ def main():
     ), flush=True)
 
     investor_pack = generate_investor_pack(
-        scored, investor_chart_history_cache, REPORT_DIR
+        investor_candidates, investor_chart_history_cache, REPORT_DIR
     )
     report["summary"]["investor_pack"] = investor_pack
     print("INVESTOR PRESENTATION PACK:", json.dumps(
