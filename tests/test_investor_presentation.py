@@ -182,6 +182,36 @@ class InvestorPresentationTests(unittest.TestCase):
             "price_patterns": {"elliott": [], "classical": []},
             "price_action": {"market_structure": {"trend": "bullish", "events": []}},
             "fibonacci": {"retracements": []},
+            "trade_plan_by_horizon": {
+                "short_term_1_2w": {
+                    "pullback_entry_low": 98, "pullback_entry_high": 99,
+                    "pullback_stop_loss": 95, "pullback_target_1": 107,
+                    "pullback_target_2": 111, "pullback_target_3": 115,
+                    "pullback_reward_risk_target_1": 2, "pullback_reward_risk_target_2": 3,
+                    "pullback_reward_risk_target_3": 4,
+                    "breakout_trigger": 102, "breakout_retest_zone_low": 101,
+                    "breakout_retest_zone_high": 103, "breakout_stop_loss": 97,
+                    "breakout_target_1": 112, "breakout_target_2": 117,
+                    "breakout_target_3": 122, "support_20": 94, "resistance_20": 104,
+                },
+                "medium_term_3_6m": {
+                    "pullback_entry_low": 96, "pullback_entry_high": 98,
+                    "pullback_stop_loss": 90, "pullback_target_1": 112,
+                    "pullback_target_2": 120, "pullback_target_3": 128,
+                    "pullback_reward_risk_target_1": 2, "pullback_reward_risk_target_2": 3,
+                    "pullback_reward_risk_target_3": 4,
+                    "breakout_trigger": 108, "breakout_retest_zone_low": 106,
+                    "breakout_retest_zone_high": 109, "breakout_stop_loss": 98,
+                    "breakout_target_1": 128, "breakout_target_2": 138,
+                    "breakout_target_3": 148, "support_120": 85, "resistance_120": 110,
+                },
+            },
+            "volume_audit_status": "verified",
+            "volume_audit": {
+                "source_rows": 20, "valid_rows": 17, "canceled_rows": 2,
+                "unknown_status_rows": 1, "exact_duplicate_rows": 0,
+                "valid_volume": 1000, "daily_volume": 1000, "volume_complete": True,
+            },
             "trade_plan": {
                 "pullback_entry_status": "available",
                 "pullback_entry_low": 98, "pullback_entry_high": 99,
@@ -206,6 +236,8 @@ class InvestorPresentationTests(unittest.TestCase):
             report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
             self.assertLess(report.index("## رتبه 1: B"), report.index("## رتبه 2: A"))
             self.assertIn("هدف۳ 122", report)
+            self.assertIn("برنامه افق ۳ تا ۶ ماه", report)
+            self.assertIn("ابطالی 2", report)
             plans = pd.read_csv(result["trade_plans_file"])
             self.assertIn("target3", plans.columns)
             self.assertIn("pullback_target3", plans.columns)
