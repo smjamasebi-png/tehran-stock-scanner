@@ -61,6 +61,8 @@ class TradeHorizonRankingTests(unittest.TestCase):
             self.assertEqual(short[0]["symbol"], "STRONG")
             self.assertEqual(medium[0]["symbol"], "STRONG")
             self.assertEqual(short[0]["trade_plan_status"], "available")
+            self.assertEqual(short[0]["pullback_entry_status"], "available")
+            self.assertEqual(short[0]["breakout_status"], "unavailable")
             self.assertEqual(short[0]["trade_plan_basis"], "horizon_specific_20_or_120_session_support_resistance")
             self.assertIn('"support_20": 95', short[0]["trade_plan_json"])
             self.assertEqual(medium[0]["trade_plan_basis"], "horizon_specific_20_or_120_session_support_resistance")
