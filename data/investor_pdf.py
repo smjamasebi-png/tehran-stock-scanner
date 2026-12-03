@@ -89,7 +89,7 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
     charts = {str(x.get("symbol", "")): x for x in payload.get("charts", [])}
     for idx, text in enumerate(paragraphs, start=1):
         # The narrative already contains rank, symbol and detailed technical rationale.
-        match = re.search(r"^\\*\\*(.+?)\\*\\*", str(text).strip())
+        match = re.search(r"^\*\*(.+?)\*\*", str(text).strip())
         symbol = match.group(1).strip() if match else f"نماد رتبه {idx}"
         row = plans.get(symbol, {})
         story.append(Paragraph(_rtl(f"رتبه {idx} — {symbol}"), heading_style))
