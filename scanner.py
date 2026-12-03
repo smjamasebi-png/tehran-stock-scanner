@@ -46,6 +46,7 @@ BENCHMARK_INSTRUMENTS = {
 }
 SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
 TOP_N = 20
+VOLUME_AUDIT_TOP_N = 30
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
 FACILITY_RIGHT_YVAL = 302
@@ -1157,69 +1158,102 @@ def main():
     stock_scan_started = time.perf_counter()
     print(f"Fetching daily histories with {SCAN_WORKERS} bounded workers...", flush=True)
 
-    # Each worker performs an independent requests.get call. A small fixed
-    # pool avoids the previous serial scan (one network round-trip per symbol)
-    # without creating an uncontrolled burst against the TSETMC CDN.
-    with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
-        futures = {
-            executor.submit(
-                analyze_symbol, row.copy(), benchmark_histories,
-                corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
-            ): index
-            for index, (_, row) in enumerate(market.iterrows(), start=1)
-        }
-        pending = set(futures)
+    # A one-thread executor still overlaps worker analysis with main-thread
+    # DataFrame pruning and garbage collection. Use a truly serial path when
+    # SCAN_WORKERS=1 to avoid native pandas crashes in that overlap.
+    if SCAN_WORKERS <= 1:
         completed = 0
-        while pending:
-            done, pending = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
-            if not done:
-                elapsed = time.perf_counter() - started
-                _write_scan_progress(
-                    "stock_history_scan_waiting",
-                    completed=completed, total=total, pending=len(pending),
-                    elapsed_seconds=round(elapsed, 1),
-                    pending_instrument_indices=sorted(futures[item] for item in pending)[:20],
+        for index, (_, row) in enumerate(market.iterrows(), start=1):
+            try:
+                result = analyze_symbol(
+                    row.copy(), benchmark_histories,
+                    corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
                 )
-                continue
-            for future in done:
-                try:
-                    results.append(future.result())
-                except Exception as exc:
-                    results.append({
-                        "symbol": f"worker-{futures[future]}",
-                        "ins_code": "",
-                        "score": None,
-                        "rating": "error",
-                        "date": None,
-                        "close": None,
-                        "points": None,
-                        "available_points": None,
-                        "reasons": [],
-                        "error": f"{type(exc).__name__}: {exc}",
-                    })
-                completed += 1
-            retained_frames, pruned_frames = _prune_indicator_cache(results, keep=TOP_N)
-            print(
-                f"INDICATOR_CACHE: retained={retained_frames} pruned_this_pass={pruned_frames} "
-                f"limit={TOP_N}",
-                flush=True,
-            )
-            elapsed = time.perf_counter() - started
-            rate = completed / elapsed if elapsed > 0 else 0
-            remaining = (total - completed) / rate if rate > 0 else 0
-            print(
-                f"Progress: {completed}/{total} | pending={len(pending)} | "
-                f"elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
-                flush=True,
-            )
-            _write_scan_progress(
-                "stock_history_scan",
-                completed=completed, total=total, pending=len(pending),
-                elapsed_seconds=round(elapsed, 1),
-                eta_seconds=round(remaining, 1),
-            )
-            if completed % 25 < len(done) or completed == total:
+            except Exception as exc:
+                print(
+                    f"SYMBOL_SCAN_ERROR: index={index} | {type(exc).__name__}: {exc} | "
+                    f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                    flush=True,
+                )
+                result = {
+                    "symbol": str(row.get("symbol", f"serial-{index}")),
+                    "ins_code": str(row.get("ins_code", "")),
+                    "score": None, "rating": "error", "date": None, "close": None,
+                    "points": None, "available_points": None, "reasons": [],
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            results.append(result)
+            completed += 1
+            if completed % 25 == 0 or completed == total:
+                retained_frames, pruned_frames = _prune_indicator_cache(
+                    results, keep=VOLUME_AUDIT_TOP_N
+                )
+                collected_objects = gc.collect()
+                elapsed = time.perf_counter() - started
+                rate = completed / elapsed if elapsed > 0 else 0
+                remaining = (total - completed) / rate if rate > 0 else 0
+                print(
+                    f"INDICATOR_CACHE: retained={retained_frames} pruned={pruned_frames} "
+                    f"limit={VOLUME_AUDIT_TOP_N} gc_collected={collected_objects} "
+                    f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                    flush=True,
+                )
+                print(
+                    f"Progress: {completed}/{total} | elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
+                    flush=True,
+                )
+                _write_scan_progress(
+                    "stock_history_scan", completed=completed, total=total,
+                    pending=total-completed, elapsed_seconds=round(elapsed, 1),
+                    eta_seconds=round(remaining, 1),
+                )
                 _write_stock_checkpoint(results, universe_counts)
+    else:
+        with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
+            futures = {
+                executor.submit(
+                    analyze_symbol, row.copy(), benchmark_histories,
+                    corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
+                ): index
+                for index, (_, row) in enumerate(market.iterrows(), start=1)
+            }
+            pending = set(futures)
+            completed = 0
+            while pending:
+                done, pending = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
+                if not done:
+                    elapsed = time.perf_counter() - started
+                    _write_scan_progress(
+                        "stock_history_scan_waiting",
+                        completed=completed, total=total, pending=len(pending),
+                        elapsed_seconds=round(elapsed, 1),
+                        pending_instrument_indices=sorted(futures[item] for item in pending)[:20],
+                    )
+                    continue
+                for future in done:
+                    try:
+                        results.append(future.result())
+                    except Exception as exc:
+                        results.append({
+                            "symbol": f"worker-{futures[future]}", "ins_code": "",
+                            "score": None, "rating": "error", "date": None,
+                            "close": None, "points": None, "available_points": None,
+                            "reasons": [], "error": f"{type(exc).__name__}: {exc}",
+                        })
+                    completed += 1
+                retained_frames, pruned_frames = _prune_indicator_cache(
+                    results, keep=VOLUME_AUDIT_TOP_N
+                )
+                elapsed = time.perf_counter() - started
+                rate = completed / elapsed if elapsed > 0 else 0
+                remaining = (total - completed) / rate if rate > 0 else 0
+                _write_scan_progress(
+                    "stock_history_scan", completed=completed, total=total,
+                    pending=len(pending), elapsed_seconds=round(elapsed, 1),
+                    eta_seconds=round(remaining, 1),
+                )
+                if completed % 25 < len(done) or completed == total:
+                    _write_stock_checkpoint(results, universe_counts)
 
     for item in results:
         item["corporate_action_feed_status"] = corporate_action_snapshot.get("status", "unavailable")
