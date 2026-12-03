@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,6 +97,14 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertIn("volume_complete", plans.columns)
             self.assertEqual(plans.iloc[0]["canceled_rows"], 2)
             self.assertEqual(plans.iloc[0]["ntran_collision_groups"], 0)
+            short_plan = json.loads(plans.iloc[0]["short_term_plan"])
+            medium_plan = json.loads(plans.iloc[0]["medium_term_plan"])
+            self.assertEqual(short_plan["breakout_target_3"], 122)
+            self.assertEqual(medium_plan["breakout_target_3"], 148)
+            self.assertIn("اهداف شکست 128/138/148", report_text)
+            self.assertEqual(plans.iloc[0]["pullback_entry_status"], "unavailable")
+            self.assertTrue(pd.isna(plans.iloc[0]["pullback_entry_low"]))
+            self.assertTrue(pd.isna(plans.iloc[0]["pullback_stop_loss"]))
 
     def test_dashboard_reports_daily_weekly_monthly_ohlc_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
