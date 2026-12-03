@@ -670,7 +670,10 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
             f"ابطالی {volume_audit.get('canceled_rows','ناموجود')}؛ نامعلوم {volume_audit.get('unknown_status_rows','ناموجود')}؛ "
             f"تکراری {volume_audit.get('exact_duplicate_rows','ناموجود')}؛ "
             f"حجم معتبر {_fmt(volume_audit.get('valid_volume'),0)} از حجم روزانه {_fmt(volume_audit.get('daily_volume'),0)}؛ "
-            f"تطبیق کامل {volume_audit.get('volume_complete',False)}"
+            f"گروه‌های تعارض شناسه معامله {volume_audit.get('ntran_collision_groups',0)}؛ "
+            f"اختلاف حجم {_fmt(volume_audit.get('difference'),0)}؛ "
+            f"تطبیق حجم دقیق {volume_audit.get('valid_volume_matches_daily',False)}؛ "
+            f"ممیزی کامل {volume_audit.get('volume_complete',False)}"
         )
     else:
         volume_audit_text = f"ممیزی معاملات {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف‌ها موجود نیست"
