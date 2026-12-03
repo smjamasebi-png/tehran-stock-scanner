@@ -9,11 +9,38 @@ from data.investor_presentation import (
     _score_technical_lookbacks, _score_trade_horizons,
     _score_multi_timeframe_structure, _horizon_score, _paragraph,
     _indicator_snapshot, _indicator_interpretation, _draw_candles, _render_dashboard,
+    generate_investor_pack,
 )
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
 
 class InvestorPresentationTests(unittest.TestCase):
+    def test_investor_pack_preserves_supplied_candidate_ranking(self):
+        base = {
+            "close": 1000, "score": 75, "signal_quality_score": 80,
+            "signal_quality_label": "moderate_heuristic", "available_points": 80,
+            "breakout_status": "no_confirmed_breakout",
+            "reasons": ["قیمت نسبت به میانگین ۲۰ روزه"], "unavailable": [],
+            "family_scores": {
+                "trend": {"score": 80, "weight": 40, "components_available": 5, "components_total": 7},
+                "momentum": {"score": 70, "weight": 25, "components_available": 4, "components_total": 5},
+            },
+            "price_patterns": {"elliott": [], "classical": []},
+            "price_action": {"market_structure": {"trend": "bullish", "events": []}},
+            "fibonacci": {"retracements": []}, "trade_plan": {},
+        }
+        candidates = [
+            {**base, "symbol": "COMPOSITE_FIRST", "ins_code": "100", "rank": 1},
+            {**base, "symbol": "COMPOSITE_SECOND", "ins_code": "200", "rank": 2},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_investor_pack(candidates, {}, directory)
+            report_text = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
+            self.assertEqual(result["candidate_count"], 2)
+            self.assertLess(report_text.index("COMPOSITE_FIRST"), report_text.index("COMPOSITE_SECOND"))
+            self.assertEqual(result["charts_missing"], 2)
+            self.assertEqual(result["charts_generated"], 0)
+
     def test_dashboard_reports_daily_weekly_monthly_ohlc_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             n = 420
