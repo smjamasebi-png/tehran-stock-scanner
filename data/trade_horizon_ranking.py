@@ -246,7 +246,7 @@ def build_trade_horizon_rankings(
             "csv": str(file_path),
             "candidates": ranked.head(int(top_n)).to_dict("records"),
             "calibration": "uncalibrated_diagnostic_not_probability",
-            "trade_plan_note": "Uses a horizon-specific support/resistance lookback when enough valid history exists; otherwise reports an explicit shared-plan fallback.",
+            "trade_plan_note": "Requires an independent 20-session or 120-session plan; missing or invalid horizon plans remain unavailable, with no cross-horizon fallback.",
         }
 
     summary_path = root / "trade_horizon_rankings.json"
