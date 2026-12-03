@@ -157,16 +157,20 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return cleaned, audit
 
 
-def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
-    """Build pullback and breakout entry/exit zones from prior-20 S/R and ATR.
+def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> dict | None:
+    """Build conditional pullback/breakout plans using a selectable S/R lookback.
 
-    Pullback entries are shown only when support is within 2 ATR of close.
-    Breakout entries require confirmation above resistance and a retest.
+    The default 20-session plan supports short-term execution. A 120-session
+    plan provides a separate medium-term reference; neither is an order.
     """
-    if indicators is None or len(indicators) < 21:
+    try:
+        lookback_sessions = int(lookback_sessions)
+    except (TypeError, ValueError):
+        return None
+    if lookback_sessions < 10 or indicators is None or len(indicators) < lookback_sessions + 1:
         return None
     latest = indicators.iloc[-1]
-    prior = indicators.iloc[-21:-1]
+    prior = indicators.iloc[-lookback_sessions-1:-1]
     close = pd.to_numeric(pd.Series([latest.get("close")]), errors="coerce").iloc[0]
     atr = pd.to_numeric(pd.Series([latest.get("ATR_14")]), errors="coerce").iloc[0]
     lows = pd.to_numeric(prior.get("low"), errors="coerce")
@@ -208,8 +212,11 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
 
     return {
         "entry_reference": round(float(close), 4),
-        "support_20": round(support, 4),
-        "resistance_20": round(resistance, 4),
+        "lookback_sessions": lookback_sessions,
+        f"support_{lookback_sessions}": round(support, 4),
+        f"resistance_{lookback_sessions}": round(resistance, 4),
+        "support_20": round(support, 4) if lookback_sessions == 20 else None,
+        "resistance_20": round(resistance, 4) if lookback_sessions == 20 else None,
         "stop_loss_reference": round(legacy_stop, 4),
         "target_1_2R": round(float(close) + 2 * legacy_risk, 4),
         "target_2_3R": round(float(close) + 3 * legacy_risk, 4),
@@ -494,7 +501,11 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         # until cancellation-aware validation is implemented.
         signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
         latest = indicators.iloc[-1]
-        plan = build_trade_plan(indicators)
+        plan = build_trade_plan(indicators, lookback_sessions=20)
+        horizon_plans = {
+            "short_term_1_2w": plan,
+            "medium_term_3_6m": build_trade_plan(indicators, lookback_sessions=120),
+        }
         _symbol_stage(symbol, "analysis_complete")
 
         result.update({
@@ -512,6 +523,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
             "reasons": signal["reasons"],
             "unavailable": signal["unavailable"],
             "trade_plan": plan,
+            "trade_plan_by_horizon": horizon_plans,
         })
         if not signal["ready"]:
             result["error"] = "Insufficient indicator coverage for a reliable score."
@@ -583,25 +595,30 @@ def validate_trade_volume(result: dict) -> dict:
         }
 
     result["volume_rule_included"] = bool(trusted)
-    if not trusted:
-        signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
-        result.update({
-            "score": signal["score"],
-            "signal_quality_score": signal["signal_quality_score"],
-            "signal_quality_label": signal["signal_quality_label"],
-            "signal_quality_calibration": signal["signal_quality_calibration"],
-            "signal_quality_method": signal["signal_quality_method"],
-            "breakout_status": signal["breakout_status"],
-            "rating": signal["rating"],
-            "points": signal["points"],
-            "available_points": signal["available_points"],
-            "family_scores": signal["family_scores"],
-            "technical_components": signal["components"],
-            "reasons": signal["reasons"],
-            "unavailable": signal["unavailable"],
-        })
-        if not signal["ready"]:
-            result["error"] = "Insufficient indicator coverage after volume audit."
+    # Recalculate in both directions: the initial symbol scan conservatively
+    # excludes volume expansion; restore it only after complete trade-row
+    # reconciliation, otherwise keep it excluded.
+    signal = score_latest_signal(
+        indicators,
+        excluded_rules=set() if trusted else {"volume_expansion"},
+    )
+    result.update({
+        "score": signal["score"],
+        "signal_quality_score": signal["signal_quality_score"],
+        "signal_quality_label": signal["signal_quality_label"],
+        "signal_quality_calibration": signal["signal_quality_calibration"],
+        "signal_quality_method": signal["signal_quality_method"],
+        "breakout_status": signal["breakout_status"],
+        "rating": signal["rating"],
+        "points": signal["points"],
+        "available_points": signal["available_points"],
+        "family_scores": signal["family_scores"],
+        "technical_components": signal["components"],
+        "reasons": signal["reasons"],
+        "unavailable": signal["unavailable"],
+    })
+    if not signal["ready"]:
+        result["error"] = "Insufficient indicator coverage after volume audit."
     return result
 
 
@@ -1158,16 +1175,20 @@ def main():
     initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
         ["score", "available_points"], ascending=[False, False]
     )
-    shortlist_indices = initial_scored.head(TOP_N).index.tolist()
-    # Detailed trade-row reconciliation (including canceled/unknown trades) is
-    # explicitly deferred by project scope. Do not query or classify those rows
-    # in the current production scan. Remove volume expansion from the shortlist
-    # score until that future audit is implemented and independently validated.
-    print("TRADE_DETAIL_AUDIT: deferred_by_project_scope; no block/canceled-trade processing", flush=True)
-    for index in shortlist_indices:
-        results[index]["volume_audit_status"] = "deferred_by_project_scope"
-        results[index]["volume_audit"] = None
-        results[index]["volume_rule_included"] = False
+    shortlist_indices = initial_scored.head(30).index.tolist()
+    # Reconcile raw TSETMC trades for an expanded technical shortlist before
+    # composite scoring and final candidate selection. Unknown/canceled rows
+    # remain visible; only exact deduplicated, explicitly valid volume can pass.
+    print(f"TRADE_DETAIL_AUDIT_START: {len(shortlist_indices)} shortlist instruments", flush=True)
+    for audit_position, index in enumerate(shortlist_indices, start=1):
+        results[index] = validate_trade_volume(results[index])
+        print(
+            f"TRADE_DETAIL_AUDIT_PROGRESS: {audit_position}/{len(shortlist_indices)} "
+            f"{results[index].get('symbol')} status={results[index].get('volume_audit_status')} "
+            f"canceled_rows={(results[index].get('volume_audit') or {}).get('canceled_rows')}",
+            flush=True,
+        )
+    print("TRADE_DETAIL_AUDIT_COMPLETE", flush=True)
     # Codal is an optional enrichment source, never a dependency of the core scan.
     # Default OFF prevents network timeouts/rate limits from delaying market reports.
     codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}
