@@ -42,7 +42,11 @@ class TradeHorizonRankingTests(unittest.TestCase):
              "composite_score": 68, "signal_quality_score": 65, "close": strong.close.iloc[-1],
              "volume_audit_status": "not_audited_volume_rule_excluded",
              "trade_plan": {"pullback_entry_status": "wait_for_deeper_pullback",
-                            "entry_reference": float(strong.close.iloc[-1])}},
+                            "entry_reference": float(strong.close.iloc[-1])},
+             "trade_plan_by_horizon": {
+                 "short_term_1_2w": {"pullback_entry_status": "available", "support_20": 95},
+                 "medium_term_3_6m": {"pullback_entry_status": "available", "support_120": 80},
+             }},
             {"symbol": "WEAK", "ins_code": "2", "score": 60,
              "composite_score": 55, "signal_quality_score": 52, "close": weak.close.iloc[-1],
              "volume_audit_status": "verified",
@@ -57,7 +61,10 @@ class TradeHorizonRankingTests(unittest.TestCase):
             self.assertEqual(short[0]["symbol"], "STRONG")
             self.assertEqual(medium[0]["symbol"], "STRONG")
             self.assertEqual(short[0]["trade_plan_status"], "wait_for_deeper_pullback")
-            self.assertEqual(short[0]["trade_plan_basis"], "shared_daily_trade_plan_not_horizon_specific")
+            self.assertEqual(short[0]["trade_plan_basis"], "horizon_specific_20_or_120_session_support_resistance")
+            self.assertIn('"support_20": 95', short[0]["trade_plan_json"])
+            self.assertEqual(medium[0]["trade_plan_basis"], "horizon_specific_20_or_120_session_support_resistance")
+            self.assertIn('"support_120": 80', medium[0]["trade_plan_json"])
             self.assertIn("uncalibrated_diagnostic_not_probability", short[0]["calibration"])
             self.assertTrue(pd.isna(short[0]["volume_score"]))
             self.assertEqual(short[0]["volume_evidence_status"], "excluded_unverified_or_unavailable")
