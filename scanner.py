@@ -48,7 +48,10 @@ BENCHMARK_INSTRUMENTS = {
 }
 SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
 TOP_N = 20
-VOLUME_AUDIT_TOP_N = 30
+# Expand raw trade-row reconciliation beyond the display top-20 so the
+# composite-ranked entry-review shortlist has a wider chance of being audited.
+# Can be tuned without code changes; keep bounded to protect TSETMC endpoints.
+VOLUME_AUDIT_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_VOLUME_AUDIT_TOP_N", "50"))))
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
 FACILITY_RIGHT_YVAL = 302
@@ -1339,8 +1342,8 @@ def main():
             item["money_flow"] = {"status": "unavailable", "reason": "Bulk client-type feed unavailable."}
     print("INVESTOR FLOW SNAPSHOT:", json.dumps(investor_flow_status, ensure_ascii=False), flush=True)
 
-    # Audit only the initial top technical shortlist; all other stocks remain
-    # outside the final ranking until their trade-volume integrity is checked.
+    # Audit a bounded initial technical shortlist. Un-audited symbols remain
+    # visible in diagnostic rankings, but cannot pass the entry-review volume gate.
     initial_frame = pd.DataFrame(results)
     initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
         ["score", "available_points"], ascending=[False, False]
