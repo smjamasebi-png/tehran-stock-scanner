@@ -94,43 +94,110 @@ def _pattern(name: str, direction: str, status: str, confidence: float,
 
 
 def detect_elliott_candidates(history: pd.DataFrame, pivots: list[dict]) -> list[dict]:
-    """Identify plausible five-swing impulse counts; never force a wave label."""
+    """Search recent confirmed swing windows for rule-valid five-wave impulse candidates.
+
+    This is deliberately conservative: no count is forced when the Elliott
+    overlap/retracement/third-wave rules are not satisfied.
+    """
     found = []
-    if len(pivots) < 6:
-        return found
-    p = pivots[-6:]
-    prices = [x["price"] for x in p]
-    kinds = "".join(x["kind"] for x in p)
     close = _last_close(history)
-    if close is None:
+    if close is None or len(pivots) < 4:
         return found
-    if kinds == "LHLHLH":
-        l0, h1, l2, h3, l4, h5 = prices
-        w1, w3, w5 = h1-l0, h3-l2, h5-l4
-        valid = (w1 > 0 and w3 > 0 and w5 > 0 and l2 > l0
-                 and l4 > h1 and h3 > h1 and w3 >= min(w1, w5))
-        if valid:
-            confidence = 0.55 + 0.1 * (l4 > l2) + 0.1 * (h5 > h3)
-            status = "invalidated" if close < l0 else ("confirmed_candidate" if close >= h5 else "forming")
-            found.append(_pattern(
-                "bullish_elliott_impulse_1_to_5", "bullish", status,
-                confidence, p, trigger=h5, invalidation=l4,
-                note="Heuristic 5-swing count; wave labels remain subjective."
-            ))
-    elif kinds == "HLHLHL":
-        h0, l1, h2, l3, h4, l5 = prices
-        w1, w3, w5 = h0-l1, h2-l3, h4-l5
-        valid = (w1 > 0 and w3 > 0 and w5 > 0 and h2 < h0
-                 and h4 < l1 and l3 < l1 and w3 >= min(w1, w5))
-        if valid:
-            confidence = 0.55 + 0.1 * (h4 < h2) + 0.1 * (l5 < l3)
-            status = "invalidated" if close > h0 else ("confirmed_candidate" if close <= l5 else "forming")
-            found.append(_pattern(
-                "bearish_elliott_impulse_1_to_5", "bearish", status,
-                confidence, p, trigger=l5, invalidation=h4,
-                note="Heuristic 5-swing count; wave labels remain subjective."
-            ))
-    return found
+
+    # Inspect several recent six-pivot windows rather than only the final six.
+    # This avoids missing a recently completed impulse because one extra pivot
+    # has already formed, while the 90-bar recency gate prevents stale counts.
+    recent = pivots[-36:]
+    last_bar = len(history) - 1
+    impulse_start = max(0, len(recent) - 18)
+    impulse_end = max(impulse_start, len(recent) - 5)
+    for offset in range(impulse_start, impulse_end):
+        p = recent[offset:offset + 6]
+        if len(p) != 6 or last_bar - int(p[-1]["index"]) > 90:
+            continue
+        prices = [float(x["price"]) for x in p]
+        kinds = "".join(x["kind"] for x in p)
+        if kinds == "LHLHLH":
+            l0, h1, l2, h3, l4, h5 = prices
+            w1, w3, w5 = h1-l0, h3-l2, h5-l4
+            # Wave 2 may not retrace 100% of wave 1; wave 3 is not the shortest;
+            # wave 4 must not overlap wave 1 territory.
+            valid = (
+                w1 > 0 and w3 > 0 and w5 > 0
+                and l2 > l0 and h3 > h1 and l4 > h1 and h5 > h3
+                and w3 >= min(w1, w5)
+            )
+            if valid:
+                retrace2 = (h1-l2)/w1
+                confidence = 0.62 + (0.08 if retrace2 < 0.618 else 0.0)
+                status = "confirmed_candidate" if close >= h5 else (
+                    "completed_unconfirmed" if close >= l4 else "invalidated"
+                )
+                found.append(_pattern(
+                    "bullish_elliott_impulse_1_to_5", "bullish", status,
+                    confidence, p, trigger=h5, invalidation=l4,
+                    note=f"Recent 5-wave impulse candidate; wave2 retracement={retrace2:.2%}; wave4 does not overlap wave1. Heuristic count, manual review required."
+                ))
+        elif kinds == "HLHLHL":
+            h0, l1, h2, l3, h4, l5 = prices
+            w1, w3, w5 = h0-l1, h2-l3, h4-l5
+            valid = (
+                w1 > 0 and w3 > 0 and w5 > 0
+                and h2 < h0 and l3 < l1 and h4 < l1 and l5 < l3
+                and w3 >= min(w1, w5)
+            )
+            if valid:
+                retrace2 = (h0-l1 and (h2-l1)/(h0-l1)) if h0 != l1 else 0.0
+                confidence = 0.62 + (0.08 if 0 < retrace2 < 0.618 else 0.0)
+                status = "confirmed_candidate" if close <= l5 else (
+                    "completed_unconfirmed" if close <= h4 else "invalidated"
+                )
+                found.append(_pattern(
+                    "bearish_elliott_impulse_1_to_5", "bearish", status,
+                    confidence, p, trigger=l5, invalidation=h4,
+                    note=f"Recent 5-wave impulse candidate; wave2 retracement={retrace2:.2%}; wave4 does not overlap wave1. Heuristic count, manual review required."
+                ))
+    # Conservative three-leg ABC correction candidates. A bullish correction
+    # is only considered complete after price reclaims the B pivot; bearish
+    # completion requires a close below the B pivot.
+    if len(pivots) >= 5:
+        p = pivots[-4:]
+        prices = [float(x["price"]) for x in p]
+        kinds = "".join(x["kind"] for x in p)
+        if kinds == "HLHL" and last_bar - int(p[-1]["index"]) <= 60:
+            a0, a1, b1, c1 = prices
+            a_len = a0 - a1
+            b_retrace = (b1 - a1) / a_len if a_len > 0 else 0
+            c_extension = (b1 - c1) / a_len if a_len > 0 else 0
+            prior_low = float(pivots[-5]["price"])
+            if a_len > 0 and 0.382 <= b_retrace <= 0.886 and 0.618 <= c_extension <= 1.618 and c1 > prior_low:
+                found.append(_pattern(
+                    "bullish_elliott_abc_correction", "bullish",
+                    "confirmed_candidate" if close > b1 else "forming",
+                    0.60, p, trigger=b1, invalidation=c1,
+                    note=f"Heuristic A-B-C correction; B retracement={b_retrace:.2%}, C/A={c_extension:.2f}; close above B pivot required."
+                ))
+        elif kinds == "LHLH" and last_bar - int(p[-1]["index"]) <= 60:
+            a0, a1, b1, c1 = prices
+            a_len = a1 - a0
+            b_retrace = (a1 - b1) / a_len if a_len > 0 else 0
+            c_extension = (c1 - b1) / a_len if a_len > 0 else 0
+            prior_high = float(pivots[-5]["price"])
+            if a_len > 0 and 0.382 <= b_retrace <= 0.886 and 0.618 <= c_extension <= 1.618 and c1 < prior_high:
+                found.append(_pattern(
+                    "bearish_elliott_abc_correction", "bearish",
+                    "confirmed_candidate" if close < b1 else "forming",
+                    0.60, p, trigger=b1, invalidation=c1,
+                    note=f"Heuristic A-B-C correction; B retracement={b_retrace:.2%}, C/A={c_extension:.2f}; close below B pivot required."
+                ))
+
+    # Keep the latest valid count for each pattern/direction combination.
+    latest = {}
+    for item in found:
+        key = (item["name"], item["direction"])
+        if key not in latest or item["pivot_indices"][-1] > latest[key]["pivot_indices"][-1]:
+            latest[key] = item
+    return list(latest.values())
 
 
 def detect_classical_patterns(history: pd.DataFrame, pivots: list[dict]) -> list[dict]:
@@ -244,10 +311,17 @@ def analyze_price_patterns(history: pd.DataFrame, window: int = 3) -> dict:
         return {"status": "missing_ohlc", "pivot_count": 0,
                 "elliott": [], "classical": []}
     pivots = _pivots(history, window=window)
+    elliott = detect_elliott_candidates(history, pivots)
     return {
         "status": "analyzed" if len(pivots) >= 6 else "insufficient_pivots",
         "pivot_count": len(pivots),
-        "elliott": detect_elliott_candidates(history, pivots),
+        "elliott": elliott,
+        "elliott_diagnostics": {
+            "status": "candidate_found" if elliott else "no_valid_recent_impulse_count",
+            "recent_pivots_examined": min(len(pivots), 36),
+            "recency_gate_bars": 90,
+            "note": "No Elliott count is forced; corrective A-B-C labels remain heuristic and require manual chart review.",
+        },
         "classical": detect_classical_patterns(history, pivots),
         "method": "confirmed_local_extrema_heuristic",
     }
