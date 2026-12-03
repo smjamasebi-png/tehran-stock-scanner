@@ -1523,39 +1523,23 @@ def main():
                 f"composite={composite} | coverage={coverage}%"
             )
             if isinstance(plan, dict):
+                # Shared close-reference levels are audit diagnostics only.
+                # They are not actionable scenarios and must not be presented
+                # as the entry/stop/target plan for either horizon.
                 print(
-                    f"  Reference: close={plan.get('entry_reference')} | "
+                    f"  LEGACY REFERENCE ONLY (NOT AN ENTRY PLAN): close={plan.get('entry_reference')} | "
                     f"S20={plan.get('support_20')} | R20={plan.get('resistance_20')} | "
-                    f"ATR14={plan.get('atr_14')}"
-                )
-                print(
-                    f"  Reference risk: stop={plan.get('stop_loss_reference')} | "
-                    f"T1={plan.get('target_1_2R')} (R/R={plan.get('legacy_reward_risk_target_1')}) | "
-                    f"T2={plan.get('target_2_3R')} (R/R={plan.get('legacy_reward_risk_target_2')}) | "
-                    f"T3={plan.get('target_3_4R')} (R/R={plan.get('reward_risk_target_3')}) | "
-                    "exit split=40/30/30"
+                    f"legacy_stop={plan.get('stop_loss_reference')} | "
+                    f"legacy_targets={plan.get('target_1_2R')}/{plan.get('target_2_3R')}/{plan.get('target_3_4R')}"
                 )
                 if plan.get("pullback_entry_status") == "available":
                     print(
-                        f"  PULLBACK: entry={plan.get('pullback_entry_low')}–{plan.get('pullback_entry_high')} | "
+                        f"  LEGACY 20-SESSION PULLBACK REFERENCE: entry={plan.get('pullback_entry_low')}–{plan.get('pullback_entry_high')} | "
                         f"stop={plan.get('pullback_stop_loss')} | "
-                        f"T1={plan.get('pullback_target_1_zone_low')}–{plan.get('pullback_target_1_zone_high')} "
-                        f"(R/R={plan.get('pullback_reward_risk_target_1')}) | "
-                        f"T2={plan.get('pullback_target_2_zone_low')}–{plan.get('pullback_target_2_zone_high')} "
-                        f"(R/R={plan.get('pullback_reward_risk_target_2')})"
+                        f"targets={plan.get('pullback_target_1')}/{plan.get('pullback_target_2')}/{plan.get('pullback_target_3')}"
                     )
                 else:
-                    print(f"  PULLBACK: unavailable ({plan.get('pullback_entry_status')})")
-                print(
-                    f"  BREAKOUT: status={plan.get('breakout_status')} | "
-                    f"trigger={plan.get('breakout_trigger')} | "
-                    f"retest={plan.get('breakout_retest_zone_low')}–{plan.get('breakout_retest_zone_high')} | "
-                    f"stop={plan.get('breakout_stop_loss')} | "
-                    f"T1={plan.get('breakout_target_1_zone_low')}–{plan.get('breakout_target_1_zone_high')} "
-                    f"(R/R={plan.get('breakout_reward_risk_target_1')}) | "
-                    f"T2={plan.get('breakout_target_2_zone_low')}–{plan.get('breakout_target_2_zone_high')} "
-                    f"(R/R={plan.get('breakout_reward_risk_target_2')})"
-                )
+                    print(f"  LEGACY 20-SESSION PULLBACK: unavailable ({plan.get('pullback_entry_status')})")
             print(f"  Reasons: {'، '.join(item['reasons'])}")
 
     report = _write_reports(frame, scored, universe_counts=universe_counts, market_context={"breadth": breadth_snapshot, "market_regime": breadth_snapshot.get("market_regime"), "benchmarks": benchmark_status, "investor_flow": investor_flow_status})
