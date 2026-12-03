@@ -121,6 +121,8 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
         "breakout_stop_loss", "breakout_target_1_zone_low", "breakout_target_1_zone_high",
         "breakout_target_2_zone_low", "breakout_target_2_zone_high",
+        "breakout_target_3", "breakout_reward_risk_target_3",
+        "pullback_target_3", "pullback_reward_risk_target_3",
         "legacy_reward_risk_target_1", "legacy_reward_risk_target_2",
         "pullback_risk_per_share", "pullback_reward_risk_target_1",
         "pullback_reward_risk_target_2", "breakout_risk_per_share",
