@@ -65,6 +65,7 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
     def test_entry_review_requires_coherent_breakout_and_both_horizons(self):
         def plan(lookback):
             return {
+                "entry_reference": 100,
                 "breakout_trigger": 110,
                 "breakout_retest_zone_low": 108,
                 "breakout_retest_zone_high": 112,
@@ -88,6 +89,10 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         inconsistent = plan(20)
         inconsistent["breakout_stop_loss"] = 115
         self.assertFalse(_valid_trade_plan(inconsistent, 20))
+        no_headroom = plan(20)
+        no_headroom["resistance_20"] = 100.2
+        no_headroom["breakout_trigger"] = 105
+        self.assertFalse(_valid_trade_plan(no_headroom, 20))
 
 
 
