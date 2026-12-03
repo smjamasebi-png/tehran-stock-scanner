@@ -690,7 +690,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         )
     trade_text = (
         horizon_plan_text + structural_context
-        + "؛ مدیریت ریسک: اندازه موقعیت با ریسک حداکثر یک‌درصدی سرمایه "
+        + "؛ مدیریت ریسک: اندازه موقعیت با ریسک یک‌درصدی سرمایه "
         "و تقسیم خروج ۴۰/۳۰/۳۰ محاسبه شود؛ این فرمول سیگنال ورود ایجاد نمی‌کند"
     )
     return (
