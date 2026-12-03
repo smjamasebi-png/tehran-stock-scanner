@@ -807,6 +807,10 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         short_plan = short_plan if isinstance(short_plan, dict) else {}
         medium_plan = medium_plan if isinstance(medium_plan, dict) else {}
         volume_audit = _obj(candidate.get("volume_audit"))
+        trade_decision = _obj(candidate.get("trade_decision"))
+        horizon_decisions = _obj(candidate.get("trade_decision_by_horizon"))
+        short_decision = _obj(horizon_decisions.get("short_term_1_2w"))
+        medium_decision = _obj(horizon_decisions.get("medium_term_3_6m"))
         pullback_available = short_plan.get("pullback_entry_status") == "available"
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
@@ -843,6 +847,12 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "atr14": short_plan.get("atr_14"), "entry_status": short_plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
             "volume_audit_status": candidate.get("volume_audit_status"),
+            "overall_entry_decision": trade_decision.get("overall_status"),
+            "buy_now": bool(trade_decision.get("buy_now", False)),
+            "short_term_pullback_decision": _obj(short_decision.get("pullback")).get("status"),
+            "short_term_breakout_decision": _obj(short_decision.get("breakout")).get("status"),
+            "medium_term_overall_decision": medium_decision.get("overall_status"),
+            "short_term_decision_reasons": json.dumps(short_decision.get("data_gates", {}), ensure_ascii=False),
          })
         if isinstance(history, pd.DataFrame) and not history.empty:
             chart_path = root / "investor_charts" / f"{code}.png"
