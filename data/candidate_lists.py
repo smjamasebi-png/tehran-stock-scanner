@@ -291,7 +291,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
     return {
         "rules": {
             "ranking": "Each list is independently ranked by composite score when available, then evidence coverage and median turnover; technical score remains separately visible.",
-            "score_fields": "Each CSV includes rank, composite_score, technical_score, composite coverage, pillar subscores, technical family subscores, fundamental score/status, multi-horizon scores, history years available, corporate-action adjustment status, reward/risk ratios, and reason_summary.",
+            "score_fields": "Each CSV includes rank, closing price, composite_score, technical_score, signal-quality score/label, composite coverage, pillar subscores, technical family subscores, fundamental score/status, multi-horizon scores, volume/corporate-action audit status, history years available, three-target reward/risk ratios, and reason_summary.",
             "top_20_stocks": "Highest available-pillar composite scores among scored common stocks; technical score is also shown.",
             "ready_for_entry_review_10": (
                 "Score >=75, composite score >=70 with composite coverage >=60% when available, "
