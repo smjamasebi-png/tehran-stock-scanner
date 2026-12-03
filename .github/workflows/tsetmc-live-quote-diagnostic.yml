@@ -1,0 +1,77 @@
+name: TSETMC Live Quote Diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quote-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe single-instrument quote endpoints
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import json
+          import requests
+
+          instruments = {
+              "خودرو": "65883838195688438",
+              "شستا": "2400322364771558",
+          }
+          headers = {
+              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+              "Accept": "application/json",
+              "Accept-Encoding": "identity",
+          }
+          endpoints = (
+              ("cdn", "https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceInfo/{}"),
+              ("cdn10", "https://cdn10.tsetmc.com/api/ClosingPrice/GetClosingPriceInfo/{}"),
+          )
+          failures = 0
+          for symbol, ins_code in instruments.items():
+              for source, template in endpoints:
+                  url = template.format(ins_code)
+                  try:
+                      response = requests.get(url, headers=headers, timeout=(8, 15))
+                      response.raise_for_status()
+                      payload = response.json()
+                      info = payload.get("closingPriceInfo") if isinstance(payload, dict) else None
+                      if not isinstance(info, dict):
+                          raise ValueError("closingPriceInfo missing or malformed")
+                      state = info.get("instrumentState") or {}
+                      result = {
+                          "symbol": symbol,
+                          "insCode": ins_code,
+                          "source": source,
+                          "http": response.status_code,
+                          "dEven": info.get("dEven"),
+                          "hEven": info.get("hEven"),
+                          "pDrCotVal_last": info.get("pDrCotVal"),
+                          "pClosing_close": info.get("pClosing"),
+                          "priceMin": info.get("priceMin"),
+                          "priceMax": info.get("priceMax"),
+                          "priceYesterday": info.get("priceYesterday"),
+                          "zTotTran": info.get("zTotTran"),
+                          "qTotTran5J": info.get("qTotTran5J"),
+                          "qTotCap": info.get("qTotCap"),
+                          "cEtaval": state.get("cEtaval"),
+                          "cEtavalTitle": state.get("cEtavalTitle"),
+                      }
+                      result["last_quote_usable"] = bool(
+                          isinstance(result["pDrCotVal_last"], (int, float))
+                          and result["pDrCotVal_last"] > 0
+                      )
+                      print("QUOTE_DIAGNOSTIC " + json.dumps(result, ensure_ascii=False), flush=True)
+                  except Exception as exc:
+                      failures += 1
+                      print("QUOTE_DIAGNOSTIC_ERROR " + json.dumps({
+                          "symbol": symbol, "insCode": ins_code, "source": source,
+                          "error": f"{type(exc).__name__}: {exc}",
+                      }, ensure_ascii=False), flush=True)
+          print(f"QUOTE_DIAGNOSTIC_FAILURES: {failures}", flush=True)
+          PY
