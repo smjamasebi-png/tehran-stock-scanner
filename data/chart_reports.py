@@ -112,15 +112,32 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
         ax.fill_between(fx, result["bear"], result["bull"], alpha=0.10)
 
         if label == "short_60_sessions" and isinstance(trade_plan, dict):
-            levels = (
-                ("Entry ref", "entry_reference"),
-                ("Stop", "stop_loss_reference"),
-                ("Target 1", "target_1_2R"),
-                ("Target 2", "target_2_3R"),
-                ("Target 3", "target_3_4R"),
-                ("Support 20", "support_20"),
-                ("Resistance 20", "resistance_20"),
-            )
+            if trade_plan.get("pullback_entry_status") == "available":
+                levels = (
+                    ("Pullback entry low", "pullback_entry_low"),
+                    ("Pullback entry high", "pullback_entry_high"),
+                    ("Pullback stop", "pullback_stop_loss"),
+                    ("Pullback target 1 low", "pullback_target_1_zone_low"),
+                    ("Pullback target 1 high", "pullback_target_1_zone_high"),
+                    ("Pullback target 2 low", "pullback_target_2_zone_low"),
+                    ("Pullback target 2 high", "pullback_target_2_zone_high"),
+                    ("Support 20", "support_20"),
+                    ("Resistance 20", "resistance_20"),
+                )
+            else:
+                levels = (
+                    ("Current close ref", "entry_reference"),
+                    ("Breakout trigger", "breakout_trigger"),
+                    ("Breakout retest low", "breakout_retest_zone_low"),
+                    ("Breakout retest high", "breakout_retest_zone_high"),
+                    ("Breakout stop", "breakout_stop_loss"),
+                    ("Breakout target 1 low", "breakout_target_1_zone_low"),
+                    ("Breakout target 1 high", "breakout_target_1_zone_high"),
+                    ("Breakout target 2 low", "breakout_target_2_zone_low"),
+                    ("Breakout target 2 high", "breakout_target_2_zone_high"),
+                    ("Support 20", "support_20"),
+                    ("Resistance 20", "resistance_20"),
+                )
             for level_label, key in levels:
                 value = pd.to_numeric(pd.Series([trade_plan.get(key)]), errors="coerce").iloc[0]
                 if pd.notna(value) and value > 0:
