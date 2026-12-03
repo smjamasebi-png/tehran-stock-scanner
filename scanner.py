@@ -958,7 +958,12 @@ def scan_rights_universe(rights: pd.DataFrame, benchmark_histories: dict | None 
     total = len(rights)
     print(f"RIGHTS_SCAN_START: {total} yVal=301 instruments; diagnostic-only scoring", flush=True)
     for index, (_, row) in enumerate(rights.iterrows(), start=1):
-        item = analyze_symbol(row.copy(), benchmark_histories, corporate_action_events)
+        ins_code = str(row.get("ins_code", "")).strip()
+        symbol_events = (
+            corporate_action_events.get(ins_code, {})
+            if isinstance(corporate_action_events, dict) else {}
+        )
+        item = analyze_symbol(row.copy(), benchmark_histories, symbol_events)
         # Rights do not inherit common-stock volume-expansion evidence. No
         # rights-specific turnover/liquidity certification exists yet.
         apply_unverified_volume_policy([item], [])
@@ -1575,7 +1580,7 @@ def main():
         pd.to_numeric(all_instruments["yVal"], errors="coerce") == RIGHTS_YVAL
     ].copy().reset_index(drop=True)
     rights_frame = scan_rights_universe(
-        rights_universe, benchmark_histories, corporate_action_events
+        rights_universe, benchmark_histories, corporate_action_index
     )
     rights_summary = _write_rights_reports(rights_frame)
     report["summary"]["rights_scan"] = rights_summary
