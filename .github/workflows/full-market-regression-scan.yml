@@ -2,12 +2,18 @@ name: Full Market Regression Scan
 
 on:
   workflow_dispatch:
+    inputs:
+      scanner_ref:
+        description: "Branch or commit to scan"
+        required: true
+        default: "integration/final-audit-main-sync"
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: full-market-regression-${{ github.event.pull_request.number || github.ref }}
+  group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,8 +30,14 @@ jobs:
       VECLIB_MAXIMUM_THREADS: "1"
       BLIS_NUM_THREADS: "1"
     steps:
-      - name: Checkout tested pull request
+      - name: Checkout selected scanner ref
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.scanner_ref || github.ref }}
+      - name: Record tested revision
+        run: |
+          echo "TESTED_REF=${{ inputs.scanner_ref || github.ref }}"
+          git log -1 --format="TESTED_SHA=%H"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -37,10 +49,21 @@ jobs:
         run: |
           python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 --upgrade pip
           python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
+      - name: Run deterministic regression tests
+        timeout-minutes: 8
+        run: |
+          python -u test_scanner.py
+          python -u -m unittest discover -s tests
       - name: Probe TSETMC market watch
         timeout-minutes: 2
         run: |
-          status=$(curl -L --retry 2 --retry-delay 2 --max-time 30 -sS -o /tmp/marketwatch.txt -w "%{http_code}" "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch")
+          status="000"
+          if status=$(curl -L --retry 1 --retry-delay 2 --connect-timeout 8 --max-time 12 -sS -o /tmp/marketwatch.txt -w "%{http_code}" "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"); then
+            :
+          else
+            status="000"
+            : > /tmp/marketwatch.txt
+          fi
           bytes=$(wc -c < /tmp/marketwatch.txt)
           echo "TSETMC HTTP ${status}; response bytes ${bytes}"
           if [ "${status}" != "200" ]; then
