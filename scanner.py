@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events
@@ -157,16 +158,20 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return cleaned, audit
 
 
-def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
-    """Build pullback and breakout entry/exit zones from prior-20 S/R and ATR.
+def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> dict | None:
+    """Build conditional pullback/breakout plans using a selectable S/R lookback.
 
-    Pullback entries are shown only when support is within 2 ATR of close.
-    Breakout entries require confirmation above resistance and a retest.
+    The default 20-session plan supports short-term execution. A 120-session
+    plan provides a separate medium-term reference; neither is an order.
     """
-    if indicators is None or len(indicators) < 21:
+    try:
+        lookback_sessions = int(lookback_sessions)
+    except (TypeError, ValueError):
+        return None
+    if lookback_sessions < 10 or indicators is None or len(indicators) < lookback_sessions + 1:
         return None
     latest = indicators.iloc[-1]
-    prior = indicators.iloc[-21:-1]
+    prior = indicators.iloc[-lookback_sessions-1:-1]
     close = pd.to_numeric(pd.Series([latest.get("close")]), errors="coerce").iloc[0]
     atr = pd.to_numeric(pd.Series([latest.get("ATR_14")]), errors="coerce").iloc[0]
     lows = pd.to_numeric(prior.get("low"), errors="coerce")
@@ -208,8 +213,11 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
 
     return {
         "entry_reference": round(float(close), 4),
-        "support_20": round(support, 4),
-        "resistance_20": round(resistance, 4),
+        "lookback_sessions": lookback_sessions,
+        f"support_{lookback_sessions}": round(support, 4),
+        f"resistance_{lookback_sessions}": round(resistance, 4),
+        "support_20": round(support, 4) if lookback_sessions == 20 else None,
+        "resistance_20": round(resistance, 4) if lookback_sessions == 20 else None,
         "stop_loss_reference": round(legacy_stop, 4),
         "target_1_2R": round(float(close) + 2 * legacy_risk, 4),
         "target_2_3R": round(float(close) + 3 * legacy_risk, 4),
@@ -259,7 +267,7 @@ def build_trade_plan(indicators: pd.DataFrame) -> dict | None:
         "breakout_reward_risk_target_3": 4.0,
         "breakout_target_2_zone_low": round(b_t2 - exit_buffer, 4),
         "breakout_target_2_zone_high": round(b_t2 + exit_buffer, 4),
-        "method": "prior_20_session_support_resistance_atr14_zones_v2",
+        "method": f"prior_{lookback_sessions}_session_support_resistance_atr14_zones_v2",
         "disclaimer": "Conditional chart references; confirm regular trades, cancellation audit, liquidity and market regime.",
     }
 
@@ -494,7 +502,11 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
         # until cancellation-aware validation is implemented.
         signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
         latest = indicators.iloc[-1]
-        plan = build_trade_plan(indicators)
+        plan = build_trade_plan(indicators, lookback_sessions=20)
+        horizon_plans = {
+            "short_term_1_2w": plan,
+            "medium_term_3_6m": build_trade_plan(indicators, lookback_sessions=120),
+        }
         _symbol_stage(symbol, "analysis_complete")
 
         result.update({
@@ -512,6 +524,7 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
             "reasons": signal["reasons"],
             "unavailable": signal["unavailable"],
             "trade_plan": plan,
+            "trade_plan_by_horizon": horizon_plans,
         })
         if not signal["ready"]:
             result["error"] = "Insufficient indicator coverage for a reliable score."
@@ -583,25 +596,30 @@ def validate_trade_volume(result: dict) -> dict:
         }
 
     result["volume_rule_included"] = bool(trusted)
-    if not trusted:
-        signal = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
-        result.update({
-            "score": signal["score"],
-            "signal_quality_score": signal["signal_quality_score"],
-            "signal_quality_label": signal["signal_quality_label"],
-            "signal_quality_calibration": signal["signal_quality_calibration"],
-            "signal_quality_method": signal["signal_quality_method"],
-            "breakout_status": signal["breakout_status"],
-            "rating": signal["rating"],
-            "points": signal["points"],
-            "available_points": signal["available_points"],
-            "family_scores": signal["family_scores"],
-            "technical_components": signal["components"],
-            "reasons": signal["reasons"],
-            "unavailable": signal["unavailable"],
-        })
-        if not signal["ready"]:
-            result["error"] = "Insufficient indicator coverage after volume audit."
+    # Recalculate in both directions: the initial symbol scan conservatively
+    # excludes volume expansion; restore it only after complete trade-row
+    # reconciliation, otherwise keep it excluded.
+    signal = score_latest_signal(
+        indicators,
+        excluded_rules=set() if trusted else {"volume_expansion"},
+    )
+    result.update({
+        "score": signal["score"],
+        "signal_quality_score": signal["signal_quality_score"],
+        "signal_quality_label": signal["signal_quality_label"],
+        "signal_quality_calibration": signal["signal_quality_calibration"],
+        "signal_quality_method": signal["signal_quality_method"],
+        "breakout_status": signal["breakout_status"],
+        "rating": signal["rating"],
+        "points": signal["points"],
+        "available_points": signal["available_points"],
+        "family_scores": signal["family_scores"],
+        "technical_components": signal["components"],
+        "reasons": signal["reasons"],
+        "unavailable": signal["unavailable"],
+    })
+    if not signal["ready"]:
+        result["error"] = "Insufficient indicator coverage after volume audit."
     return result
 
 
@@ -759,7 +777,16 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     # Keep an untouched copy for JSON: the CSV view below stringifies
     # list/dict columns, which must not erase structured report fields.
-    summary_display = scored.head(TOP_N).copy()
+    summary_display = scored.copy()
+    if not summary_display.empty:
+        for column in ("score", "composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+            if column not in summary_display.columns:
+                summary_display[column] = np.nan
+            summary_display[column] = pd.to_numeric(summary_display[column], errors="coerce")
+        summary_display["_ranking_score"] = summary_display["composite_score"].fillna(summary_display["score"])
+        sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"]
+        summary_display = summary_display.sort_values(sort_columns, ascending=[False] * len(sort_columns), kind="stable").head(TOP_N).copy()
+        summary_display.insert(0, "rank", range(1, len(summary_display) + 1))
     display = summary_display.copy()
 
     if not display.empty:
@@ -770,7 +797,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "live_quote", "history_horizons", "adjustment_audit", "audit"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "live_quote", "history_horizons", "adjustment_audit", "audit", "trade_plan_by_horizon"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -811,6 +838,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     }
     for _, row in summary_display.iterrows():
         item = {
+            "rank": int(row.get("rank", 0)),
             "symbol": str(row["symbol"]),
             "ins_code": str(row.get("ins_code", "")),
             "date": int(row["date"]),
@@ -824,6 +852,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "available_points": int(row["available_points"]),
             "reasons": row["reasons"] if isinstance(row["reasons"], list) else [],
             "trade_plan": row["trade_plan"] if isinstance(row["trade_plan"], dict) else None,
+            "trade_plan_by_horizon": row.get("trade_plan_by_horizon") if isinstance(row.get("trade_plan_by_horizon"), dict) else {},
             "volume_audit_status": row.get("volume_audit_status", "not_checked"),
             "volume_audit": row.get("volume_audit"),
             "volume_rule_included": row.get("volume_rule_included"),
@@ -1050,78 +1079,100 @@ def main():
     stock_scan_started = time.perf_counter()
     print(f"Fetching daily histories with {SCAN_WORKERS} bounded workers...", flush=True)
 
-    # Each worker performs an independent requests.get call. A small fixed
-    # pool avoids the previous serial scan (one network round-trip per symbol)
-    # without creating an uncontrolled burst against the TSETMC CDN.
-    with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
-        futures = {
-            executor.submit(
-                analyze_symbol, row.copy(), benchmark_histories,
-                corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
-            ): index
-            for index, (_, row) in enumerate(market.iterrows(), start=1)
-        }
-        pending = set(futures)
+    # Use a truly serial path when SCAN_WORKERS=1. A one-thread executor
+    # still overlaps the worker with main-thread DataFrame pruning/GC; the
+    # full-market diagnostic exposed a native pandas crash in that overlap.
+    # Retain validated indicator frames until composite ranking selects the
+    # actual report/chart candidates, then release them after report creation.
+    if SCAN_WORKERS <= 1:
         completed = 0
-        while pending:
-            done, pending = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
-            if not done:
-                elapsed = time.perf_counter() - started
-                _write_scan_progress(
-                    "stock_history_scan_waiting",
-                    completed=completed, total=total, pending=len(pending),
-                    elapsed_seconds=round(elapsed, 1),
-                    pending_instrument_indices=sorted(futures[item] for item in pending)[:20],
+        for index, (_, row) in enumerate(market.iterrows(), start=1):
+            try:
+                result = analyze_symbol(
+                    row.copy(), benchmark_histories,
+                    corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
                 )
-                continue
-            for future in done:
-                try:
-                    results.append(future.result())
-                except Exception as exc:
-                    print(
-                        f"SYMBOL_WORKER_ERROR: index={futures[future]} | "
-                        f"{type(exc).__name__}: {exc} | "
-                        f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
-                        flush=True,
-                    )
-                    results.append({
-                        "symbol": f"worker-{futures[future]}",
-                        "ins_code": "",
-                        "score": None,
-                        "rating": "error",
-                        "date": None,
-                        "close": None,
-                        "points": None,
-                        "available_points": None,
-                        "reasons": [],
-                        "error": f"{type(exc).__name__}: {exc}",
-                    })
-                completed += 1
-            retained_frames, pruned_frames = _prune_indicator_cache(results, keep=TOP_N)
-            # Release unreachable intermediate DataFrames before the next batch.
-            collected_objects = gc.collect()
-            print(
-                f"INDICATOR_CACHE: retained={retained_frames} pruned_this_pass={pruned_frames} "
-                f"limit={TOP_N} gc_collected={collected_objects} "
-                f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
-                flush=True,
-            )
-            elapsed = time.perf_counter() - started
-            rate = completed / elapsed if elapsed > 0 else 0
-            remaining = (total - completed) / rate if rate > 0 else 0
-            print(
-                f"Progress: {completed}/{total} | pending={len(pending)} | "
-                f"elapsed={elapsed:.0f}s | ETA={remaining:.0f}s",
-                flush=True,
-            )
-            _write_scan_progress(
-                "stock_history_scan",
-                completed=completed, total=total, pending=len(pending),
-                elapsed_seconds=round(elapsed, 1),
-                eta_seconds=round(remaining, 1),
-            )
-            if completed % 25 < len(done) or completed == total:
+            except Exception as exc:
+                print(
+                    f"SYMBOL_SCAN_ERROR: index={index} | {type(exc).__name__}: {exc} | "
+                    f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                    flush=True,
+                )
+                result = {
+                    "symbol": str(row.get("symbol", f"serial-{index}")),
+                    "ins_code": str(row.get("ins_code", "")),
+                    "score": None, "rating": "error", "date": None, "close": None,
+                    "points": None, "available_points": None, "reasons": [],
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            results.append(result)
+            completed += 1
+            if completed % 25 == 0 or completed == total:
+                collected_objects = gc.collect()
+                elapsed = time.perf_counter() - started
+                rate = completed / elapsed if elapsed > 0 else 0
+                remaining = (total - completed) / rate if rate > 0 else 0
+                print(
+                    f"Progress: {completed}/{total} | elapsed={elapsed:.0f}s | ETA={remaining:.0f}s | "
+                    f"gc_collected={collected_objects} | memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                    flush=True,
+                )
+                _write_scan_progress(
+                    "stock_history_scan", completed=completed, total=total, pending=total-completed,
+                    elapsed_seconds=round(elapsed, 1), eta_seconds=round(remaining, 1),
+                )
                 _write_stock_checkpoint(results, universe_counts)
+    else:
+        # Parallel mode remains bounded and is opt-in only after single-thread
+        # stability has been demonstrated on the full market.
+        with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as executor:
+            futures = {
+                executor.submit(
+                    analyze_symbol, row.copy(), benchmark_histories,
+                    corporate_action_index.get(str(row.get("ins_code", "")).strip(), {}),
+                ): index
+                for index, (_, row) in enumerate(market.iterrows(), start=1)
+            }
+            pending = set(futures)
+            completed = 0
+            while pending:
+                done, pending = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
+                if not done:
+                    elapsed = time.perf_counter() - started
+                    _write_scan_progress(
+                        "stock_history_scan_waiting",
+                        completed=completed, total=total, pending=len(pending),
+                        elapsed_seconds=round(elapsed, 1),
+                        pending_instrument_indices=sorted(futures[item] for item in pending)[:20],
+                    )
+                    continue
+                for future in done:
+                    try:
+                        results.append(future.result())
+                    except Exception as exc:
+                        print(
+                            f"SYMBOL_WORKER_ERROR: index={futures[future]} | "
+                            f"{type(exc).__name__}: {exc} | "
+                            f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                            flush=True,
+                        )
+                        results.append({
+                            "symbol": f"worker-{futures[future]}",
+                            "ins_code": "", "score": None, "rating": "error",
+                            "date": None, "close": None, "points": None,
+                            "available_points": None, "reasons": [],
+                            "error": f"{type(exc).__name__}: {exc}",
+                        })
+                    completed += 1
+                elapsed = time.perf_counter() - started
+                rate = completed / elapsed if elapsed > 0 else 0
+                remaining = (total - completed) / rate if rate > 0 else 0
+                _write_scan_progress(
+                    "stock_history_scan", completed=completed, total=total, pending=len(pending),
+                    elapsed_seconds=round(elapsed, 1), eta_seconds=round(remaining, 1),
+                )
+                if completed % 25 < len(done) or completed == total:
+                    _write_stock_checkpoint(results, universe_counts)
 
     market_quote_index = {
         str(row.get("ins_code", "")).strip(): row.to_dict()
@@ -1158,16 +1209,20 @@ def main():
     initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
         ["score", "available_points"], ascending=[False, False]
     )
-    shortlist_indices = initial_scored.head(TOP_N).index.tolist()
-    # Detailed trade-row reconciliation (including canceled/unknown trades) is
-    # explicitly deferred by project scope. Do not query or classify those rows
-    # in the current production scan. Remove volume expansion from the shortlist
-    # score until that future audit is implemented and independently validated.
-    print("TRADE_DETAIL_AUDIT: deferred_by_project_scope; no block/canceled-trade processing", flush=True)
-    for index in shortlist_indices:
-        results[index]["volume_audit_status"] = "deferred_by_project_scope"
-        results[index]["volume_audit"] = None
-        results[index]["volume_rule_included"] = False
+    shortlist_indices = initial_scored.head(30).index.tolist()
+    # Reconcile raw TSETMC trades for an expanded technical shortlist before
+    # composite scoring and final candidate selection. Unknown/canceled rows
+    # remain visible; only exact deduplicated, explicitly valid volume can pass.
+    print(f"TRADE_DETAIL_AUDIT_START: {len(shortlist_indices)} shortlist instruments", flush=True)
+    for audit_position, index in enumerate(shortlist_indices, start=1):
+        results[index] = validate_trade_volume(results[index])
+        print(
+            f"TRADE_DETAIL_AUDIT_PROGRESS: {audit_position}/{len(shortlist_indices)} "
+            f"{results[index].get('symbol')} status={results[index].get('volume_audit_status')} "
+            f"canceled_rows={(results[index].get('volume_audit') or {}).get('canceled_rows')}",
+            flush=True,
+        )
+    print("TRADE_DETAIL_AUDIT_COMPLETE", flush=True)
     # Codal is an optional enrichment source, never a dependency of the core scan.
     # Default OFF prevents network timeouts/rate limits from delaying market reports.
     codal_enabled = os.getenv("SCANNER_ENABLE_CODAL", "false").strip().lower() in {"1", "true", "yes", "on"}

@@ -76,6 +76,25 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v2"
 
 
+def test_trade_plan_supports_independent_120_session_medium_horizon():
+    rows = []
+    for index in range(121):
+        rows.append({
+            "close": 100 + index * 0.1,
+            "high": 105 + index * 0.1,
+            "low": 95 + index * 0.1,
+            "ATR_14": 2.0,
+        })
+    rows[-1].update({"close": 120.0, "high": 999.0, "low": 1.0, "ATR_14": 2.0})
+    plan = build_trade_plan(pd.DataFrame(rows), lookback_sessions=120)
+    assert plan is not None
+    assert plan["lookback_sessions"] == 120
+    assert plan["support_120"] == 95.0
+    assert plan["resistance_120"] == 116.9
+    assert plan["support_20"] is None
+    assert plan["resistance_20"] is None
+
+
 def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     rows = [{"close": 100.0, "high": 105.0, "low": 95.0, "ATR_14": 2.0} for _ in range(21)]
     rows[-1].update({"close": 98.0, "high": 100.0, "low": 96.0, "ATR_14": 2.0})
@@ -322,6 +341,21 @@ def test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile():
     assert result["volume_audit_status"] == "verified"
     assert result["volume_rule_included"] is True
     assert result["score"] == initial["score"]
+
+
+def test_verified_trade_audit_restores_volume_expansion_after_conservative_initial_score():
+    indicators = _complete_audit_indicators(150)
+    conservative = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
+    result = {"ins_code": "123", "_indicators": indicators, **conservative}
+    rows = [{"nTran": 1, "qTitTran": 150, "canceled": 0}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    verified = score_latest_signal(indicators)
+    assert result["volume_audit_status"] == "verified"
+    assert result["volume_rule_included"] is True
+    assert result["score"] == verified["score"]
+    assert result["available_points"] == verified["available_points"]
+    assert result["signal_quality_score"] == verified["signal_quality_score"]
 
 
 def test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match():
