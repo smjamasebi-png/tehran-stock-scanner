@@ -58,7 +58,18 @@ def relative_strength_matrix(history: pd.DataFrame, benchmarks: dict | None = No
     if stock.empty:
         return {"status": "insufficient_data", "benchmarks": result}
     for name, raw in (benchmarks or {}).items():
-        market = _clean(raw)
+        # Index histories are intentionally stored as date/close only because
+        # index volume can be zero or unavailable. Do not apply the stock OHLCV
+        # validator to benchmark inputs.
+        if raw is None or raw.empty or not {"date", "close"}.issubset(raw.columns):
+            result[name] = {str(window): None for window in windows}
+            continue
+        market = raw[["date", "close"]].copy()
+        market["date"] = pd.to_numeric(market["date"], errors="coerce")
+        market["close"] = pd.to_numeric(market["close"], errors="coerce")
+        market = market.dropna(subset=["date", "close"])
+        market = market[(market["date"] > 0) & (market["close"] > 0)]
+        market = market.drop_duplicates("date", keep="last").sort_values("date")
         joined = stock[["date", "close"]].merge(
             market[["date", "close"]], on="date", suffixes=("_stock", "_benchmark")
         ).sort_values("date")
