@@ -39,6 +39,7 @@ from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
 from data.chart_reports import generate_chart_pack
 from data.investor_presentation import generate_investor_pack
+from data.trade_decision import apply_trade_decisions
 
 
 MIN_HISTORY = 60
@@ -1455,6 +1456,7 @@ def main():
                     last_status=results[index].get("volume_audit_status"),
                 )
     apply_unverified_volume_policy(results, shortlist_indices)
+    apply_trade_decisions(results)
     print(
         "VOLUME_POLICY: raw trade-detail audit for top-N only; "
         "volume-expansion evidence excluded from all non-audited symbols",
