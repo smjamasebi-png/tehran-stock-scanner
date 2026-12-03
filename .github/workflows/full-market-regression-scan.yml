@@ -2,9 +2,6 @@ name: Full Market Regression Scan
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/final-audit-integration
 
 permissions:
   contents: read
