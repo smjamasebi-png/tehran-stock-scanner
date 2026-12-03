@@ -795,7 +795,7 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
               if pullback else '<p><b>پولبک:</b> در این مقطع محدوده معتبر ندارد؛ ورود پولبکی صادر نشده است.</p>')
         breakout_status = plan.get("breakout_status", "unavailable")
         return f'''<section class="horizon">
-          <h4>{title}</h4><p class="decision">{esc(labels.get(decision, decision or "نامشخص"))}</p>
+          <h4>{title} — مبنای سطوح: {esc(plan.get("lookback_sessions", "—"))} جلسه</h4><p class="decision">{esc(labels.get(decision, decision or "نامشخص"))}</p>
           {pb}
           <p><b>شکست:</b> ماشه {number(plan.get("breakout_trigger"))}؛ بازآزمایی {number(plan.get("breakout_retest_zone_low"))} تا {number(plan.get("breakout_retest_zone_high"))}؛ وضعیت {esc(breakout_status)}</p>
           <p><b>حد ضرر شکست:</b> {number(plan.get("breakout_stop_loss"))}
@@ -812,6 +812,24 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
         chart_html = (f'<figure><img src="{esc(chart.get("path"))}" alt="نمودار تکنیکال {esc(symbol)}"><figcaption>نمودار چندبازه‌ای و سطوح سناریویی؛ مسیرهای برآوردی پیش‌بینی قطعی نیستند.</figcaption></figure>'
                       if chart and chart.get("path") else '<p class="muted">نمودار این نماد در این اجرا تولید نشده است.</p>')
         status = row.get("overall_entry_decision", "unavailable")
+        snapshot = _obj(candidate.get("indicator_snapshot"))
+        rsi = _finite(snapshot.get("RSI_14"))
+        mfi = _finite(snapshot.get("MFI_14"))
+        warnings = []
+        if rsi is not None and rsi >= 70:
+            warnings.append(f"RSI بالا و احتمال کشیدگی قیمت ({number(rsi,1)})")
+        if mfi is not None and mfi >= 80:
+            warnings.append(f"MFI بالا؛ ریسک ورود پس از جهش ({number(mfi,1)})")
+        short_plan = plans.get("short_term_1_2w") if isinstance(plans, dict) else None
+        medium_plan = plans.get("medium_term_3_6m") if isinstance(plans, dict) else None
+        comparable = ("breakout_trigger", "breakout_stop_loss", "breakout_target_1",
+                      "breakout_target_2", "breakout_target_3")
+        same_levels = (isinstance(short_plan, dict) and isinstance(medium_plan, dict)
+                       and all(short_plan.get(k) == medium_plan.get(k) for k in comparable))
+        if same_levels:
+            warnings.append("سطوح شکست/حدضرر/اهداف دو افق در این اسکن یکسان محاسبه شده‌اند؛ این همسانی را به‌عنوان تأیید مستقل دو افق تفسیر نکنید.")
+        warning_html = (f'<p class="warning"><b>هشدارهای تحلیلی:</b> {esc("؛ ".join(warnings))}</p>'
+                        if warnings else '<p class="muted">هشدار شاخصیِ ویژه ثبت نشده است؛ این به معنی نبود ریسک نیست.</p>')
         cards.append(f'''<article class="stock">
           <header><div><small>رتبه {esc(candidate.get("rank") or pos)}</small><h2>{esc(symbol)}</h2></div>
           <span class="pill">{esc(labels.get(status, status))}</span></header>
@@ -822,6 +840,7 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
           </div>
           <p><b>دلایل تکنیکال:</b> {esc("؛ ".join(candidate.get("reasons", [])[:5]) or "دلیل مثبت ثبت نشده")}</p>
           <p><b>خانواده‌های امتیاز:</b> {esc("؛ ".join(f"{k}: {number((v or {}).get('score'),1)}" for k,v in _obj(candidate.get("family_scores")).items()) or "داده موجود نیست")}</p>
+          {warning_html}
           {plan_card(plans.get("short_term_1_2w"), "برنامه کوتاه‌مدت (۱ تا ۲ هفته)", "support_20", "resistance_20", row.get("overall_entry_decision"))}
           {plan_card(plans.get("medium_term_3_6m"), "برنامه میان‌مدت (۳ تا ۶ ماه)", "support_120", "resistance_120", row.get("medium_term_overall_decision"))}
           <p class="audit"><b>ممیزی حجم:</b> {esc(labels.get(row.get("volume_audit_status"), row.get("volume_audit_status", "نامشخص")))}
@@ -839,7 +858,8 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
     .summary {{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 22px}}
     .summary div,.metrics div {{background:#f1f4f8;border-radius:9px;padding:10px;text-align:center}}
     .summary b,.metrics b {{display:block;font-size:19px}} small {{color:#637386}}
-    .stock {{background:white;border:1px solid #dce3e9;border-radius:14px;padding:16px;margin:0 0 18px;break-inside:avoid-page;page-break-inside:avoid}}
+    .stock {{background:white;border:1px solid #dce3e9;border-radius:14px;padding:16px;margin:0 0 18px;break-inside:auto;page-break-inside:auto}}
+    .warning {{background:#fff3e8;border-right:4px solid #d97706;padding:8px 11px;border-radius:7px;color:#75420c}}
     header {{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebef;padding-bottom:8px;gap:8px}}
     h2 {{margin:0;color:#155477;font-size:21px}} header small {{display:block}}
     .pill {{background:#fff3dd;color:#79541c;padding:5px 10px;border-radius:8px;font-size:12px}}
@@ -847,12 +867,12 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
     .horizon {{background:#f8fafc;border:1px solid #e1e7ed;border-radius:10px;padding:10px 13px;margin:10px 0}}
     .horizon h4 {{margin:0;color:#244b62;font-size:15px}} .decision {{font-weight:bold;color:#815b1e}}
     .unavailable {{background:#fff8ee}} .audit {{background:#eef6f1;padding:8px;border-radius:8px}}
-    figure {{margin:12px 0 0}} img {{width:100%;height:auto;display:block}} figcaption,.muted {{font-size:12px;color:#687887}}
+    figure {{margin:12px 0 0;break-inside:avoid;page-break-inside:avoid}} img {{width:100%;height:auto;max-height:155mm;object-fit:contain;display:block}} figcaption,.muted {{font-size:12px;color:#687887}}
     .foot {{font-size:12px;color:#596a78;margin:18px 0}}
     @media(max-width:600px) {{main{{padding:10px}} .summary{{grid-template-columns:repeat(2,minmax(0,1fr))}} .stock{{padding:12px}} h1{{font-size:19px}}}}
     </style></head><body><main>
     <h1>گزارش تصمیم معاملاتی نمادهای منتخب بورس تهران</h1>
-    <div class="intro">خلاصه ۲۰ نماد برتر بر اساس آخرین اسکن. امتیاز تکنیکال و کیفیت سیگنال شاخص‌های تشخیصی هستند و احتمال سود نیستند. هیچ رتبه‌ای به‌تنهایی مجوز خرید نیست.</div>
+    <div class="intro">خلاصه ۲۰ نماد برتر بر اساس آخرین اسکن. امتیاز تکنیکال و کیفیت سیگنال شاخص‌های تشخیصی هستند و احتمال سود نیستند. هیچ رتبه‌ای به‌تنهایی مجوز خرید نیست. سطوح هر افق با تعداد جلسات مبنای خودش نمایش داده می‌شود؛ اگر سطوح دو افق برابر باشند، گزارش آن را صریحاً هشدار می‌دهد.</div>
     <div class="summary">
       <div>خرید فوری<b>{buy_count}</b></div><div>انتظار تأیید ورود<b>{wait_count}</b></div>
       <div>انتظار شکل‌گیری موقعیت<b>{setup_count}</b></div><div>مسدود؛ کنترل داده<b>{blocked_count}</b></div>
