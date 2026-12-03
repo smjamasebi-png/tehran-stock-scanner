@@ -6,6 +6,7 @@ on:
       - integration/rebased-final
     paths:
       - 'scanner.py'
+      - 'test_scanner.py'
       - 'data/**'
       - 'test_scanner.py'
       - 'tests/**'
@@ -36,4 +37,4 @@ jobs:
       - name: Install test runner
         run: python -m pip install --no-input --disable-pip-version-check pytest==8.4.2
       - name: Run unit tests
-        run: python -m pytest -q tests/
+        run: python -m pytest -q test_scanner.py tests/
