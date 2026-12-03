@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   full-market-scan:
