@@ -20,22 +20,41 @@ FAMILY_COLUMNS = {
 }
 
 
-def _valid_trade_plan(value) -> bool:
+def _valid_trade_plan(value, lookback_sessions: int = 20) -> bool:
+    """Validate a conditional breakout plan, not legacy close-reference levels."""
     if not isinstance(value, dict):
         return False
-    required = ("entry_reference", "support_20", "resistance_20",
-                "stop_loss_reference", "target_1_2R", "target_2_3R")
+    support_key = f"support_{int(lookback_sessions)}"
+    resistance_key = f"resistance_{int(lookback_sessions)}"
+    required = (
+        "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
+        "breakout_stop_loss", "breakout_target_1", "breakout_target_2",
+        "breakout_target_3", support_key, resistance_key,
+    )
     try:
         levels = {key: float(value[key]) for key in required}
     except (KeyError, TypeError, ValueError):
         return False
+    if not all(pd.notna(v) and v > 0 for v in levels.values()):
+        return False
     return (
-        all(pd.notna(v) and v > 0 for v in levels.values())
-        and levels["support_20"] < levels["entry_reference"]
-        and levels["resistance_20"] > levels["entry_reference"] * 1.005
-        and levels["stop_loss_reference"] < levels["entry_reference"]
-        and levels["target_1_2R"] > levels["entry_reference"]
-        and levels["target_2_3R"] > levels["target_1_2R"]
+        levels[support_key] < levels[resistance_key]
+        and levels["breakout_stop_loss"] < levels["breakout_trigger"]
+        and levels["breakout_retest_zone_low"] <= levels["breakout_retest_zone_high"]
+        and levels["breakout_target_1"] > levels["breakout_trigger"]
+        and levels["breakout_target_2"] > levels["breakout_target_1"]
+        and levels["breakout_target_3"] > levels["breakout_target_2"]
+    )
+
+
+def _valid_horizon_plans(value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    short_plan = value.get("short_term_1_2w")
+    medium_plan = value.get("medium_term_3_6m")
+    return (
+        _valid_trade_plan(short_plan, 20)
+        and _valid_trade_plan(medium_plan, 120)
     )
 
 
@@ -218,7 +237,8 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 and str(row.get("volume_audit_status", "")).lower() == "verified"
                 and str(row.get("history_quality_status", "")).lower() == "verified"
                 and float(row.get("history_records", 0) or 0) >= 120
-                and _valid_trade_plan(row.get("trade_plan"))
+                and _valid_trade_plan(row.get("trade_plan"), 20)
+                and _valid_horizon_plans(row.get("trade_plan_by_horizon"))
             ), axis=1,
         )
         ready = data[ready_mask].head(READY_FOR_REVIEW).copy()
