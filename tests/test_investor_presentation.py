@@ -9,6 +9,7 @@ from data.investor_presentation import (
     _score_technical_lookbacks, _score_trade_horizons,
     _score_multi_timeframe_structure, _horizon_score, _paragraph,
     _indicator_snapshot, _indicator_interpretation, _draw_candles, _render_dashboard,
+    generate_investor_pack,
 )
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
