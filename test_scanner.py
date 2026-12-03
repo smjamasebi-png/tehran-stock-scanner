@@ -98,6 +98,10 @@ def test_trade_plan_builds_independent_120_session_levels():
     assert plan["resistance_120"] == 116.9
     assert plan["support_20"] is None
     assert plan["resistance_20"] is None
+    assert plan["atr_period"] == 60
+    assert plan["atr_value"] == 10.0
+    assert plan["atr_14"] is None
+    assert plan["method"] == "prior_120_session_support_resistance_atr60_zones_v3"
 
 
 def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
