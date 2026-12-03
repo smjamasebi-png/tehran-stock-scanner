@@ -679,8 +679,21 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     else:
         volume_audit_text = f"ممیزی معاملات {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف‌ها موجود نیست"
     # Only independently generated horizon plans are presented as actionable
-    # references; legacy shared reference levels can conflict with these plans.
-    trade_text = horizon_plan_text
+    # references; legacy shared entry/stop/target levels are never promoted.
+    # Structural support/resistance may still be shown as context, clearly
+    # separated from any actionable entry scenario.
+    structural_context = ""
+    if plan:
+        structural_context = (
+            f"؛ حمایت/مقاومت ساختاری مرجع ۲۰جلسه‌ای "
+            f"{_fmt(plan.get('support_20'),0)}/{_fmt(plan.get('resistance_20'),0)} "
+            "(صرفاً زمینه تکنیکال، نه نقطه ورود)"
+        )
+    trade_text = (
+        horizon_plan_text + structural_context
+        + "؛ مدیریت ریسک: اندازه موقعیت با ریسک حداکثر یک‌درصدی سرمایه "
+        "و تقسیم خروج ۴۰/۳۰/۳۰ محاسبه شود؛ این فرمول سیگنال ورود ایجاد نمی‌کند"
+    )
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
