@@ -14,7 +14,9 @@ class RightsPipelineTests(unittest.TestCase):
             {"symbol": "نمادح", "ins_code": "101"},
             {"symbol": "نمادط", "ins_code": "202"},
         ])
+        received_events = {}
         def fake_analyze(row, benchmark_histories=None, corporate_action_events=None):
+            received_events[row["ins_code"]] = corporate_action_events
             return {
                 "symbol": row["symbol"],
                 "ins_code": row["ins_code"],
@@ -36,7 +38,10 @@ class RightsPipelineTests(unittest.TestCase):
             with patch.object(scanner, "REPORT_DIR", Path(temp_dir)), \
                  patch.object(scanner, "analyze_symbol", side_effect=fake_analyze), \
                  patch.object(scanner, "_write_scan_progress"):
-                result = scanner.scan_rights_universe(rows)
+                result = scanner.scan_rights_universe(
+                    rows, corporate_action_events={"101": {"event": "A"}, "202": {"event": "B"}}
+                )
+                self.assertEqual(received_events, {"101": {"event": "A"}, "202": {"event": "B"}})
                 self.assertEqual(len(result), 2)
                 self.assertTrue((result["rating"] == "rights_diagnostic_only").all())
                 self.assertTrue((result["technical_rating"] == "watch").all())
