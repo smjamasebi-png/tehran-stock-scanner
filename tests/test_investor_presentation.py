@@ -133,6 +133,42 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn("RSI 58.0", paragraph)
         self.assertIn("احتمال موفقیت معامله نیست", paragraph)
 
+    def test_report_recovers_missing_close_and_quality_and_embeds_chart(self):
+        dates = pd.bdate_range("2026-01-01", periods=80)
+        close = 100 + np.arange(80, dtype=float) * 0.25
+        history = pd.DataFrame({
+            "date": dates.strftime("%Y%m%d").astype(int),
+            "open": close - 0.2, "high": close + 1.0,
+            "low": close - 1.0, "close": close,
+            "volume": np.full(80, 100000.0),
+        })
+        candidate = {
+            "symbol": "TEST", "ins_code": "123", "close": None,
+            "score": 80.0, "signal_quality_score": None,
+            "signal_quality_label": "unavailable",
+            "available_points": 100,
+            "family_scores": {
+                "trend": {"score": 80},
+                "momentum": {"score": 70},
+                "participation": {"score": 65},
+                "trend_strength": {"score": 75},
+            },
+            "reasons": ["روند صعودی"], "unavailable": [],
+            "breakout_status": "no_confirmed_breakout",
+            "price_patterns": {"elliott": [], "classical": []},
+            "price_action": {"market_structure": {"trend": "bullish", "events": []}},
+            "fibonacci": {"retracements": []},
+            "trade_plan": {},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_investor_pack([candidate], {"123": history}, directory)
+            report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
+            self.assertIn("قیمت پایانی **120**", report)
+            self.assertIn("امتیاز کیفیت سیگنال **88.0 از ۱۰۰**", report)
+            self.assertIn("![نمودار چندبازه‌ای TEST](investor_charts/123.png)", report)
+            self.assertEqual(result["charts_validated"], 1)
+            self.assertEqual(result["charts_missing"], 0)
+
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
             "symbol": "نمادآزمایشی", "close": 1000, "score": 75,
