@@ -128,3 +128,14 @@ def test_live_quote_marks_zero_last_as_incomplete_without_fabricating_price():
     )
     assert result["live_quote_status"] == "incomplete"
     assert result["live_last"] is None
+
+
+def test_live_quote_rejects_close_mismatch_with_daily_history():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        {**_quote_item(), "close": 845}, _instrument_info(), _quote_info()
+    )
+    assert result["live_quote_status"] == "close_mismatch"
+    assert result["live_last"] is None
+    assert "does not match daily-history close" in result["live_quote_error"]
