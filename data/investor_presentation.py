@@ -481,6 +481,8 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     advanced = _obj(candidate.get("advanced_analysis"))
     fundamental = _obj(candidate.get("fundamental_analysis"))
     plan = _obj(candidate.get("trade_plan"))
+    horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+    volume_audit = _obj(candidate.get("volume_audit"))
     indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     elliott = patterns.get("elliott") or []
     classical = patterns.get("classical") or []
@@ -598,6 +600,33 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"امتیاز بنیادی {_fmt(fundamental.get('score'),0)}، وضعیت {fundamental.get('status')}"
         if fundamental else "تحلیل بنیادی/کدال در این اجرا اعمال نشده"
     )
+    def _plan_brief(label, horizon_plan, support_key, resistance_key):
+        if not isinstance(horizon_plan, dict):
+            return f"{label}: داده کافی برای برنامه مستقل وجود ندارد"
+        return (
+            f"{label}: ورود پولبک {_fmt(horizon_plan.get('pullback_entry_low'),0)} تا {_fmt(horizon_plan.get('pullback_entry_high'),0)}؛ "
+            f"حدضرر {_fmt(horizon_plan.get('pullback_stop_loss'),0)}؛ "
+            f"اهداف پولبک {_fmt(horizon_plan.get('pullback_target_1'),0)}/{_fmt(horizon_plan.get('pullback_target_2'),0)}/{_fmt(horizon_plan.get('pullback_target_3'),0)}؛ "
+            f"RR پولبک {_fmt(horizon_plan.get('pullback_reward_risk_target_1'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_2'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_3'),2)}؛ "
+            f"شکست ماشه {_fmt(horizon_plan.get('breakout_trigger'),0)}، بازآزمایی {_fmt(horizon_plan.get('breakout_retest_zone_low'),0)} تا {_fmt(horizon_plan.get('breakout_retest_zone_high'),0)}، "
+            f"حدضرر {_fmt(horizon_plan.get('breakout_stop_loss'),0)}، اهداف {_fmt(horizon_plan.get('breakout_target_1'),0)}/{_fmt(horizon_plan.get('breakout_target_2'),0)}/{_fmt(horizon_plan.get('breakout_target_3'),0)}؛ "
+            f"حمایت/مقاومت {_fmt(horizon_plan.get(support_key),0)}/{_fmt(horizon_plan.get(resistance_key),0)}"
+        )
+    horizon_plan_text = "؛ ".join((
+        _plan_brief("برنامه افق ۱ تا ۲ هفته", horizon_plans.get("short_term_1_2w"), "support_20", "resistance_20"),
+        _plan_brief("برنامه افق ۳ تا ۶ ماه", horizon_plans.get("medium_term_3_6m"), "support_120", "resistance_120"),
+    ))
+    if volume_audit:
+        volume_audit_text = (
+            f"ممیزی معاملات: وضعیت {candidate.get('volume_audit_status','نامشخص')}؛ "
+            f"ردیف خام {volume_audit.get('source_rows','ناموجود')}؛ معاملات معتبر {volume_audit.get('valid_rows','ناموجود')}؛ "
+            f"ابطالی {volume_audit.get('canceled_rows','ناموجود')}؛ وضعیت نامعلوم {volume_audit.get('unknown_status_rows','ناموجود')}؛ "
+            f"تکراری دقیق {volume_audit.get('exact_duplicate_rows','ناموجود')}؛ "
+            f"حجم معتبر {_fmt(volume_audit.get('valid_volume'),0)} از حجم روزانه {_fmt(volume_audit.get('daily_volume'),0)}؛ "
+            f"تطبیق کامل {volume_audit.get('volume_complete',False)}"
+        )
+    else:
+        volume_audit_text = f"ممیزی معاملات: {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف معاملات در دسترس نیست"
     trade_text = (
         f"پلن پولبک: وضعیت {plan.get('pullback_entry_status','نامشخص')}؛ ورود {_fmt(plan.get('pullback_entry_low'),0)} تا {_fmt(plan.get('pullback_entry_high'),0)}؛ "
         f"حد ضرر {_fmt(plan.get('pullback_stop_loss'),0)}؛ هدف۱ {_fmt(plan.get('pullback_target_1_zone_low'),0)} تا {_fmt(plan.get('pullback_target_1_zone_high'),0)} "
@@ -610,6 +639,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)}؛ مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
         "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
     ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
+    trade_text += ". " + horizon_plan_text + ". " + volume_audit_text
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
@@ -626,7 +656,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
         f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
-        f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}. " +
+        f"سلامت داده: {volume_audit_text}. " +
         f"این گزارش در نسخه فعلی تحلیل بنیادی/کدال، تفکیک معاملات بلوکی و تطبیق معاملات ابطالی را اجرا نمی‌کند؛ این موارد عمداً به توسعه بعدی موکول شده‌اند. سطوح معاملاتی نیز مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
     )
 
@@ -701,6 +731,12 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "pullback_rr_target1": plan.get("pullback_reward_risk_target_1"),
             "pullback_rr_target2": plan.get("pullback_reward_risk_target_2"),
             "pullback_rr_target3": plan.get("pullback_reward_risk_target_3"),
+            "short_term_plan": json.dumps(horizon_plans.get("short_term_1_2w"), ensure_ascii=False) if horizon_plans.get("short_term_1_2w") else None,
+            "medium_term_plan": json.dumps(horizon_plans.get("medium_term_3_6m"), ensure_ascii=False) if horizon_plans.get("medium_term_3_6m") else None,
+            "canceled_rows": volume_audit.get("canceled_rows"),
+            "unknown_status_rows": volume_audit.get("unknown_status_rows"),
+            "valid_volume": volume_audit.get("valid_volume"),
+            "daily_volume": volume_audit.get("daily_volume"),
             "support20": plan.get("support_20"), "resistance20": plan.get("resistance_20"),
             "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
@@ -744,6 +780,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "candidate_count": len(candidates),
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": "investor_charts/",
+        "trade_plan_horizons": ["short_term_1_2w", "medium_term_3_6m"],
         "technical_lookback_labels": [x[0] for x in TECHNICAL_LOOKBACK_SPECS],
         "trade_horizons": [{"key": x[0], "label": x[1], "daily_bars": x[2]} for x in TRADE_HORIZON_SPECS],
         "multi_timeframe_structure_file": "investor_multi_timeframe_structure.csv",
@@ -762,7 +799,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "limitations": [
             "Corporate-action adjustment remains unverified for long historical comparisons.",
             "Fundamental and Codal analysis is intentionally deferred to a later development phase.",
-            "Block-trade assessment and canceled-trade reconciliation are intentionally deferred to a later development phase and are not executed in this version.",
+            "Canceled/unknown trade rows are reconciled for the expanded shortlist; block-trade assessment remains separate and is not inferred from regular trade rows.",
             "Risk/reward references are conditional and not executable orders until entry confirmation.",
             "Walk-forward backtesting is not executed in this scan; the research module exists but has not yet been integrated into the investor report.",
         ],
