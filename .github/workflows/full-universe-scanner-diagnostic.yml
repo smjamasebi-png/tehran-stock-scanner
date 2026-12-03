@@ -2,28 +2,14 @@ run-name: "Full market scanner diagnostic / ${{ github.ref_name }}"
 name: Full Universe Scanner Diagnostic
 
 on:
-  push:
-    branches:
-      - diagnostic/universe-coverage
-      - feature/investor-ready-multihorizon-report
-    paths:
-      - 'scanner.py'
-      - 'test_*.py'
-      - 'data/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - '.github/workflows/full-universe-scanner-diagnostic.yml'
+  # Manual only: preserve immediate runs without consuming Actions quota automatically.
   workflow_dispatch:
     inputs:
       scanner_ref:
-        description: "Code branch or tag to scan (scheduled runs use the tested feature branch)"
+        description: "Code branch or tag to scan"
         required: false
-        default: "feature/investor-ready-multihorizon-report"
+        default: "main"
         type: string
-  schedule:
-    # Tehran time (UTC+03:30): 09:15, 10:15, 11:15, 12:15 on Sat-Wed.
-    # To add/change run times, update this UTC cron list; keep workflow_dispatch above.
-    - cron: '45 5,6,7,8 * * 6,0-3'
 
 concurrency:
   group: full-universe-scanner-diagnostic
