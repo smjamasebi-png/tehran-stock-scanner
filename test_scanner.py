@@ -77,7 +77,7 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["breakout_stop_loss"] == 122.4
     assert plan["breakout_target_1"] == 128.4
     assert plan["breakout_target_2"] == 130.4
-    assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v2"
+    assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v3"
 
 
 def test_full_market_trade_audit_shortlist_keeps_thirty_indicator_frames():
@@ -90,7 +90,9 @@ def test_trade_plan_builds_independent_120_session_levels():
     for index in range(121):
         close = 100 + index * 0.1
         rows.append({"close": close, "high": close + 5, "low": close - 5, "ATR_14": 2.0})
-    rows[-1].update({"close": 120.0, "high": 999.0, "low": 1.0})
+    # Keep the latest bar's range normal: ATR includes the latest completed bar,
+    # while support/resistance must use only the preceding 120 sessions.
+    rows[-1].update({"close": 120.0, "high": 125.0, "low": 115.0})
     plan = build_trade_plan(pd.DataFrame(rows), lookback_sessions=120)
     assert plan is not None
     assert plan["lookback_sessions"] == 120
