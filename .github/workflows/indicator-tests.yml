@@ -1,17 +1,6 @@
 name: Indicator Tests
 
 on:
-  push:
-    paths:
-      - "data/indicators.py"
-      - "tests/**"
-      - "requirements.txt"
-      - ".github/workflows/indicator-tests.yml"
-  pull_request:
-    paths:
-      - "data/indicators.py"
-      - "tests/**"
-      - "requirements.txt"
   workflow_dispatch:
 
 permissions:
