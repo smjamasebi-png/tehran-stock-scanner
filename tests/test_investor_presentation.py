@@ -170,6 +170,47 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertEqual(result["charts_validated"], 1)
             self.assertEqual(result["charts_missing"], 0)
 
+    def test_investor_pack_uses_composite_rank_order_and_exports_third_targets(self):
+        base = {
+            "ins_code": "no-history", "close": 100.0, "score": 80.0,
+            "signal_quality_score": 85.0, "signal_quality_label": "high_heuristic",
+            "available_points": 100, "reasons": ["روند صعودی"], "unavailable": [],
+            "family_scores": {
+                "trend": {"score": 80}, "momentum": {"score": 75},
+                "participation": {"score": 70}, "trend_strength": {"score": 80},
+            },
+            "price_patterns": {"elliott": [], "classical": []},
+            "price_action": {"market_structure": {"trend": "bullish", "events": []}},
+            "fibonacci": {"retracements": []},
+            "trade_plan": {
+                "pullback_entry_status": "available",
+                "pullback_entry_low": 98, "pullback_entry_high": 99,
+                "pullback_stop_loss": 95, "pullback_target_1": 107,
+                "pullback_target_2": 111, "pullback_target_3": 115,
+                "pullback_reward_risk_target_1": 2, "pullback_reward_risk_target_2": 3,
+                "pullback_reward_risk_target_3": 4,
+                "breakout_trigger": 102, "breakout_retest_zone_low": 101,
+                "breakout_retest_zone_high": 103, "breakout_stop_loss": 97,
+                "breakout_target_1": 112, "breakout_target_2": 117,
+                "breakout_target_3": 122, "breakout_reward_risk_target_1": 2,
+                "breakout_reward_risk_target_2": 3, "breakout_reward_risk_target_3": 4,
+                "support_20": 94, "resistance_20": 104, "atr_14": 2,
+            },
+        }
+        rows = [
+            {**base, "symbol": "A", "ins_code": "A", "composite_score": 80, "composite_coverage_pct": 70},
+            {**base, "symbol": "B", "ins_code": "B", "composite_score": 95, "composite_coverage_pct": 80},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_investor_pack(pd.DataFrame(rows), {}, directory)
+            report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
+            self.assertLess(report.index("## رتبه 1: B"), report.index("## رتبه 2: A"))
+            self.assertIn("هدف۳ 122", report)
+            plans = pd.read_csv(result["trade_plans_file"])
+            self.assertIn("target3", plans.columns)
+            self.assertIn("pullback_target3", plans.columns)
+            self.assertEqual(plans.iloc[0]["symbol"], "B")
+
     def test_investor_paragraph_never_forces_elliott_count(self):
         candidate = {
             "symbol": "نمادآزمایشی", "close": 1000, "score": 75,
