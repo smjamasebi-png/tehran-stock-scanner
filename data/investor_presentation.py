@@ -802,7 +802,7 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
               if pullback else '<p><b>پولبک:</b> در این مقطع محدوده معتبر ندارد؛ ورود پولبکی صادر نشده است.</p>')
         breakout_status = plan.get("breakout_status", "unavailable")
         return f'''<section class="horizon">
-          <h4>{title} — مبنای سطوح: {esc(plan.get("lookback_sessions", "—"))} جلسه</h4><p class="decision">{esc(labels.get(decision, decision or "نامشخص"))}</p>
+          <h4>{title} — مبنای سطوح: {esc(plan.get("lookback_sessions", "—"))} جلسه؛ ATR{esc(plan.get("atr_period", "—"))}: {number(plan.get("atr_value"))}</h4><p class="decision">{esc(labels.get(decision, decision or "نامشخص"))}</p>
           {pb}
           <p><b>شکست:</b> ماشه {number(plan.get("breakout_trigger"))}؛ بازآزمایی {number(plan.get("breakout_retest_zone_low"))} تا {number(plan.get("breakout_retest_zone_high"))}؛ وضعیت {esc(breakout_status)}</p>
           <p><b>حد ضرر شکست:</b> {number(plan.get("breakout_stop_loss"))}
