@@ -394,10 +394,14 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
 
     plan = _obj(candidate.get("trade_plan"))
     levels = [
-        ("Entry/retest", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
-        ("Stop loss", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
-        ("Target 1", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
-        ("Target 2", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
+        ("Breakout retest", plan.get("breakout_retest_zone_low"), plan.get("breakout_retest_zone_high")),
+        ("Breakout stop", plan.get("breakout_stop_loss"), plan.get("breakout_stop_loss")),
+        ("Breakout target 1", plan.get("breakout_target_1_zone_low"), plan.get("breakout_target_1_zone_high")),
+        ("Breakout target 2", plan.get("breakout_target_2_zone_low"), plan.get("breakout_target_2_zone_high")),
+        ("Pullback entry", plan.get("pullback_entry_low"), plan.get("pullback_entry_high")),
+        ("Pullback stop", plan.get("pullback_stop_loss"), plan.get("pullback_stop_loss")),
+        ("Pullback target 1", plan.get("pullback_target_1_zone_low"), plan.get("pullback_target_1_zone_high")),
+        ("Pullback target 2", plan.get("pullback_target_2_zone_low"), plan.get("pullback_target_2_zone_high")),
     ]
     ax = axes[0, 0]
     for label, low, high in levels:
@@ -421,6 +425,18 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
             level = float(value)
             if math.isfinite(level) and level > 0:
                 ax.axhline(level, linestyle=style, linewidth=1.1, label=label)
+        except (TypeError, ValueError):
+            continue
+    for label, key in (
+        ("Support 20", "support_20"),
+        ("Resistance 20", "resistance_20"),
+        ("Breakout target 3", "breakout_target_3"),
+        ("Pullback target 3", "pullback_target_3"),
+    ):
+        try:
+            level = float(plan.get(key))
+            if math.isfinite(level) and level > 0:
+                ax.axhline(level, linestyle="--", linewidth=0.8, alpha=0.75, label=label)
         except (TypeError, ValueError):
             continue
     ax.legend(loc="best", fontsize=6, ncol=2)
@@ -583,10 +599,16 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         if fundamental else "تحلیل بنیادی/کدال در این اجرا اعمال نشده"
     )
     trade_text = (
-        f"شکست: ماشه {_fmt(plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(plan.get('breakout_retest_zone_low'),0)} تا {_fmt(plan.get('breakout_retest_zone_high'),0)}؛ "
-        f"حد ضرر {_fmt(plan.get('breakout_stop_loss'),0)}؛ اهداف {_fmt(plan.get('breakout_target_1_zone_low'),0)}–{_fmt(plan.get('breakout_target_1_zone_high'),0)} و "
-        f"{_fmt(plan.get('breakout_target_2_zone_low'),0)}–{_fmt(plan.get('breakout_target_2_zone_high'),0)}؛ "
-        f"RR هدف۱ {_fmt(plan.get('breakout_reward_risk_target_1'),2)} و هدف۲ {_fmt(plan.get('breakout_reward_risk_target_2'),2)}؛ وضعیت پولبک {plan.get('pullback_entry_status','نامشخص')}؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر"
+        f"پلن پولبک: وضعیت {plan.get('pullback_entry_status','نامشخص')}؛ ورود {_fmt(plan.get('pullback_entry_low'),0)} تا {_fmt(plan.get('pullback_entry_high'),0)}؛ "
+        f"حد ضرر {_fmt(plan.get('pullback_stop_loss'),0)}؛ هدف۱ {_fmt(plan.get('pullback_target_1_zone_low'),0)} تا {_fmt(plan.get('pullback_target_1_zone_high'),0)} "
+        f"(RR={_fmt(plan.get('pullback_reward_risk_target_1'),2)})؛ هدف۲ {_fmt(plan.get('pullback_target_2_zone_low'),0)} تا {_fmt(plan.get('pullback_target_2_zone_high'),0)} "
+        f"(RR={_fmt(plan.get('pullback_reward_risk_target_2'),2)})؛ هدف۳ {_fmt(plan.get('pullback_target_3'),0)} (RR={_fmt(plan.get('pullback_reward_risk_target_3'),2)}). "
+        f"پلن شکست: وضعیت {plan.get('breakout_status','نامشخص')}؛ ماشه {_fmt(plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(plan.get('breakout_retest_zone_low'),0)} تا {_fmt(plan.get('breakout_retest_zone_high'),0)}؛ "
+        f"حد ضرر {_fmt(plan.get('breakout_stop_loss'),0)}؛ هدف۱ {_fmt(plan.get('breakout_target_1_zone_low'),0)} تا {_fmt(plan.get('breakout_target_1_zone_high'),0)} "
+        f"(RR={_fmt(plan.get('breakout_reward_risk_target_1'),2)})؛ هدف۲ {_fmt(plan.get('breakout_target_2_zone_low'),0)} تا {_fmt(plan.get('breakout_target_2_zone_high'),0)} "
+        f"(RR={_fmt(plan.get('breakout_reward_risk_target_2'),2)})؛ هدف۳ {_fmt(plan.get('breakout_target_3'),0)} (RR={_fmt(plan.get('breakout_reward_risk_target_3'),2)}). "
+        f"حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)}؛ مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
+        "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
     ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
@@ -613,13 +635,23 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     """Write an investor-facing Markdown, JSON, CSV and one clear chart per top candidate."""
     root = Path(report_dir)
     root.mkdir(parents=True, exist_ok=True)
-    candidates = scored.head(20).to_dict("records") if scored is not None else []
+    ranked = scored.copy() if isinstance(scored, pd.DataFrame) else pd.DataFrame()
+    if not ranked.empty:
+        for column in ("score", "composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+            if column not in ranked.columns:
+                ranked[column] = np.nan
+            ranked[column] = pd.to_numeric(ranked[column], errors="coerce")
+        # Match the canonical top-20 candidate list: composite score first,
+        # then composite coverage, evidence coverage, and median turnover.
+        ranked["_investor_rank_score"] = ranked["composite_score"].fillna(ranked["score"])
+        sort_columns = ["_investor_rank_score", "composite_coverage_pct", "available_points", "median_turnover_20d"]
+        ranked = ranked.sort_values(sort_columns, ascending=[False] * len(sort_columns), kind="stable")
+    candidates = ranked.head(20).to_dict("records") if not ranked.empty else []
     lookback_rows, trade_horizon_rows, mtf_rows, trade_rows, paragraphs, charts, errors, indicator_rows, chart_missing = [], [], [], [], [], [], [], [], []
     for position, candidate in enumerate(candidates, start=1):
         candidate = dict(candidate)
-        current_rank = candidate.get("rank")
-        if current_rank is None or pd.isna(current_rank):
-            candidate["rank"] = position
+        # Assign ranks after canonical composite-score sorting above.
+        candidate["rank"] = position
         symbol = str(candidate.get("symbol", ""))
         code = str(candidate.get("ins_code", "")).strip()
         history = history_cache.get(code)
@@ -659,7 +691,16 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "breakout_trigger": plan.get("breakout_trigger"), "stop_loss": plan.get("breakout_stop_loss"),
             "target1_low": plan.get("breakout_target_1_zone_low"), "target1_high": plan.get("breakout_target_1_zone_high"),
             "target2_low": plan.get("breakout_target_2_zone_low"), "target2_high": plan.get("breakout_target_2_zone_high"),
+            "target3": plan.get("breakout_target_3"),
             "rr_target1": plan.get("breakout_reward_risk_target_1"), "rr_target2": plan.get("breakout_reward_risk_target_2"),
+            "rr_target3": plan.get("breakout_reward_risk_target_3"),
+            "pullback_entry_low": plan.get("pullback_entry_low"), "pullback_entry_high": plan.get("pullback_entry_high"),
+            "pullback_stop_loss": plan.get("pullback_stop_loss"),
+            "pullback_target1": plan.get("pullback_target_1"), "pullback_target2": plan.get("pullback_target_2"),
+            "pullback_target3": plan.get("pullback_target_3"),
+            "pullback_rr_target1": plan.get("pullback_reward_risk_target_1"),
+            "pullback_rr_target2": plan.get("pullback_reward_risk_target_2"),
+            "pullback_rr_target3": plan.get("pullback_reward_risk_target_3"),
             "support20": plan.get("support_20"), "resistance20": plan.get("resistance_20"),
             "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
