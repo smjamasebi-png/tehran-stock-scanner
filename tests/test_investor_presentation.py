@@ -333,5 +333,59 @@ class InvestorPresentationTests(unittest.TestCase):
         })
 
 
+    def test_trade_plan_csv_uses_horizon_levels_not_legacy_shared_plan(self):
+        dates = pd.bdate_range("2026-01-01", periods=80)
+        close = 100 + np.arange(80, dtype=float) * 0.1
+        history = pd.DataFrame({
+            "date": dates.strftime("%Y%m%d").astype(int),
+            "open": close - 0.2, "high": close + 1.0,
+            "low": close - 1.0, "close": close,
+            "volume": np.full(80, 100000.0),
+        })
+        candidate = {
+            "symbol": "TEST", "ins_code": "123", "rank": 1,
+            "close": float(close[-1]), "score": 75,
+            "signal_quality_score": 70, "signal_quality_label": "moderate_heuristic",
+            "available_points": 80, "reasons": [], "unavailable": [],
+            "trade_plan": {
+                "breakout_retest_zone_low": 50, "breakout_retest_zone_high": 55,
+                "breakout_stop_loss": 40, "breakout_target_3": 70,
+                "support_20": 45, "resistance_20": 60,
+            },
+            "trade_plan_by_horizon": {
+                "short_term_1_2w": {
+                    "breakout_status": "confirmed_close_required",
+                    "breakout_trigger": 110, "breakout_retest_zone_low": 108,
+                    "breakout_retest_zone_high": 112, "breakout_stop_loss": 100,
+                    "breakout_target_1": 130, "breakout_target_2": 140,
+                    "breakout_target_3": 150, "breakout_target_1_zone_low": 128,
+                    "breakout_target_1_zone_high": 132, "breakout_target_2_zone_low": 138,
+                    "breakout_target_2_zone_high": 142, "breakout_reward_risk_target_1": 2,
+                    "breakout_reward_risk_target_2": 3, "breakout_reward_risk_target_3": 4,
+                    "pullback_entry_status": "wait_for_deeper_pullback",
+                    "support_20": 90, "resistance_20": 105, "atr_14": 5,
+                },
+                "medium_term_3_6m": {
+                    "breakout_status": "confirmed_close_required",
+                    "breakout_trigger": 120, "breakout_retest_zone_low": 118,
+                    "breakout_retest_zone_high": 122, "breakout_stop_loss": 110,
+                    "breakout_target_1": 140, "breakout_target_2": 150,
+                    "breakout_target_3": 160, "support_120": 80, "resistance_120": 115,
+                    "pullback_entry_status": "unavailable",
+                },
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_investor_pack([candidate], {"123": history}, directory)
+            plans = pd.read_csv(result["trade_plans_file"])
+        self.assertEqual(plans.iloc[0]["entry_low"], 108)
+        self.assertEqual(plans.iloc[0]["stop_loss"], 100)
+        self.assertEqual(plans.iloc[0]["target3"], 150)
+        self.assertEqual(plans.iloc[0]["support20"], 90)
+        self.assertEqual(plans.iloc[0]["support120"], 80)
+        self.assertEqual(plans.iloc[0]["breakout_status"], "confirmed_close_required")
+
+
+
 if __name__ == "__main__":
     unittest.main()
