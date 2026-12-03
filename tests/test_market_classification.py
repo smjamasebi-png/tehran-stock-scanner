@@ -47,14 +47,34 @@ class Market3ClassificationTests(unittest.TestCase):
         self.assertEqual(len(unresolved), 1)
 
 
-    def test_unknown_g3_market_code_stays_unresolved_and_is_audited(self):
+    def test_g3_compensation_code_requires_exact_base_symbol_match(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCot": "G3", "cgrValCotTitle": "-'"}])
-        regular, tal, unresolved, audit = classify_market3_instruments(frame)
+        regular, tal, special, audit = classify_market3_instruments(frame)
         self.assertTrue(regular.empty)
         self.assertTrue(tal.empty)
-        self.assertEqual(len(unresolved), 1)
-        self.assertEqual(audit["unrecognized_market_group_codes"], ["G3"])
-        self.assertEqual(audit["unrecognized_market_group_code_symbols"], {"G3": ["نماد3"]})
+        self.assertEqual(len(special), 1)
+        self.assertEqual(special.iloc[0]["special_market_classification"], "unresolved_special_variant")
+        self.assertIn("G3", audit["compensation_market_group_codes"])
+        self.assertEqual(audit["unresolved_special_variant_count"], 1)
+
+    def test_suffix_variants_with_exact_base_match_are_separated(self):
+        frame = pd.DataFrame([
+            {"symbol": "نماد", "cgrValCot": "N1"},
+            {"symbol": "نماد2", "cgrValCot": ""},
+            {"symbol": "نماد3", "cgrValCot": "F3"},
+            {"symbol": "نماد4", "cgrValCot": "B1"},
+            {"symbol": "کاذر3", "cgrValCot": "G3"},
+        ])
+        regular, tal, special, audit = classify_market3_instruments(frame)
+        self.assertEqual(regular["symbol"].tolist(), ["نماد"])
+        self.assertEqual(tal["symbol"].tolist(), ["کاذر3"])
+        by_symbol = dict(zip(special["symbol"], special["special_market_classification"]))
+        self.assertEqual(by_symbol["نماد2"], "odd_lot_variant")
+        self.assertEqual(by_symbol["نماد3"], "compensation_market_variant")
+        self.assertEqual(by_symbol["نماد4"], "block_trade_variant")
+        self.assertEqual(audit["odd_lot_variant_count"], 1)
+        self.assertEqual(audit["compensation_market_variant_count"], 1)
+        self.assertEqual(audit["block_trade_variant_count"], 1)
 
     def test_third_market_title_is_not_misclassified_by_exchange_name(self):
         frame = pd.DataFrame([{"symbol": "نماد3", "cgrValCotTitle": "بازار سوم فرابورس"}])
