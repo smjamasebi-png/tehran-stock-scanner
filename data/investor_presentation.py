@@ -767,6 +767,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "rr_target1": plan.get("breakout_reward_risk_target_1"), "rr_target2": plan.get("breakout_reward_risk_target_2"),
             "rr_target3": plan.get("breakout_reward_risk_target_3"),
             "pullback_target3": plan.get("pullback_target_3"),
+            "pullback_rr_target3": plan.get("pullback_reward_risk_target_3"),
             "short_term_plan": json.dumps(horizon_plans.get("short_term_1_2w"), ensure_ascii=False) if horizon_plans.get("short_term_1_2w") else None,
             "medium_term_plan": json.dumps(horizon_plans.get("medium_term_3_6m"), ensure_ascii=False) if horizon_plans.get("medium_term_3_6m") else None,
             "canceled_rows": volume_audit.get("canceled_rows"),
