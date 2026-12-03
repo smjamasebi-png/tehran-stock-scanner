@@ -80,6 +80,11 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v2"
 
 
+def test_full_market_trade_audit_shortlist_keeps_thirty_indicator_frames():
+    assert scanner.SCAN_WORKERS == 1
+    assert scanner.VOLUME_AUDIT_TOP_N == 30
+
+
 def test_trade_plan_builds_independent_120_session_levels():
     rows = []
     for index in range(121):
