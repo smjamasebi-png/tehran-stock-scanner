@@ -1207,8 +1207,7 @@ def main():
                 )
             except Exception as exc:
                 print(
-                    f"SYMBOL_SCAN_ERROR: index={index} | {type(exc).__name__}: {exc} | "
-                    f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                    f"SYMBOL_SCAN_ERROR: index={index} | {type(exc).__name__}: {exc}",
                     flush=True,
                 )
                 result = {
@@ -1230,8 +1229,7 @@ def main():
                 remaining = (total - completed) / rate if rate > 0 else 0
                 print(
                     f"INDICATOR_CACHE: retained={retained_frames} pruned={pruned_frames} "
-                    f"limit={VOLUME_AUDIT_TOP_N} gc_collected={collected_objects} "
-                    f"memory={json.dumps(_memory_snapshot_mb(), ensure_ascii=False)}",
+                    f"limit={VOLUME_AUDIT_TOP_N} gc_collected={collected_objects}",
                     flush=True,
                 )
                 print(
