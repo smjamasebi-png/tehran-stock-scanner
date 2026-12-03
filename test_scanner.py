@@ -343,6 +343,21 @@ def test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile():
     assert result["score"] == initial["score"]
 
 
+def test_verified_trade_audit_restores_volume_expansion_after_conservative_initial_score():
+    indicators = _complete_audit_indicators(150)
+    conservative = score_latest_signal(indicators, excluded_rules={"volume_expansion"})
+    result = {"ins_code": "123", "_indicators": indicators, **conservative}
+    rows = [{"nTran": 1, "qTitTran": 150, "canceled": 0}]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    verified = score_latest_signal(indicators)
+    assert result["volume_audit_status"] == "verified"
+    assert result["volume_rule_included"] is True
+    assert result["score"] == verified["score"]
+    assert result["available_points"] == verified["available_points"]
+    assert result["signal_quality_score"] == verified["signal_quality_score"]
+
+
 def test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match():
     indicators = _complete_audit_indicators(150)
     initial = score_latest_signal(indicators)
