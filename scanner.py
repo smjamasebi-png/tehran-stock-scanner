@@ -138,20 +138,25 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
 
 
 def split_tal_instruments(instruments: pd.DataFrame):
-    """Split regular, explicitly confirmed TAL, and unresolved market-3 rows."""
+    """Split regular shares, user-confirmed TAL, and special trading variants."""
     return classify_market3_instruments(instruments)
 
 
 def count_instrument_universes(instruments: pd.DataFrame) -> dict:
-    """Count instrument families without assuming every suffix-3 row is TAL."""
+    """Count regular shares and special suffix variants without double-counting."""
     yval = pd.to_numeric(instruments["yVal"], errors="coerce")
     common = instruments.loc[yval == COMMON_STOCK_YVAL].copy()
-    regular, tal, unresolved, _ = classify_market3_instruments(common)
+    regular, tal, special, audit = classify_market3_instruments(common)
     return {
         "common_stocks": int(len(common)),
         "regular_common_stocks": int(len(regular)),
         "tal_market_instruments": int(len(tal)),
-        "unresolved_suffix3_common_stocks": int(len(unresolved)),
+        "special_market_variants": int(len(special)),
+        "odd_lot_variants": int(audit.get("odd_lot_variant_count", 0)),
+        "compensation_market_variants": int(audit.get("compensation_market_variant_count", 0)),
+        "block_trade_variants": int(audit.get("block_trade_variant_count", 0)),
+        "unresolved_special_market_variants": int(audit.get("unresolved_special_variant_count", 0)),
+        "unresolved_suffix3_common_stocks": int(audit.get("unresolved_suffix3_count", 0)),
         "rights": int((yval == RIGHTS_YVAL).sum()),
         "facility_rights": int((yval == FACILITY_RIGHT_YVAL).sum()),
         "fund_units": int((yval == FUND_UNIT_YVAL).sum()),
@@ -1112,15 +1117,35 @@ def main():
     common_stock_universe = all_instruments[
         all_instruments["yVal"] == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
-    market, tal_market, unresolved_market3, market3_audit = split_tal_instruments(common_stock_universe)
+    market, tal_market, special_market_variants, market3_audit = split_tal_instruments(common_stock_universe)
     market3_audit["metadata_enrichment"] = market3_metadata_audit
     market = market.reset_index(drop=True)
     tal_market = tal_market.reset_index(drop=True)
-    unresolved_market3 = unresolved_market3.reset_index(drop=True)
+    special_market_variants = special_market_variants.reset_index(drop=True)
+    unresolved_market3 = special_market_variants[
+        special_market_variants.get(
+            "special_market_classification", pd.Series(index=special_market_variants.index, dtype=str)
+        ).isin(["suffix3_variant_subtype_unverified", "unresolved_special_variant"])
+    ].copy()
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     market.to_csv(REPORT_DIR / "regular_common_stocks.csv", index=False, encoding="utf-8-sig")
     tal_market.to_csv(REPORT_DIR / "confirmed_tal_instruments.csv", index=False, encoding="utf-8-sig")
-    unresolved_market3.to_csv(REPORT_DIR / "unclassified_suffix3_instruments.csv", index=False, encoding="utf-8-sig")
+    special_market_variants.to_csv(REPORT_DIR / "special_market_variants.csv", index=False, encoding="utf-8-sig")
+    special_market_variants[special_market_variants["special_market_classification"] == "odd_lot_variant"].to_csv(
+        REPORT_DIR / "odd_lot_variants.csv", index=False, encoding="utf-8-sig"
+    )
+    special_market_variants[special_market_variants["special_market_classification"] == "compensation_market_variant"].to_csv(
+        REPORT_DIR / "compensation_market_variants.csv", index=False, encoding="utf-8-sig"
+    )
+    special_market_variants[special_market_variants["special_market_classification"] == "block_trade_variant"].to_csv(
+        REPORT_DIR / "block_trade_variants.csv", index=False, encoding="utf-8-sig"
+    )
+    unresolved_market3.to_csv(REPORT_DIR / "unresolved_special_market_variants.csv", index=False, encoding="utf-8-sig")
+    unresolved_market3[unresolved_market3.get(
+        "symbol", pd.Series(index=unresolved_market3.index, dtype=str)
+    ).astype(str).str.endswith("3")].to_csv(
+        REPORT_DIR / "unclassified_suffix3_instruments.csv", index=False, encoding="utf-8-sig"
+    )
     (REPORT_DIR / "market3_classification_audit.json").write_text(
         json.dumps(market3_audit, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -1133,7 +1158,13 @@ def main():
     print("Instrument universes:", json.dumps(universe_counts, ensure_ascii=False), flush=True)
     print(f"Regular common stocks queued for technical scoring: {len(market)}")
     print(f"Confirmed TAL instruments isolated from regular scoring: {len(tal_market)}")
-    print(f"Unclassified suffix-3 instruments excluded pending metadata: {len(unresolved_market3)}")
+    print(
+        "SPECIAL_MARKET_VARIANTS:",
+        json.dumps(market3_audit, ensure_ascii=False),
+        flush=True,
+    )
+    print(f"Special trading variants kept separate from regular scoring: {len(special_market_variants)}")
+    print(f"Unresolved special variants withheld from scoring: {len(unresolved_market3)}")
     print("MARKET3_CLASSIFICATION_AUDIT:", json.dumps(market3_audit, ensure_ascii=False), flush=True)
     print("FIXED_FUND_UNIVERSE_STATUS:", json.dumps(fund_universe_filter, ensure_ascii=False), flush=True)
     print(f"Target funds queued (equity/leveraged/saffron): {len(funds)} of {len(all_funds)}")
@@ -1530,7 +1561,7 @@ def main():
     report["summary"]["fund_universe_filter"] = fund_universe_filter
     report["summary"]["market3_classification"] = {
         key: value for key, value in market3_audit.items()
-        if key not in {"confirmed_tal_symbols", "unresolved_suffix3_symbols"}
+        if key not in {"confirmed_tal_symbols", "special_market_variant_symbols", "unresolved_suffix3_symbols"}
     }
     report["summary"]["marketwatch_source"] = (
         str(all_instruments["marketwatch_source"].dropna().iloc[0])
