@@ -90,7 +90,10 @@ class InvestorPresentationTests(unittest.TestCase):
             plans = pd.read_csv(result["trade_plans_file"])
             self.assertIn("medium_term_plan", plans.columns)
             self.assertIn("canceled_rows", plans.columns)
+            self.assertIn("ntran_collision_groups", plans.columns)
+            self.assertIn("volume_complete", plans.columns)
             self.assertEqual(plans.iloc[0]["canceled_rows"], 2)
+            self.assertEqual(plans.iloc[0]["ntran_collision_groups"], 0)
 
     def test_dashboard_reports_daily_weekly_monthly_ohlc_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
