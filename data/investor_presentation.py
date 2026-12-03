@@ -170,6 +170,25 @@ def _obj(value):
     return {}
 
 
+def _safe_horizon_plan(value):
+    """Do not expose stale pullback levels unless the scenario is available."""
+    if not isinstance(value, dict):
+        return {}
+    plan = dict(value)
+    if plan.get("pullback_entry_status") != "available":
+        for key in (
+            "pullback_entry_low", "pullback_entry_high", "pullback_stop_loss",
+            "pullback_target_1", "pullback_target_1_zone_low",
+            "pullback_target_1_zone_high", "pullback_target_2",
+            "pullback_target_2_zone_low", "pullback_target_2_zone_high",
+            "pullback_target_3", "pullback_risk_per_share",
+            "pullback_reward_risk_target_1", "pullback_reward_risk_target_2",
+            "pullback_reward_risk_target_3",
+        ):
+            plan[key] = None
+    return plan
+
+
 def _fmt(value, digits=1):
     try:
         x = float(value)
@@ -454,6 +473,8 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
         ("Resistance 20", "resistance_20"),
         ("Pullback target 3", "pullback_target_3"),
     ):
+        if key == "pullback_target_3" and plan.get("pullback_entry_status") != "available":
+            continue
         try:
             level = float(plan.get(key))
             if math.isfinite(level) and level > 0:
@@ -528,7 +549,11 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     advanced = _obj(candidate.get("advanced_analysis"))
     fundamental = _obj(candidate.get("fundamental_analysis"))
     plan = _obj(candidate.get("trade_plan"))
-    horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+    raw_horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+    horizon_plans = {
+        key: _safe_horizon_plan(value)
+        for key, value in raw_horizon_plans.items()
+    }
     volume_audit = _obj(candidate.get("volume_audit"))
     indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     elliott = patterns.get("elliott") or []
@@ -737,6 +762,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
     lookback_rows, trade_horizon_rows, mtf_rows, trade_rows, paragraphs, charts, errors, indicator_rows, chart_missing = [], [], [], [], [], [], [], [], []
     for position, candidate in enumerate(candidates, start=1):
         candidate = dict(candidate)
+        raw_plans = _obj(candidate.get("trade_plan_by_horizon"))
+        candidate["trade_plan_by_horizon"] = {
+            key: _safe_horizon_plan(value)
+            for key, value in raw_plans.items()
+        }
         current_rank = candidate.get("rank")
         if current_rank is None or pd.isna(current_rank):
             candidate["rank"] = position
