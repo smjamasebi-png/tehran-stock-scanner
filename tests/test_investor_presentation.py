@@ -10,7 +10,7 @@ from data.investor_presentation import (
     _score_technical_lookbacks, _score_trade_horizons,
     _score_multi_timeframe_structure, _horizon_score, _paragraph,
     _indicator_snapshot, _indicator_interpretation, _draw_candles, _render_dashboard,
-    generate_investor_pack,
+    generate_investor_pack, _render_mobile_investor_html,
 )
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
@@ -343,6 +343,41 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn(result["elliott_diagnostics"]["status"], {
             "candidate_found", "no_valid_recent_impulse_count"
         })
+
+
+    def test_mobile_html_report_contains_cards_both_horizons_and_chart(self):
+        import tempfile
+        from pathlib import Path
+        candidate = {
+            "rank": 1, "symbol": "TEST", "close": 1234, "score": 82.5,
+            "signal_quality_score": 88.0, "reasons": ["روند صعودی"],
+            "family_scores": {"trend": {"score": 80}},
+            "trade_plan_by_horizon": {
+                "short_term_1_2w": {"pullback_entry_status": "unavailable",
+                    "breakout_trigger": 1250, "breakout_retest_zone_low": 1240,
+                    "breakout_retest_zone_high": 1250, "breakout_stop_loss": 1200,
+                    "breakout_target_1": 1300, "breakout_target_2": 1350,
+                    "breakout_target_3": 1400, "support_20": 1180, "resistance_20": 1250},
+                "medium_term_3_6m": {"pullback_entry_status": "unavailable",
+                    "breakout_trigger": 1400, "breakout_retest_zone_low": 1380,
+                    "breakout_retest_zone_high": 1400, "breakout_stop_loss": 1300,
+                    "breakout_target_1": 1500, "breakout_target_2": 1600,
+                    "breakout_target_3": 1700, "support_120": 1100, "resistance_120": 1400},
+            },
+        }
+        row = {"symbol": "TEST", "overall_entry_decision": "wait_for_entry_confirmation",
+               "medium_term_overall_decision": "wait_for_entry_confirmation",
+               "volume_audit_status": "verified", "buy_now": False}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "mobile.html"
+            _render_mobile_investor_html([candidate], [row],
+                [{"symbol": "TEST", "path": "charts/TEST.png"}], target)
+            content = target.read_text(encoding="utf-8")
+            self.assertIn("برنامه کوتاه‌مدت", content)
+            self.assertIn("برنامه میان‌مدت", content)
+            self.assertIn("charts/TEST.png", content)
+            self.assertIn("دلایل تکنیکال", content)
+            self.assertIn("ممیزی حجم", content)
 
 
 if __name__ == "__main__":
