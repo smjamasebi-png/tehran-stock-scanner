@@ -1,6 +1,16 @@
 name: PR Regression Tests
 
 on:
+  push:
+    branches:
+      - integration/investor-complete-v2
+    paths:
+      - 'scanner.py'
+      - 'data/**'
+      - 'test_scanner.py'
+      - 'tests/**'
+      - 'requirements.txt'
+      - '.github/workflows/pr-regression-tests.yml'
   workflow_dispatch:
     inputs:
       scanner_ref:
