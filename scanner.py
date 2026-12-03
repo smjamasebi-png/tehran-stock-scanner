@@ -36,6 +36,7 @@ from data.candidate_lists import build_candidate_lists
 from data.composite_scoring import calculate_composite_score
 from data.historical_analysis import apply_inferred_price_adjustments, analyze_history_horizons
 from data.chart_reports import generate_chart_pack
+from data.investor_presentation import generate_investor_pack
 
 
 MIN_HISTORY = 60
@@ -1236,6 +1237,60 @@ def main():
         "failed": stock_chart_report["charts_failed"],
         "manifest": stock_chart_report["manifest_json"],
     }, ensure_ascii=False), flush=True)
+
+    # Build a separate investor-ready top-20 package from fresh validated
+    # daily histories. The compact 120-session ranking cache is insufficient
+    # for multi-year weekly/monthly technical context.
+    investor_chart_history_cache = {}
+    investor_history_errors = []
+    investor_candidates = scored.head(TOP_N).to_dict("records")
+    for candidate in investor_candidates:
+        code = str(candidate.get("ins_code", "")).strip()
+        symbol = str(candidate.get("symbol", code))
+        if not code:
+            investor_history_errors.append({"symbol": symbol, "error": "missing_ins_code"})
+            continue
+        try:
+            print(f"INVESTOR_CHART_HISTORY_START: {symbol}", flush=True)
+            raw_history = get_daily_history(code, pause=0, preserve_invalid=True)
+            valid_history, history_audit = prepare_valid_history(raw_history)
+            if len(valid_history) >= MIN_HISTORY:
+                investor_chart_history_cache[code] = calculate_indicators(valid_history)
+            else:
+                investor_history_errors.append({
+                    "symbol": symbol, "records": int(len(valid_history)),
+                    "error": "insufficient_valid_history",
+                })
+        except Exception as exc:
+            investor_history_errors.append({
+                "symbol": symbol, "error": f"{type(exc).__name__}: {exc}",
+            })
+        finally:
+            print(f"INVESTOR_CHART_HISTORY_END: {symbol}", flush=True)
+
+    report["summary"]["investor_chart_history_recovery"] = {
+        "requested": len(investor_candidates),
+        "recovered": len(investor_chart_history_cache),
+        "unavailable": len(investor_history_errors),
+        "errors": investor_history_errors,
+    }
+    print("INVESTOR_CHART_HISTORY_RECOVERY:", json.dumps(
+        report["summary"]["investor_chart_history_recovery"], ensure_ascii=False
+    ), flush=True)
+
+    investor_pack = generate_investor_pack(
+        scored, investor_chart_history_cache, REPORT_DIR
+    )
+    report["summary"]["investor_pack"] = investor_pack
+    print("INVESTOR PRESENTATION PACK:", json.dumps(
+        investor_pack, ensure_ascii=False
+    ), flush=True)
+    narrative_path = REPORT_DIR / "investor_stock_paragraphs.md"
+    if narrative_path.exists():
+        print("\\nDETAILED TECHNICAL RATIONALE — TOP 20", flush=True)
+        print(narrative_path.read_text(encoding="utf-8"), flush=True)
+    else:
+        print("DETAILED TECHNICAL RATIONALE UNAVAILABLE", flush=True)
 
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
