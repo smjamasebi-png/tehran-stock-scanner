@@ -776,7 +776,16 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     # Keep an untouched copy for JSON: the CSV view below stringifies
     # list/dict columns, which must not erase structured report fields.
-    summary_display = scored.head(TOP_N).copy()
+    summary_display = scored.copy()
+    if not summary_display.empty:
+        for column in ("score", "composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+            if column not in summary_display.columns:
+                summary_display[column] = np.nan
+            summary_display[column] = pd.to_numeric(summary_display[column], errors="coerce")
+        summary_display["_ranking_score"] = summary_display["composite_score"].fillna(summary_display["score"])
+        sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"]
+        summary_display = summary_display.sort_values(sort_columns, ascending=[False] * len(sort_columns), kind="stable").head(TOP_N).copy()
+        summary_display.insert(0, "rank", range(1, len(summary_display) + 1))
     display = summary_display.copy()
 
     if not display.empty:
@@ -787,7 +796,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             lambda value: json.dumps(value, ensure_ascii=False)
             if isinstance(value, dict) else ""
         )
-        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "live_quote", "history_horizons", "adjustment_audit", "audit"):
+        for pattern_column in ("price_patterns", "price_action", "fibonacci", "divergences", "advanced_analysis", "fundamental_analysis", "money_flow", "codal", "live_quote", "history_horizons", "adjustment_audit", "audit", "trade_plan_by_horizon"):
             if pattern_column in display:
                 display[pattern_column] = display[pattern_column].apply(
                     lambda value: json.dumps(value, ensure_ascii=False)
@@ -828,6 +837,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
     }
     for _, row in summary_display.iterrows():
         item = {
+            "rank": int(row.get("rank", 0)),
             "symbol": str(row["symbol"]),
             "ins_code": str(row.get("ins_code", "")),
             "date": int(row["date"]),
@@ -841,6 +851,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "available_points": int(row["available_points"]),
             "reasons": row["reasons"] if isinstance(row["reasons"], list) else [],
             "trade_plan": row["trade_plan"] if isinstance(row["trade_plan"], dict) else None,
+            "trade_plan_by_horizon": row.get("trade_plan_by_horizon") if isinstance(row.get("trade_plan_by_horizon"), dict) else {},
             "volume_audit_status": row.get("volume_audit_status", "not_checked"),
             "volume_audit": row.get("volume_audit"),
             "volume_rule_included": row.get("volume_rule_included"),
