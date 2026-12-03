@@ -13,7 +13,7 @@ import pandas as pd
 
 import struct
 
-PNG_SIGNATURE = b"\\x89PNG\\r\\n\\x1a\\n"
+PNG_SIGNATURE = bytes([137, 80, 78, 71, 13, 10, 26, 10])
 
 
 def validate_png_file(path: str | Path) -> dict:
