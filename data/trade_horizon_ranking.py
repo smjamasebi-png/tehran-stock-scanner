@@ -44,7 +44,7 @@ def _finite(value):
         return None
 
 
-def score_horizon(history: pd.DataFrame, spec: dict) -> dict:
+def score_horizon(history: pd.DataFrame, spec: dict, include_volume: bool = True) -> dict:
     """Score one history window using price-vs-SMA, momentum and optional volume."""
     if not isinstance(history, pd.DataFrame) or history.empty or "close" not in history:
         return {"status": "no_history", "score": None, "bars": 0, "coverage_pct": 0.0}
@@ -100,7 +100,7 @@ def score_horizon(history: pd.DataFrame, spec: dict) -> dict:
 
     volume_ratio = None
     volume_score = None
-    if "volume" in frame:
+    if include_volume and "volume" in frame:
         volume = pd.to_numeric(frame["volume"], errors="coerce").clip(lower=0)
         recent_volume = _finite(volume.iloc[-1])
         median_volume = _finite(volume.tail(min(20, len(volume))).median())
@@ -128,6 +128,10 @@ def score_horizon(history: pd.DataFrame, spec: dict) -> dict:
         "momentum_score": round(float(momentum_score), 2),
         "volume_score": round(float(volume_score), 2) if volume_score is not None else None,
         "volume_ratio": round(float(volume_ratio), 3) if volume_ratio is not None else None,
+        "volume_evidence_status": (
+            "included_verified" if volume_score is not None and include_volume
+            else "excluded_unverified_or_unavailable"
+        ),
         "annualized_volatility_pct": round(annualized_volatility, 2) if annualized_volatility is not None else None,
         "trend_checks": trend_checks,
         "calibration": "uncalibrated_diagnostic_not_probability",
@@ -170,7 +174,8 @@ def build_trade_horizon_rankings(
         for candidate in records:
             code = str(candidate.get("ins_code", "") or "").strip()
             history = history_cache.get(code) if isinstance(history_cache, dict) else None
-            metrics = score_horizon(history, spec)
+            verified_volume = str(candidate.get("volume_audit_status", "")).strip().lower() == "verified"
+            metrics = score_horizon(history, spec, include_volume=verified_volume)
             plan = _trade_plan_fields(candidate.get("trade_plan"))
             rows.append({
                 "symbol": str(candidate.get("symbol", code)),
@@ -186,6 +191,7 @@ def build_trade_horizon_rankings(
                 "momentum_score": metrics.get("momentum_score"),
                 "volume_score": metrics.get("volume_score"),
                 "volume_ratio": metrics.get("volume_ratio"),
+                "volume_evidence_status": metrics.get("volume_evidence_status", "excluded_unverified_or_unavailable"),
                 "annualized_volatility_pct": metrics.get("annualized_volatility_pct"),
                 "technical_score": _finite(candidate.get("score")),
                 "composite_score": _finite(candidate.get("composite_score")),

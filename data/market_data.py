@@ -5,6 +5,7 @@ import time
 
 import json
 import threading
+from urllib.parse import quote
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -208,6 +209,37 @@ def get_market_watch(instrument_types=(300,)):
     return df.reset_index(drop=True)
 
 
+
+def get_instrument_info(ins_code):
+    """Fetch metadata for one exact TSETMC instrument code."""
+    code = str(ins_code).strip()
+    if not code.isdigit():
+        raise ValueError("ins_code must contain only digits")
+    url = f"{BASE_URL}/Instrument/GetInstrumentInfo/{code}"
+    response = _http_get(url, timeout=(4, 8), endpoint="instrument_info", instrument=code)
+    response.raise_for_status()
+    payload = response.json()
+    info = payload.get("instrumentInfo") if isinstance(payload, dict) else None
+    if not isinstance(info, dict):
+        raise ValueError("TSETMC instrumentInfo is missing or malformed")
+    return info
+
+
+def get_instrument_search(query):
+    """Search TSETMC instruments by exact ticker text; caller must verify insCode."""
+    encoded_query = quote(str(query).strip(), safe="")
+    url = f"{BASE_URL}/Instrument/GetInstrumentSearch/{encoded_query}"
+    response = _http_get(
+        url, timeout=(3, 6), endpoint="instrument_search", instrument=query
+    )
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("instrumentSearch", []) if isinstance(payload, dict) else []
+    if not isinstance(rows, list):
+        raise ValueError("TSETMC instrumentSearch is not a list.")
+    return rows
+
+
 def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
     """دریافت و پاک‌سازی سابقه قیمت روزانه یک نماد"""
 
@@ -403,3 +435,26 @@ def get_corporate_action_events():
         "instrument_count": len(index),
         "errors": errors,
     }
+
+
+
+def get_closing_price_info(ins_code):
+    """Fetch the authoritative per-instrument closing/last-trade snapshot.
+
+    MarketWatch has intermittently returned zero pDrCotVal for actively
+    traded shares. This endpoint is used as a bounded fallback, and callers
+    must still validate the returned instrument/date/prices before use.
+    """
+    code = str(ins_code).strip()
+    if not code.isdigit():
+        raise ValueError("ins_code must contain only digits")
+    url = f"{BASE_URL}/ClosingPrice/GetClosingPriceInfo/{code}"
+    response = _http_get(
+        url, timeout=(5, 12), endpoint="closing_price_info", instrument=code
+    )
+    response.raise_for_status()
+    payload = response.json()
+    info = payload.get("closingPriceInfo") if isinstance(payload, dict) else None
+    if not isinstance(info, dict):
+        raise ValueError("TSETMC closingPriceInfo is missing or malformed")
+    return info
