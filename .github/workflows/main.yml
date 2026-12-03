@@ -2,11 +2,16 @@ name: Tehran Stock Scanner
 
 on:
   workflow_dispatch:
+  # Tehran market trading days: Saturday through Wednesday.
+  # GitHub cron is UTC; 09:15 UTC = 12:45 Tehran time.
+  schedule:
+    - cron: '15 9 * * 0-3,6'
 
-# Avoid duplicate full-market scans competing for TSETMC requests.
+# A scheduled scan and a manual scan share one queue.
+# Never run two full scans at the same time; do not cancel an active scan.
 concurrency:
   group: tehran-stock-scanner-v6-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
