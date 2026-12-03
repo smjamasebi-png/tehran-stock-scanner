@@ -2,12 +2,18 @@ name: Full Market Regression Scan
 
 on:
   workflow_dispatch:
+    inputs:
+      scanner_ref:
+        description: "Branch or commit to scan"
+        required: true
+        default: "integration/final-audit-main-sync"
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: full-market-regression-${{ github.event.pull_request.number || github.ref }}
+  group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,8 +30,14 @@ jobs:
       VECLIB_MAXIMUM_THREADS: "1"
       BLIS_NUM_THREADS: "1"
     steps:
-      - name: Checkout tested pull request
+      - name: Checkout selected scanner ref
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.scanner_ref || github.ref }}
+      - name: Record tested revision
+        run: |
+          echo "TESTED_REF=${{ inputs.scanner_ref || github.ref }}"
+          git log -1 --format="TESTED_SHA=%H"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -38,14 +50,10 @@ jobs:
           python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 --upgrade pip
           python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
       - name: Run deterministic regression tests
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           python -u test_scanner.py
-          python -u -m unittest discover -s tests -p "test_fund_universe.py"
-          python -u -m unittest discover -s tests -p "test_trade_horizon_ranking.py"
-          python -u -m unittest discover -s tests -p "test_market_classification.py"
-          python -u -m unittest discover -s tests -p "test_market3_metadata.py"
-          python -u -m unittest discover -s tests -p "test_chart_reports.py"
+          python -u -m unittest discover -s tests
       - name: Probe TSETMC market watch
         timeout-minutes: 2
         run: |
@@ -59,7 +67,7 @@ jobs:
           bytes=$(wc -c < /tmp/marketwatch.txt)
           echo "TSETMC HTTP ${status}; response bytes ${bytes}"
           if [ "${status}" != "200" ]; then
-            echo "::warning::TSETMC probe returned HTTP ${status}; scanner will continue and record endpoint diagnostics."
+            echo "::warning::TSETMC probe returned HTTP ${status}; scanner will record endpoint diagnostics."
           fi
       - name: Run full market scanner (30-minute cap)
         timeout-minutes: 30
