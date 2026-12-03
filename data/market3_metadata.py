@@ -40,7 +40,10 @@ def enrich_market3_metadata(instruments: pd.DataFrame, lookup):
         symbol = normalize_text(row.get("symbol", "")).replace(" ", "")
         if not symbol.endswith("3"):
             continue
-        if _has_metadata_value(row.get("cgrValCotTitle", "")) or _has_metadata_value(row.get("cgrValCot", "")):
+        # A partial record is still incomplete: recover a missing title when
+        # the group code exists, and recover a missing code when the title exists.
+        # Skip only when both classification fields are already populated.
+        if _has_metadata_value(row.get("cgrValCotTitle", "")) and _has_metadata_value(row.get("cgrValCot", "")):
             audit["skipped_existing_metadata"] += 1
             continue
         ins_code = str(row.get("ins_code", "")).strip()
