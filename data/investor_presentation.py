@@ -712,6 +712,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         mtf_rows.append({"symbol": symbol, "ins_code": code, **mtf_structure})
         paragraphs.append(_paragraph(candidate, technical_windows, trade_horizons, mtf_structure))
         plan = _obj(candidate.get("trade_plan"))
+        horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+        volume_audit = _obj(candidate.get("volume_audit"))
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
@@ -772,6 +774,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "candidate_count": len(candidates),
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": "investor_charts/",
+        "trade_plan_horizons": ["short_term_1_2w", "medium_term_3_6m"],
         "technical_lookback_labels": [x[0] for x in TECHNICAL_LOOKBACK_SPECS],
         "trade_horizons": [{"key": x[0], "label": x[1], "daily_bars": x[2]} for x in TRADE_HORIZON_SPECS],
         "multi_timeframe_structure_file": "investor_multi_timeframe_structure.csv",
@@ -790,7 +793,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "limitations": [
             "Corporate-action adjustment remains unverified for long historical comparisons.",
             "Fundamental and Codal analysis is intentionally deferred to a later development phase.",
-            "Block-trade assessment and canceled-trade reconciliation are intentionally deferred to a later development phase and are not executed in this version.",
+            "Canceled/unknown/duplicate trade-row reconciliation is performed for the expanded top-30 shortlist; block-trade assessment remains separate and is not inferred from regular trades.",
             "Risk/reward references are conditional and not executable orders until entry confirmation.",
             "Walk-forward backtesting is not executed in this scan; the research module exists but has not yet been integrated into the investor report.",
         ],
