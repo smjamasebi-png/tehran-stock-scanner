@@ -1043,13 +1043,12 @@ def main():
     shortlist_indices = initial_scored.head(TOP_N).index.tolist()
 
     # Refresh only the top technical shortlist from the per-instrument endpoint.
-    # Technical scoring remains based on daily history; close is never substituted for last.
-    live_quote_rows = []
-    for index in shortlist_indices:
+    # Technical scoring remains based on daily history; live quotes never replace it.
+    def fetch_live_quote(index):
         item = results[index]
         quote = {
             "symbol": item.get("symbol"),
-            "ins_code": item.get("ins_code"),
+            "ins_code": str(item.get("ins_code", "")).strip(),
             "live_quote_status": "unavailable",
             "live_last": None,
             "live_close": None,
@@ -1060,17 +1059,55 @@ def main():
             "live_quote_error": None,
         }
         try:
-            info = get_closing_price_info(item.get("ins_code"))
+            if not quote["ins_code"].isdigit():
+                raise ValueError("Instrument code is missing or invalid")
+            info = get_closing_price_info(quote["ins_code"])
+            returned_code = str(
+                info.get("insCode")
+                or (info.get("instrument") or {}).get("insCode", "")
+            ).strip()
+            if returned_code and returned_code != quote["ins_code"]:
+                raise ValueError(
+                    f"Instrument identity mismatch: requested={quote['ins_code']} returned={returned_code}"
+                )
+            if not returned_code:
+                quote["live_quote_status"] = "identity_unverified"
+                raise ValueError("Response does not contain an instrument identity; quote not certified")
+
             last_value = pd.to_numeric(pd.Series([info.get("pDrCotVal")]), errors="coerce").iloc[0]
             close_value = pd.to_numeric(pd.Series([info.get("pClosing")]), errors="coerce").iloc[0]
             quote_date = pd.to_numeric(pd.Series([info.get("dEven")]), errors="coerce").iloc[0]
+            expected_date = pd.to_numeric(pd.Series([item.get("date")]), errors="coerce").iloc[0]
             state = info.get("instrumentState") if isinstance(info.get("instrumentState"), dict) else {}
+            if pd.isna(quote_date) or quote_date <= 0:
+                raise ValueError("Quote date is missing or invalid")
+            if pd.notna(expected_date) and expected_date > 0 and int(quote_date) != int(expected_date):
+                quote.update({
+                    "live_quote_status": "stale_or_date_mismatch",
+                    "live_quote_date": int(quote_date),
+                })
+                raise ValueError(
+                    f"Quote date mismatch: quote={int(quote_date)} daily_history={int(expected_date)}"
+                )
+            price_min = pd.to_numeric(pd.Series([info.get("priceMin")]), errors="coerce").iloc[0]
+            price_max = pd.to_numeric(pd.Series([info.get("priceMax")]), errors="coerce").iloc[0]
+            if pd.notna(price_min) and price_min > 0 and pd.notna(price_max) and price_max >= price_min:
+                if (
+                    pd.notna(last_value) and last_value > 0
+                    and not price_min <= last_value <= price_max
+                ):
+                    raise ValueError("Last trade is outside provider daily price limits")
+                if (
+                    pd.notna(close_value) and close_value > 0
+                    and not price_min <= close_value <= price_max
+                ):
+                    raise ValueError("Closing price is outside provider daily price limits")
             if pd.notna(last_value) and last_value > 0 and pd.notna(close_value) and close_value > 0:
                 quote.update({
                     "live_quote_status": "valid",
                     "live_last": float(last_value),
                     "live_close": float(close_value),
-                    "live_quote_date": int(quote_date) if pd.notna(quote_date) else None,
+                    "live_quote_date": int(quote_date),
                     "live_quote_time": info.get("hEven"),
                     "live_market_state": state.get("cEtavalTitle"),
                 })
@@ -1079,8 +1116,28 @@ def main():
                 quote["live_quote_error"] = "Last trade or closing price is missing/non-positive."
         except Exception as exc:
             quote["live_quote_error"] = f"{type(exc).__name__}: {exc}"
-        item.update({key: value for key, value in quote.items() if key not in {"symbol", "ins_code"}})
-        live_quote_rows.append(quote)
+        return index, quote
+
+    live_quote_rows = []
+    # Four concurrent requests are sufficient for this small shortlist and
+    # avoid a sequential 20-request delay or an uncontrolled request burst.
+    with ThreadPoolExecutor(max_workers=4) as quote_executor:
+        quote_futures = [
+            quote_executor.submit(fetch_live_quote, index)
+            for index in shortlist_indices
+        ]
+        for future in as_completed(quote_futures):
+            index, quote = future.result()
+            results[index].update({
+                key: value for key, value in quote.items()
+                if key not in {"symbol", "ins_code"}
+            })
+            live_quote_rows.append(quote)
+
+    live_quote_rows.sort(key=lambda row: shortlist_indices.index(
+        next(index for index in shortlist_indices
+             if str(results[index].get("ins_code", "")).strip() == row["ins_code"])
+    ))
     live_quote_frame = pd.DataFrame(live_quote_rows)
     live_quote_frame.to_csv(REPORT_DIR / "live_quote_shortlist.csv", index=False, encoding="utf-8-sig")
     live_quote_summary = {
@@ -1088,8 +1145,10 @@ def main():
         "requested": len(live_quote_rows),
         "valid": int((live_quote_frame["live_quote_status"] == "valid").sum()) if not live_quote_frame.empty else 0,
         "incomplete": int((live_quote_frame["live_quote_status"] == "incomplete").sum()) if not live_quote_frame.empty else 0,
+        "identity_unverified": int((live_quote_frame["live_quote_status"] == "identity_unverified").sum()) if not live_quote_frame.empty else 0,
+        "stale_or_date_mismatch": int((live_quote_frame["live_quote_status"] == "stale_or_date_mismatch").sum()) if not live_quote_frame.empty else 0,
         "unavailable": int((live_quote_frame["live_quote_status"] == "unavailable").sum()) if not live_quote_frame.empty else 0,
-        "scope": "top technical shortlist only; not a full-market live quote snapshot",
+        "scope": "top technical shortlist only; identity and quote date must be verified",
     }
     (REPORT_DIR / "live_quote_summary.json").write_text(json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print("LIVE_QUOTE_SHORTLIST:", json.dumps(live_quote_summary, ensure_ascii=False), flush=True)
