@@ -75,7 +75,8 @@ class InvestorPresentationTests(unittest.TestCase):
             "volume_audit": {
                 "source_rows": 20, "valid_rows": 17, "canceled_rows": 2,
                 "unknown_status_rows": 1, "exact_duplicate_rows": 0,
-                "valid_volume": 1000, "daily_volume": 1000, "volume_complete": True,
+                "valid_volume": 1000, "daily_volume": 1000, "ntran_collision_groups": 0,
+                "difference": 0, "valid_volume_matches_daily": True, "volume_complete": True,
             },
         }
         with tempfile.TemporaryDirectory() as directory:
