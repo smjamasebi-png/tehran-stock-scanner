@@ -6,6 +6,7 @@ not personalized advice or automatic orders.
 from __future__ import annotations
 
 import faulthandler
+import gc
 import json
 import os
 import time
