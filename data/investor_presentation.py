@@ -445,6 +445,33 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
             continue
     ax.legend(loc="best", fontsize=6, ncol=2)
 
+    horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+    medium_plan = horizon_plans.get("medium_term_3_6m")
+    if isinstance(medium_plan, dict):
+        medium_ax = axes[0, 1]
+        for label, key in (
+            ("120-session support", "support_120"),
+            ("120-session resistance", "resistance_120"),
+            ("Medium stop", "breakout_stop_loss"),
+            ("Medium target 1", "breakout_target_1"),
+            ("Medium target 2", "breakout_target_2"),
+            ("Medium target 3", "breakout_target_3"),
+        ):
+            try:
+                level = float(medium_plan.get(key))
+                if math.isfinite(level) and level > 0:
+                    medium_ax.axhline(level, linestyle="--", linewidth=0.8, alpha=0.65, label=label)
+            except (TypeError, ValueError):
+                continue
+        try:
+            lo = float(medium_plan.get("breakout_retest_zone_low"))
+            hi = float(medium_plan.get("breakout_retest_zone_high"))
+            if math.isfinite(lo) and math.isfinite(hi) and 0 < lo <= hi:
+                medium_ax.axhspan(lo, hi, alpha=0.06, label="Medium retest zone")
+        except (TypeError, ValueError):
+            pass
+        medium_ax.legend(loc="best", fontsize=6, ncol=2)
+
     symbol = str(candidate.get("symbol", ""))
     score = candidate.get("score")
     fig.suptitle(f"Technical dashboard | Close {_fmt(close.iloc[-1], 0)} | Score {_fmt(score)} / 100", fontsize=14)
