@@ -485,6 +485,8 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     advanced = _obj(candidate.get("advanced_analysis"))
     fundamental = _obj(candidate.get("fundamental_analysis"))
     plan = _obj(candidate.get("trade_plan"))
+    horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+    volume_audit = _obj(candidate.get("volume_audit"))
     indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     elliott = patterns.get("elliott") or []
     classical = patterns.get("classical") or []
@@ -602,12 +604,44 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"امتیاز بنیادی {_fmt(fundamental.get('score'),0)}، وضعیت {fundamental.get('status')}"
         if fundamental else "تحلیل بنیادی/کدال در این اجرا اعمال نشده"
     )
+    def _plan_brief(label, horizon_plan, support_key, resistance_key):
+        if not isinstance(horizon_plan, dict):
+            return f"{label}: داده کافی برای برنامه مستقل وجود ندارد"
+        return (
+            f"{label}: پولبک {_fmt(horizon_plan.get('pullback_entry_low'),0)} تا {_fmt(horizon_plan.get('pullback_entry_high'),0)}؛ "
+            f"حدضرر {_fmt(horizon_plan.get('pullback_stop_loss'),0)}؛ "
+            f"اهداف پولبک {_fmt(horizon_plan.get('pullback_target_1'),0)}/{_fmt(horizon_plan.get('pullback_target_2'),0)}/{_fmt(horizon_plan.get('pullback_target_3'),0)}؛ "
+            f"RR پولبک {_fmt(horizon_plan.get('pullback_reward_risk_target_1'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_2'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_3'),2)}؛ "
+            f"شکست {_fmt(horizon_plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(horizon_plan.get('breakout_retest_zone_low'),0)}–{_fmt(horizon_plan.get('breakout_retest_zone_high'),0)}؛ "
+            f"حدضرر شکست {_fmt(horizon_plan.get('breakout_stop_loss'),0)}؛ "
+            f"اهداف شکست {_fmt(horizon_plan.get('breakout_target_1'),0)}/{_fmt(horizon_plan.get('breakout_target_2'),0)}/{_fmt(horizon_plan.get('breakout_target_3'),0)}؛ "
+            f"حمایت/مقاومت {_fmt(horizon_plan.get(support_key),0)}/{_fmt(horizon_plan.get(resistance_key),0)}"
+        )
+    horizon_plan_text = "؛ ".join((
+        _plan_brief("برنامه ۱ تا ۲ هفته", horizon_plans.get("short_term_1_2w"), "support_20", "resistance_20"),
+        _plan_brief("برنامه ۳ تا ۶ ماه", horizon_plans.get("medium_term_3_6m"), "support_120", "resistance_120"),
+    ))
+    if volume_audit:
+        volume_audit_text = (
+            f"ممیزی معاملات وضعیت {candidate.get('volume_audit_status','نامشخص')}؛ "
+            f"ردیف خام {volume_audit.get('source_rows','ناموجود')}؛ معتبر {volume_audit.get('valid_rows','ناموجود')}؛ "
+            f"ابطالی {volume_audit.get('canceled_rows','ناموجود')}؛ نامعلوم {volume_audit.get('unknown_status_rows','ناموجود')}؛ "
+            f"تکراری {volume_audit.get('exact_duplicate_rows','ناموجود')}؛ "
+            f"حجم معتبر {_fmt(volume_audit.get('valid_volume'),0)} از حجم روزانه {_fmt(volume_audit.get('daily_volume'),0)}؛ "
+            f"تطبیق کامل {volume_audit.get('volume_complete',False)}"
+        )
+    else:
+        volume_audit_text = f"ممیزی معاملات {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف‌ها موجود نیست"
     trade_text = (
         f"شکست: ماشه {_fmt(plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(plan.get('breakout_retest_zone_low'),0)} تا {_fmt(plan.get('breakout_retest_zone_high'),0)}؛ "
         f"حد ضرر {_fmt(plan.get('breakout_stop_loss'),0)}؛ اهداف {_fmt(plan.get('breakout_target_1_zone_low'),0)}–{_fmt(plan.get('breakout_target_1_zone_high'),0)} و "
         f"{_fmt(plan.get('breakout_target_2_zone_low'),0)}–{_fmt(plan.get('breakout_target_2_zone_high'),0)}؛ "
-        f"RR هدف۱ {_fmt(plan.get('breakout_reward_risk_target_1'),2)} و هدف۲ {_fmt(plan.get('breakout_reward_risk_target_2'),2)}؛ وضعیت پولبک {plan.get('pullback_entry_status','نامشخص')}؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر"
+        f"RR هدف۱ {_fmt(plan.get('breakout_reward_risk_target_1'),2)} و هدف۲ {_fmt(plan.get('breakout_reward_risk_target_2'),2)} و هدف۳ {_fmt(plan.get('breakout_reward_risk_target_3'),2)}؛ "
+        f"هدف۳ شکست {_fmt(plan.get('breakout_target_3'),0)}؛ هدف۳ پولبک {_fmt(plan.get('pullback_target_3'),0)}؛ "
+        f"وضعیت پولبک {plan.get('pullback_entry_status','نامشخص')}؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
+        "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
     ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
+    trade_text += ". " + horizon_plan_text
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
@@ -624,8 +658,8 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
         f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
-        f"سلامت داده: ممیزی حجم {candidate.get('volume_audit_status','نامشخص')}. " +
-        f"این گزارش در نسخه فعلی تحلیل بنیادی/کدال، تفکیک معاملات بلوکی و تطبیق معاملات ابطالی را اجرا نمی‌کند؛ این موارد عمداً به توسعه بعدی موکول شده‌اند. سطوح معاملاتی نیز مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
+        f"سلامت داده: {volume_audit_text}. " +
+        f"تطبیق ردیف‌های معتبر، ابطالی، نامعلوم و تکراری فقط برای ۳۰ نماد برتر اولیه انجام شده است؛ سایر نمادها تا زمان ممیزی حجم واجد شرایط فهرست ورود نیستند. معاملات بلوکی جداگانه ارزیابی نشده‌اند. تحلیل بنیادی/کدال نیز تا دریافت صورت‌های مالی قابل مقایسه غیرفعال است. سطوح معاملاتی مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
     )
 
 
@@ -685,7 +719,16 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "breakout_trigger": plan.get("breakout_trigger"), "stop_loss": plan.get("breakout_stop_loss"),
             "target1_low": plan.get("breakout_target_1_zone_low"), "target1_high": plan.get("breakout_target_1_zone_high"),
             "target2_low": plan.get("breakout_target_2_zone_low"), "target2_high": plan.get("breakout_target_2_zone_high"),
+            "target3": plan.get("breakout_target_3"),
             "rr_target1": plan.get("breakout_reward_risk_target_1"), "rr_target2": plan.get("breakout_reward_risk_target_2"),
+            "rr_target3": plan.get("breakout_reward_risk_target_3"),
+            "pullback_target3": plan.get("pullback_target_3"),
+            "short_term_plan": json.dumps(horizon_plans.get("short_term_1_2w"), ensure_ascii=False) if horizon_plans.get("short_term_1_2w") else None,
+            "medium_term_plan": json.dumps(horizon_plans.get("medium_term_3_6m"), ensure_ascii=False) if horizon_plans.get("medium_term_3_6m") else None,
+            "canceled_rows": volume_audit.get("canceled_rows"),
+            "unknown_status_rows": volume_audit.get("unknown_status_rows"),
+            "valid_volume": volume_audit.get("valid_volume"),
+            "daily_volume": volume_audit.get("daily_volume"),
             "support20": plan.get("support_20"), "resistance20": plan.get("resistance_20"),
             "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
