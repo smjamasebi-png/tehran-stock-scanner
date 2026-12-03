@@ -23,7 +23,7 @@ class Market3MetadataTests(unittest.TestCase):
     def test_does_not_query_non_suffix3_or_existing_metadata(self):
         frame = pd.DataFrame([
             {"symbol": "فولاد", "ins_code": "1", "cgrValCotTitle": ""},
-            {"symbol": "نماد3", "ins_code": "2", "cgrValCotTitle": "معاملات پایانی"},
+            {"symbol": "نماد3", "ins_code": "2", "cgrValCotTitle": "معاملات پایانی", "cgrValCot": "N1"},
         ])
         calls = []
         _, audit = enrich_market3_metadata(frame, lambda code: calls.append(code) or {})
