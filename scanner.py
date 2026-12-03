@@ -1196,15 +1196,28 @@ def main():
     live_quote_rows.sort(key=lambda row: live_quote_order.get(row["ins_code"], len(live_quote_order)))
     live_quote_frame = pd.DataFrame(live_quote_rows)
     live_quote_frame.to_csv(REPORT_DIR / "live_quote_shortlist.csv", index=False, encoding="utf-8-sig")
+    quote_status_counts = (
+        live_quote_frame["live_quote_status"].fillna("unavailable").value_counts().to_dict()
+        if not live_quote_frame.empty else {}
+    )
     live_quote_summary = {
         "source": "TSETMC ClosingPrice/GetClosingPriceInfo/{insCode}",
         "requested": len(live_quote_rows),
-        "valid": int((live_quote_frame["live_quote_status"] == "valid").sum()) if not live_quote_frame.empty else 0,
-        "incomplete": int((live_quote_frame["live_quote_status"] == "incomplete").sum()) if not live_quote_frame.empty else 0,
-        "identity_unverified": int((live_quote_frame["live_quote_status"] == "identity_unverified").sum()) if not live_quote_frame.empty else 0,
-        "stale_or_date_mismatch": int((live_quote_frame["live_quote_status"] == "stale_or_date_mismatch").sum()) if not live_quote_frame.empty else 0,
-        "unavailable": int((live_quote_frame["live_quote_status"] == "unavailable").sum()) if not live_quote_frame.empty else 0,
-        "scope": "top technical shortlist only; identity and quote date must be verified",
+        "valid": int(quote_status_counts.get("valid", 0)),
+        "incomplete": int(quote_status_counts.get("incomplete", 0)),
+        "identity_unverified": int(quote_status_counts.get("identity_unverified", 0)),
+        "stale_or_date_mismatch": int(quote_status_counts.get("stale_or_date_mismatch", 0)),
+        "close_mismatch": int(quote_status_counts.get("close_mismatch", 0)),
+        "unavailable": int(quote_status_counts.get("unavailable", 0)),
+        "other_statuses": {
+            str(status): int(count) for status, count in quote_status_counts.items()
+            if status not in {
+                "valid", "incomplete", "identity_unverified",
+                "stale_or_date_mismatch", "close_mismatch", "unavailable",
+            }
+        },
+        "non_valid": int(len(live_quote_rows) - quote_status_counts.get("valid", 0)),
+        "scope": "top technical shortlist only; identity, date and daily close must be verified",
     }
     (REPORT_DIR / "live_quote_summary.json").write_text(json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print("LIVE_QUOTE_SHORTLIST:", json.dumps(live_quote_summary, ensure_ascii=False), flush=True)
