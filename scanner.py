@@ -86,19 +86,16 @@ def prepare_valid_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     for column in numeric:
         history[column] = pd.to_numeric(history[column], errors="coerce")
 
-    # TSETMC pClosing is the official closing-price field. It can differ
-    # from the intraday traded high/low range (for example due to closing
-    # auction/price-calculation semantics), so do not discard a whole session
-    # solely because pClosing lies outside priceMin/priceMax. Keep the
-    # diagnostic count from check_history, but validate last against the range.
+    # Technical history is built from the official close/high/low/volume.
+    # A missing pDrCotVal (last-trade quote) is audited separately and must
+    # not roll the whole instrument back to an older session.
+    required_ohlcv = ["close", "high", "low", "volume"]
     valid = (
         history["date"].notna()
         & (history["date"] > 0)
-        & history[numeric].notna().all(axis=1)
-        & (history[numeric] > 0).all(axis=1)
+        & history[required_ohlcv].notna().all(axis=1)
+        & (history[required_ohlcv] > 0).all(axis=1)
         & (history["high"] >= history["low"])
-        & (history["last"] >= history["low"])
-        & (history["last"] <= history["high"])
     )
     cleaned = history.loc[valid].copy().reset_index(drop=True)
     active_rows = int((history["volume"] > 0).sum())
