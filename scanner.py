@@ -1110,10 +1110,9 @@ def main():
             all_instruments.get(metadata_column, pd.Series(index=all_instruments.index, dtype=object))
         )
     universe_counts = count_instrument_universes(all_instruments)
-    # TAL is a separate market-3 instrument, not an ordinary continuous-market
-    # trade. Split its market-3 ticker rows before any daily-history scoring.
-    # Keep the rows available as a separate audit universe; do not merge their
-    # prices or volumes into the underlying regular-market ticker.
+    # Separate TAL, odd-lot, compensation-market and block-market variants
+    # before daily-history scoring. Keep them in dedicated audit files; never
+    # merge their prices or volumes into the underlying regular-market ticker.
     common_stock_universe = all_instruments[
         all_instruments["yVal"] == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
