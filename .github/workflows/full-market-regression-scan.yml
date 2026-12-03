@@ -1,12 +1,21 @@
 name: Full Market Regression Scan
 
 on:
+  push:
+    branches:
+      - integration/rebased-final
+    paths:
+      - 'scanner.py'
+      - 'data/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - '.github/workflows/full-market-regression-scan.yml'
   workflow_dispatch:
     inputs:
       scanner_ref:
         description: "Branch or commit to scan"
         required: true
-        default: "integration/final-audit-main-sync"
+        default: "integration/rebased-final"
         type: string
 
 permissions:
@@ -14,7 +23,7 @@ permissions:
 
 concurrency:
   group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   full-market-scan:
