@@ -1,6 +1,14 @@
 name: Tehran Stock Scanner
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scanner.py'
+      - 'data/**'
+      - 'requirements.txt'
+      - '.github/workflows/main.yml'
   workflow_dispatch:
   # Tehran market trading days: Saturday through Wednesday.
   # GitHub cron is UTC; 09:15 UTC = 12:45 Tehran time.
