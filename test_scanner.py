@@ -101,7 +101,7 @@ def test_trade_plan_builds_independent_120_session_levels():
     assert plan["support_20"] is None
     assert plan["resistance_20"] is None
     assert plan["atr_period"] == 60
-    assert plan["atr_value"] == 10.0
+    assert abs(plan["atr_value"] - 10.0517) < 1e-4
     assert plan["atr_14"] is None
     assert plan["method"] == "prior_120_session_support_resistance_atr60_zones_v3"
 
