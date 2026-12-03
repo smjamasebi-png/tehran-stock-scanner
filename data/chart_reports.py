@@ -119,7 +119,7 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
 
         plan = (
             short_plan if label == "short_60_sessions"
-            else medium_plan if label == "medium_252_sessions"
+            else medium_plan if label == "medium_120_sessions"
             else None
         )
         if isinstance(plan, dict):
