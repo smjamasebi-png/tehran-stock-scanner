@@ -266,7 +266,7 @@ def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> d
         "breakout_reward_risk_target_3": 4.0,
         "breakout_target_2_zone_low": round(b_t2 - exit_buffer, 4),
         "breakout_target_2_zone_high": round(b_t2 + exit_buffer, 4),
-        "method": "prior_20_session_support_resistance_atr14_zones_v2",
+        "method": f"prior_{lookback_sessions}_session_support_resistance_atr14_zones_v2",
         "disclaimer": "Conditional chart references; confirm regular trades, cancellation audit, liquidity and market regime.",
     }
 
