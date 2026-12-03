@@ -667,7 +667,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)}؛ مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
         "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
     ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
-    trade_text += ". " + horizon_plan_text + ". " + volume_audit_text
+    trade_text += ". " + horizon_plan_text
     return (
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
@@ -742,6 +742,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         mtf_rows.append({"symbol": symbol, "ins_code": code, **mtf_structure})
         paragraphs.append(_paragraph(candidate, technical_windows, trade_horizons, mtf_structure))
         plan = _obj(candidate.get("trade_plan"))
+        horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
+        volume_audit = _obj(candidate.get("volume_audit"))
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
