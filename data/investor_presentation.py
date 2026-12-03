@@ -650,14 +650,23 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     def _plan_brief(label, horizon_plan, support_key, resistance_key):
         if not isinstance(horizon_plan, dict):
             return f"{label}: داده کافی برای برنامه مستقل وجود ندارد"
+        pullback_status = horizon_plan.get("pullback_entry_status", "unavailable")
+        if pullback_status == "available":
+            pullback_text = (
+                f"پولبک {_fmt(horizon_plan.get('pullback_entry_low'),0)} تا {_fmt(horizon_plan.get('pullback_entry_high'),0)}؛ "
+                f"حدضرر {_fmt(horizon_plan.get('pullback_stop_loss'),0)}؛ "
+                f"اهداف پولبک {_fmt(horizon_plan.get('pullback_target_1'),0)}/{_fmt(horizon_plan.get('pullback_target_2'),0)}/{_fmt(horizon_plan.get('pullback_target_3'),0)}؛ "
+                f"RR پولبک {_fmt(horizon_plan.get('pullback_reward_risk_target_1'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_2'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_3'),2)}"
+            )
+        else:
+            pullback_text = f"پولبک در دسترس نیست ({pullback_status})؛ هیچ ورود/حدضرر/هدف پولبکی صادر نشده"
         return (
-            f"{label}: پولبک {_fmt(horizon_plan.get('pullback_entry_low'),0)} تا {_fmt(horizon_plan.get('pullback_entry_high'),0)}؛ "
-            f"حدضرر {_fmt(horizon_plan.get('pullback_stop_loss'),0)}؛ "
-            f"اهداف پولبک {_fmt(horizon_plan.get('pullback_target_1'),0)}/{_fmt(horizon_plan.get('pullback_target_2'),0)}/{_fmt(horizon_plan.get('pullback_target_3'),0)}؛ "
-            f"RR پولبک {_fmt(horizon_plan.get('pullback_reward_risk_target_1'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_2'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_3'),2)}؛ "
-            f"شکست {_fmt(horizon_plan.get('breakout_trigger'),0)}؛ بازآزمایی {_fmt(horizon_plan.get('breakout_retest_zone_low'),0)}–{_fmt(horizon_plan.get('breakout_retest_zone_high'),0)}؛ "
+            f"{label}: {pullback_text}؛ "
+            f"شکست ({horizon_plan.get('breakout_status','unavailable')}) {_fmt(horizon_plan.get('breakout_trigger'),0)}؛ "
+            f"بازآزمایی {_fmt(horizon_plan.get('breakout_retest_zone_low'),0)}–{_fmt(horizon_plan.get('breakout_retest_zone_high'),0)}؛ "
             f"حدضرر شکست {_fmt(horizon_plan.get('breakout_stop_loss'),0)}؛ "
             f"اهداف شکست {_fmt(horizon_plan.get('breakout_target_1'),0)}/{_fmt(horizon_plan.get('breakout_target_2'),0)}/{_fmt(horizon_plan.get('breakout_target_3'),0)}؛ "
+            f"RR شکست {_fmt(horizon_plan.get('breakout_reward_risk_target_1'),2)}/{_fmt(horizon_plan.get('breakout_reward_risk_target_2'),2)}/{_fmt(horizon_plan.get('breakout_reward_risk_target_3'),2)}؛ "
             f"حمایت/مقاومت {_fmt(horizon_plan.get(support_key),0)}/{_fmt(horizon_plan.get(resistance_key),0)}"
         )
     horizon_plan_text = "؛ ".join((
@@ -785,6 +794,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "pullback_target2": short_plan.get("pullback_target_2"),
             "pullback_target3": short_plan.get("pullback_target_3"),
             "pullback_entry_status": short_plan.get("pullback_entry_status", "unavailable"),
+            "breakout_status": short_plan.get("breakout_status", "unavailable"),
+            "medium_breakout_status": medium_plan.get("breakout_status", "unavailable"),
             "pullback_rr_target3": short_plan.get("pullback_reward_risk_target_3"),
             "short_term_plan": json.dumps(short_plan, ensure_ascii=False) if short_plan else None,
             "medium_term_plan": json.dumps(medium_plan, ensure_ascii=False) if medium_plan else None,
