@@ -11,7 +11,27 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from data.chart_reports import validate_png_file
+import struct
+
+PNG_SIGNATURE = b"\\x89PNG\\r\\n\\x1a\\n"
+
+
+def validate_png_file(path: str | Path) -> dict:
+    """Validate a generated PNG signature, IHDR dimensions and non-empty payload."""
+    target = Path(path)
+    try:
+        size = target.stat().st_size
+        with target.open("rb") as handle:
+            header = handle.read(24)
+        if len(header) < 24 or header[:8] != PNG_SIGNATURE or header[12:16] != b"IHDR":
+            return {"valid": False, "error": "invalid_png_header", "size_bytes": size}
+        width, height = struct.unpack(">II", header[16:24])
+        valid = size > 24 and width > 0 and height > 0
+        return {"valid": valid, "width": width, "height": height, "size_bytes": size,
+                "error": None if valid else "invalid_png_dimensions_or_payload"}
+    except OSError as exc:
+        return {"valid": False, "error": f"{type(exc).__name__}: {exc}", "size_bytes": 0}
+
 
 
 # Chart-history/lookback windows only; these labels are not holding horizons.
