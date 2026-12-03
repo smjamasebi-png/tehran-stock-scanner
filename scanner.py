@@ -791,19 +791,35 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
     }
+    def _json_optional(value, default=None):
+        """Convert pandas missing scalars to JSON null (or a safe default)."""
+        if value is None:
+            return default
+        try:
+            if pd.isna(value):
+                return default
+        except (TypeError, ValueError):
+            pass
+        if hasattr(value, "item"):
+            try:
+                return value.item()
+            except (TypeError, ValueError):
+                pass
+        return value
+
     for _, row in summary_display.iterrows():
         item = {
             "symbol": str(row["symbol"]),
             "date": int(row["date"]),
             "close": float(row["close"]),
-            "live_quote_status": row.get("live_quote_status", "not_requested"),
-            "live_last": row.get("live_last"),
-            "live_close": row.get("live_close"),
-            "live_quote_date": row.get("live_quote_date"),
-            "live_quote_time": row.get("live_quote_time"),
-            "live_market_state": row.get("live_market_state"),
-            "live_quote_source": row.get("live_quote_source"),
-            "live_quote_error": row.get("live_quote_error"),
+            "live_quote_status": _json_optional(row.get("live_quote_status"), "not_requested"),
+            "live_last": _json_optional(row.get("live_last")),
+            "live_close": _json_optional(row.get("live_close")),
+            "live_quote_date": _json_optional(row.get("live_quote_date")),
+            "live_quote_time": _json_optional(row.get("live_quote_time")),
+            "live_market_state": _json_optional(row.get("live_market_state")),
+            "live_quote_source": _json_optional(row.get("live_quote_source")),
+            "live_quote_error": _json_optional(row.get("live_quote_error")),
             "score": float(row["score"]),
             "signal_quality_score": row.get("signal_quality_score"),
             "signal_quality_label": row.get("signal_quality_label", "unavailable"),
