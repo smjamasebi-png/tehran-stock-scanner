@@ -1521,8 +1521,8 @@ def main():
     candidate_lists = build_candidate_lists(scored, REPORT_DIR)
     report["summary"]["candidate_lists"] = candidate_lists
 
-    # Independent rankings for the requested 1-2 week and 3-6 month horizons.
-    # Attached daily trade plans remain references, not horizon-optimized plans.
+    # Independent rankings and support/resistance-based trade plans for
+    # the requested 1-2 week and 3-6 month horizons.
     trade_horizon_report = build_trade_horizon_rankings(scored, horizon_history_cache, REPORT_DIR)
     report["summary"]["trade_horizon_rankings"] = {
         "summary_json": trade_horizon_report["summary_json"],
