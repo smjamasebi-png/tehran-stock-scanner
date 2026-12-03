@@ -942,6 +942,89 @@ def _write_stock_checkpoint(results: list[dict], universe_counts: dict) -> None:
     )
 
 
+
+def scan_rights_universe(rights: pd.DataFrame, benchmark_histories: dict | None = None,
+                         corporate_action_events: dict | None = None) -> pd.DataFrame:
+    """Score yVal=301 rights separately; never treat them as ordinary shares."""
+    columns = ["symbol", "ins_code", "date", "close", "score", "technical_rating",
+               "signal_quality_score", "signal_quality_label", "trade_plan",
+               "execution_eligibility", "volume_audit_status", "error"]
+    if rights.empty:
+        frame = pd.DataFrame(columns=columns)
+        _write_rights_reports(frame)
+        return frame
+
+    results = []
+    total = len(rights)
+    print(f"RIGHTS_SCAN_START: {total} yVal=301 instruments; diagnostic-only scoring", flush=True)
+    for index, (_, row) in enumerate(rights.iterrows(), start=1):
+        item = analyze_symbol(row.copy(), benchmark_histories, corporate_action_events)
+        # Rights do not inherit common-stock volume-expansion evidence. No
+        # rights-specific turnover/liquidity certification exists yet.
+        apply_unverified_volume_policy([item], [])
+        item["technical_rating"] = item.get("rating")
+        item["rating"] = "rights_diagnostic_only" if item.get("score") is not None else item.get("rating")
+        item["instrument_type"] = "rights"
+        item["execution_eligibility"] = "blocked_pending_rights_liquidity_and_trade_audit"
+        item["volume_audit_status"] = "not_audited_rights_specific"
+        item["volume_rule_included"] = False
+        item["block_trade_status"] = "not_assessed"
+        item["corporate_actions_status"] = "not_exchange_verified"
+        results.append(item)
+        if index % 10 == 0 or index == total:
+            partial = pd.DataFrame(results)
+            _write_rights_reports(partial)
+            _write_scan_progress("rights_history_scan", completed=index, total=total,
+                                 scored=int(partial["score"].notna().sum()))
+            print(f"RIGHTS_PROGRESS: {index}/{total}; scored={int(partial['score'].notna().sum())}", flush=True)
+
+    frame = pd.DataFrame(results)
+    _write_rights_reports(frame)
+    return frame
+
+
+def _write_rights_reports(frame: pd.DataFrame) -> dict:
+    """Write isolated rights diagnostics; outputs never enter stock rankings."""
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    all_path = REPORT_DIR / "rights_all_scores.csv"
+    candidate_path = REPORT_DIR / "rights_candidates.csv"
+    summary_path = REPORT_DIR / "rights_summary.json"
+    clean = frame.drop(columns=["_indicators", "_horizon_history", "_score_without_volume"], errors="ignore").copy()
+    for column in clean.columns:
+        if not clean.empty and clean[column].map(lambda value: isinstance(value, (dict, list))).any():
+            clean[column] = clean[column].apply(
+                lambda value: json.dumps(value, ensure_ascii=False, default=str)
+                if isinstance(value, (dict, list)) else value
+            )
+    if "score" in clean.columns:
+        clean = clean.sort_values("score", ascending=False, na_position="last")
+    clean.to_csv(all_path, index=False, encoding="utf-8-sig")
+    scored = clean[clean["score"].notna()] if "score" in clean.columns else clean.iloc[0:0]
+    scored.head(TOP_N).to_csv(candidate_path, index=False, encoding="utf-8-sig")
+    raw = frame.copy()
+    scored_raw = raw[raw["score"].notna()] if "score" in raw.columns else raw.iloc[0:0]
+    summary = {
+        "instrument_type": "rights",
+        "yVal": RIGHTS_YVAL,
+        "universe_count": int(len(frame)),
+        "scored_count": int(len(scored_raw)),
+        "insufficient_history_count": int((frame.get("rating", pd.Series(dtype=str)) == "insufficient_history").sum()),
+        "error_count": int((frame.get("rating", pd.Series(dtype=str)) == "error").sum()),
+        "diagnostic_only": True,
+        "execution_eligibility": "blocked_pending_rights_liquidity_and_trade_audit",
+        "volume_policy": "volume_expansion_excluded_from_score; no rights-specific trade-detail reconciliation",
+        "corporate_action_policy": "not_exchange_verified",
+        "outputs": {"all_scores_csv": str(all_path), "candidates_csv": str(candidate_path)},
+        "notes": [
+            "Rights (yVal=301) are scored and ranked independently from common stocks and fund units.",
+            "Technical score, signal quality and trade-plan levels are diagnostics, not buy/sell signals.",
+            "No entry is eligible until rights-specific liquidity, valid-trade volume and price-limit checks are implemented.",
+            "Rights are never merged into yVal=300 common-stock rankings or investor packs.",
+        ],
+    }
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return summary
+
 def main():
     run_started = time.perf_counter()
     print("TEHRAN STOCK MARKET — TECHNICAL SCREENER", flush=True)
@@ -1486,6 +1569,21 @@ def main():
     print("CSV report:", report["csv"])
     print("JSON report:", report["json"])
     print("\nSeparate universes: stocks=yVal 300 | rights=yVal 301 | facility rights=yVal 302 | fund units=yVal 303.")
+    # Rights (yVal=301) have a dedicated diagnostic pipeline. They are never
+    # mixed into common-stock scores, candidate lists, or investor packs.
+    rights_universe = all_instruments[
+        pd.to_numeric(all_instruments["yVal"], errors="coerce") == RIGHTS_YVAL
+    ].copy().reset_index(drop=True)
+    rights_frame = scan_rights_universe(
+        rights_universe, benchmark_histories, corporate_action_events
+    )
+    rights_summary = _write_rights_reports(rights_frame)
+    report["summary"]["rights_scan"] = rights_summary
+    (REPORT_DIR / "scan_summary.json").write_text(
+        json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("RIGHTS SCAN SUMMARY:", json.dumps(rights_summary, ensure_ascii=False), flush=True)
+
     fund_scan_started = time.perf_counter()
     _write_scan_progress("fund_scan_start", funds=len(funds))
     print("Scanning fund units separately (yVal=303)...", flush=True)
