@@ -184,9 +184,12 @@ def build_trade_horizon_rankings(
                 horizon_plans.get(spec["key"])
                 if isinstance(horizon_plans, dict) else None
             )
+            # Never substitute the shared 20-session plan when a horizon-specific
+            # plan is absent. A missing plan must remain unavailable, not acquire
+            # misleading entry/stop/target levels from another horizon.
             plan = _trade_plan_fields(
-                horizon_plan if isinstance(horizon_plan, dict) else candidate.get("trade_plan"),
-                horizon_specific=isinstance(horizon_plan, dict),
+                horizon_plan if isinstance(horizon_plan, dict) else None,
+                horizon_specific=True,
             )
             rows.append({
                 "symbol": str(candidate.get("symbol", code)),
