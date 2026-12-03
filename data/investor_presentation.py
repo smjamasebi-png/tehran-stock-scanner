@@ -685,9 +685,8 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     structural_context = ""
     if plan:
         structural_context = (
-            f"؛ حمایت/مقاومت ساختاری مرجع ۲۰جلسه‌ای "
-            f"{_fmt(plan.get('support_20'),0)}/{_fmt(plan.get('resistance_20'),0)} "
-            "(صرفاً زمینه تکنیکال، نه نقطه ورود)"
+            f"؛ حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)} و مقاومت ۲۰جلسه‌ای "
+            f"{_fmt(plan.get('resistance_20'),0)} (صرفاً زمینه ساختاری، نه نقطه ورود)"
         )
     trade_text = (
         horizon_plan_text + structural_context
