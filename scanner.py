@@ -28,6 +28,7 @@ from data.price_patterns import analyze_price_patterns
 from data.price_action import analyze_price_action
 from data.fibonacci import analyze_fibonacci
 from data.divergence import analyze_divergences
+from data.signal_quality import analyze_signal_quality
 from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.fund_universe import build_target_fund_universe
@@ -446,6 +447,11 @@ def analyze_symbol(symbol_row: pd.Series, benchmark_histories: dict | None = Non
                     for name in BENCHMARK_INSTRUMENTS
                 } if benchmark_histories else {},
             },
+            # Experimental diagnostics are report-only until walk-forward
+            # evidence supports any effect on ranking or trade eligibility.
+            "signal_quality_experimental": analyze_signal_quality(
+                history, benchmark_histories
+            ),
         }
         _symbol_stage(symbol, "scoring_start")
         signal = score_latest_signal(indicators)
