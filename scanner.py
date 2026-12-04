@@ -1067,6 +1067,109 @@ def scan_rights_universe(rights: pd.DataFrame, benchmark_histories: dict | None 
                                  scored=int(partial["score"].notna().sum()))
             print(f"RIGHTS_PROGRESS: {index}/{total}; scored={int(partial['score'].notna().sum())}", flush=True)
 
+
+    # Live quote validation is intentionally performed AFTER volume-policy
+    # adjustments and composite scoring. The final top-20 ranking can differ
+    # from the initial technical shortlist, so quoting earlier leaves gaps.
+    quote_frame = pd.DataFrame(results)
+    quote_frame = quote_frame[
+        quote_frame["score"].notna()
+        & quote_frame["volume_audit_status"].isin([
+            "verified", "unverified", "unavailable",
+            "not_audited_volume_rule_excluded",
+        ])
+    ].copy()
+    for column in ("composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+        if column not in quote_frame.columns:
+            quote_frame[column] = np.nan
+        quote_frame[column] = pd.to_numeric(quote_frame[column], errors="coerce")
+    quote_frame["_ranking_score"] = quote_frame["composite_score"].fillna(quote_frame["score"])
+    quote_frame = quote_frame.sort_values(
+        ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"],
+        ascending=[False, False, False, False], kind="stable",
+    ).head(TOP_N)
+    live_quote_indices = quote_frame.index.tolist()
+
+    def fetch_live_quote(index):
+        item = results[index]
+        quote = {
+            "symbol": item.get("symbol"),
+            "ins_code": str(item.get("ins_code", "")).strip(),
+            "live_quote_status": "unavailable",
+            "live_last": None,
+            "live_close": None,
+            "live_quote_date": None,
+            "live_quote_time": None,
+            "live_market_state": None,
+            "live_quote_source": "GetClosingPriceInfo",
+            "live_quote_error": None,
+        }
+        try:
+            if not quote["ins_code"].isdigit():
+                raise ValueError("Instrument code is missing or invalid")
+            instrument_info = get_instrument_info(quote["ins_code"])
+            info = get_closing_price_info(quote["ins_code"])
+            quote.update(validate_live_quote_snapshot(item, instrument_info, info))
+        except Exception as exc:
+            quote["live_quote_error"] = f"{type(exc).__name__}: {exc}"
+        return index, quote
+
+    live_quote_rows = []
+    with ThreadPoolExecutor(max_workers=4) as quote_executor:
+        quote_futures = [
+            quote_executor.submit(fetch_live_quote, index)
+            for index in live_quote_indices
+        ]
+        for future in as_completed(quote_futures):
+            index, quote = future.result()
+            results[index].update({
+                key: value for key, value in quote.items()
+                if key not in {"symbol", "ins_code"}
+            })
+            live_quote_rows.append(quote)
+
+    live_quote_order = {
+        str(results[index].get("ins_code", "")).strip(): rank
+        for rank, index in enumerate(live_quote_indices)
+    }
+    live_quote_rows.sort(
+        key=lambda row: live_quote_order.get(row["ins_code"], len(live_quote_order))
+    )
+    live_quote_frame = pd.DataFrame(live_quote_rows)
+    live_quote_frame.to_csv(
+        REPORT_DIR / "live_quote_shortlist.csv", index=False, encoding="utf-8-sig"
+    )
+    quote_status_counts = (
+        live_quote_frame["live_quote_status"].fillna("unavailable").value_counts().to_dict()
+        if not live_quote_frame.empty else {}
+    )
+    live_quote_summary = {
+        "source": "TSETMC ClosingPrice/GetClosingPriceInfo/{insCode}",
+        "requested": len(live_quote_rows),
+        "valid": int(quote_status_counts.get("valid", 0)),
+        "incomplete": int(quote_status_counts.get("incomplete", 0)),
+        "identity_unverified": int(quote_status_counts.get("identity_unverified", 0)),
+        "stale_or_date_mismatch": int(quote_status_counts.get("stale_or_date_mismatch", 0)),
+        "close_mismatch": int(quote_status_counts.get("close_mismatch", 0)),
+        "unavailable": int(quote_status_counts.get("unavailable", 0)),
+        "other_statuses": {
+            str(status): int(count) for status, count in quote_status_counts.items()
+            if status not in {
+                "valid", "incomplete", "identity_unverified",
+                "stale_or_date_mismatch", "close_mismatch", "unavailable",
+            }
+        },
+        "non_valid": int(len(live_quote_rows) - quote_status_counts.get("valid", 0)),
+        "scope": "final composite-ranked top 20 after volume-policy adjustments",
+        "ranking": "composite_score, composite_coverage_pct, available_points, median_turnover_20d",
+    }
+    (REPORT_DIR / "live_quote_summary.json").write_text(
+        json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("LIVE_QUOTE_FINAL_TOP20:", json.dumps(live_quote_summary, ensure_ascii=False), flush=True)
+    # Re-evaluate the entry gates now that final-ranked symbols have live quotes.
+    apply_trade_decisions(results)
+
     frame = pd.DataFrame(results)
     _write_rights_reports(frame)
     return frame
@@ -1374,81 +1477,6 @@ def main():
         ["score", "available_points"], ascending=[False, False]
     )
     shortlist_indices = initial_scored.head(VOLUME_AUDIT_TOP_N).index.tolist()
-
-    # Refresh only the top technical shortlist from the per-instrument endpoint.
-    # Technical scoring remains based on daily history; live quotes never replace it.
-    def fetch_live_quote(index):
-        item = results[index]
-        quote = {
-            "symbol": item.get("symbol"),
-            "ins_code": str(item.get("ins_code", "")).strip(),
-            "live_quote_status": "unavailable",
-            "live_last": None,
-            "live_close": None,
-            "live_quote_date": None,
-            "live_quote_time": None,
-            "live_market_state": None,
-            "live_quote_source": "GetClosingPriceInfo",
-            "live_quote_error": None,
-        }
-        try:
-            if not quote["ins_code"].isdigit():
-                raise ValueError("Instrument code is missing or invalid")
-            # ClosingPriceInfo does not reliably include the instrument code.
-            # Verify identity independently through InstrumentInfo first.
-            instrument_info = get_instrument_info(quote["ins_code"])
-            info = get_closing_price_info(quote["ins_code"])
-            quote.update(validate_live_quote_snapshot(item, instrument_info, info))
-        except Exception as exc:
-            quote["live_quote_error"] = f"{type(exc).__name__}: {exc}"
-        return index, quote
-
-    live_quote_rows = []
-    # Four concurrent requests are sufficient for this small shortlist and
-    # avoid a sequential 20-request delay or an uncontrolled request burst.
-    with ThreadPoolExecutor(max_workers=4) as quote_executor:
-        quote_futures = [
-            quote_executor.submit(fetch_live_quote, index)
-            for index in shortlist_indices
-        ]
-        for future in as_completed(quote_futures):
-            index, quote = future.result()
-            results[index].update({
-                key: value for key, value in quote.items()
-                if key not in {"symbol", "ins_code"}
-            })
-            live_quote_rows.append(quote)
-
-    live_quote_order = {str(results[index].get("ins_code", "")).strip(): rank
-                         for rank, index in enumerate(shortlist_indices)}
-    live_quote_rows.sort(key=lambda row: live_quote_order.get(row["ins_code"], len(live_quote_order)))
-    live_quote_frame = pd.DataFrame(live_quote_rows)
-    live_quote_frame.to_csv(REPORT_DIR / "live_quote_shortlist.csv", index=False, encoding="utf-8-sig")
-    quote_status_counts = (
-        live_quote_frame["live_quote_status"].fillna("unavailable").value_counts().to_dict()
-        if not live_quote_frame.empty else {}
-    )
-    live_quote_summary = {
-        "source": "TSETMC ClosingPrice/GetClosingPriceInfo/{insCode}",
-        "requested": len(live_quote_rows),
-        "valid": int(quote_status_counts.get("valid", 0)),
-        "incomplete": int(quote_status_counts.get("incomplete", 0)),
-        "identity_unverified": int(quote_status_counts.get("identity_unverified", 0)),
-        "stale_or_date_mismatch": int(quote_status_counts.get("stale_or_date_mismatch", 0)),
-        "close_mismatch": int(quote_status_counts.get("close_mismatch", 0)),
-        "unavailable": int(quote_status_counts.get("unavailable", 0)),
-        "other_statuses": {
-            str(status): int(count) for status, count in quote_status_counts.items()
-            if status not in {
-                "valid", "incomplete", "identity_unverified",
-                "stale_or_date_mismatch", "close_mismatch", "unavailable",
-            }
-        },
-        "non_valid": int(len(live_quote_rows) - quote_status_counts.get("valid", 0)),
-        "scope": "top technical shortlist only; identity, date and daily close must be verified",
-    }
-    (REPORT_DIR / "live_quote_summary.json").write_text(json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("LIVE_QUOTE_SHORTLIST:", json.dumps(live_quote_summary, ensure_ascii=False), flush=True)
 
     print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using one bounded worker...", flush=True)
     if shortlist_indices:
