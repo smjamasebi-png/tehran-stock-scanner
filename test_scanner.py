@@ -336,6 +336,27 @@ def test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile():
     assert result["score"] == initial["score"]
 
 
+def test_canceled_rows_do_not_block_when_valid_volume_reconciles_even_with_ntran_collision():
+    indicators = _complete_audit_indicators(150)
+    initial = score_latest_signal(indicators)
+    result = {"ins_code": "123", "_indicators": indicators, **initial}
+    rows = [
+        {"nTran": 1, "qTitTran": 100, "canceled": 0, "pTran": 100},
+        {"nTran": 1, "qTitTran": 50, "canceled": 0, "pTran": 101},
+        {"nTran": 2, "qTitTran": 30, "canceled": 1, "pTran": 102},
+    ]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    assert result["volume_audit_status"] == "verified"
+    assert result["volume_rule_included"] is True
+    assert result["volume_audit"]["canceled_rows"] == 1
+    assert result["volume_audit"]["canceled_volume"] == 30
+    assert result["volume_audit"]["valid_volume"] == 150
+    assert result["volume_audit"]["valid_volume_matches_daily"] is True
+    assert result["volume_audit"]["ntran_collisions_resolved_by_daily_volume"] is True
+    assert result["score"] == initial["score"]
+
+
 def test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match():
     indicators = _complete_audit_indicators(150)
     initial = score_latest_signal(indicators)
@@ -413,6 +434,7 @@ if __name__ == "__main__":
     test_prune_indicator_cache_retains_only_top_ranked_frames()
     test_trade_history_audit_separates_valid_canceled_unknown_and_duplicates()
     test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile()
+    test_canceled_rows_do_not_block_when_valid_volume_reconciles_even_with_ntran_collision()
     test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
     test_volume_audit_excludes_volume_rule_when_status_is_unknown()
     test_volume_audit_recalculates_signal_quality_after_excluding_volume()
