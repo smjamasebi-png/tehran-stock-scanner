@@ -3,3 +3,6 @@ pandas==2.2.3
 numpy==2.2.6
 openpyxl
 matplotlib==3.10.8
+reportlab>=4.2,<5
+arabic-reshaper>=3.0,<4
+python-bidi>=0.6,<1

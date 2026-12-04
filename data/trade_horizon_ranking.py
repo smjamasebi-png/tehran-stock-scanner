@@ -44,7 +44,7 @@ def _finite(value):
         return None
 
 
-def score_horizon(history: pd.DataFrame, spec: dict) -> dict:
+def score_horizon(history: pd.DataFrame, spec: dict, include_volume: bool = True) -> dict:
     """Score one history window using price-vs-SMA, momentum and optional volume."""
     if not isinstance(history, pd.DataFrame) or history.empty or "close" not in history:
         return {"status": "no_history", "score": None, "bars": 0, "coverage_pct": 0.0}
@@ -100,7 +100,7 @@ def score_horizon(history: pd.DataFrame, spec: dict) -> dict:
 
     volume_ratio = None
     volume_score = None
-    if "volume" in frame:
+    if include_volume and "volume" in frame:
         volume = pd.to_numeric(frame["volume"], errors="coerce").clip(lower=0)
         recent_volume = _finite(volume.iloc[-1])
         median_volume = _finite(volume.tail(min(20, len(volume))).median())
@@ -128,13 +128,17 @@ def score_horizon(history: pd.DataFrame, spec: dict) -> dict:
         "momentum_score": round(float(momentum_score), 2),
         "volume_score": round(float(volume_score), 2) if volume_score is not None else None,
         "volume_ratio": round(float(volume_ratio), 3) if volume_ratio is not None else None,
+        "volume_evidence_status": (
+            "included_verified" if volume_score is not None and include_volume
+            else "excluded_unverified_or_unavailable"
+        ),
         "annualized_volatility_pct": round(annualized_volatility, 2) if annualized_volatility is not None else None,
         "trend_checks": trend_checks,
         "calibration": "uncalibrated_diagnostic_not_probability",
     }
 
 
-def _trade_plan_fields(value) -> dict:
+def _trade_plan_fields(value, horizon_specific: bool = False) -> dict:
     if isinstance(value, str) and value.strip():
         try:
             value = json.loads(value)
@@ -144,12 +148,27 @@ def _trade_plan_fields(value) -> dict:
         return {
             "trade_plan_status": "unavailable",
             "trade_plan_json": None,
-            "trade_plan_basis": "no_valid_daily_trade_plan",
+            "trade_plan_basis": "no_valid_horizon_trade_plan",
         }
     return {
+        # Keep the legacy status column for compatibility, but expose both
+        # scenarios independently so a waiting pullback is not mistaken for
+        # an unavailable breakout setup.
         "trade_plan_status": value.get("pullback_entry_status", "reference_only"),
+        "pullback_entry_status": value.get("pullback_entry_status", "unavailable"),
+        "breakout_status": value.get("breakout_status", "unavailable"),
+        "breakout_trigger": _finite(value.get("breakout_trigger")),
+        "breakout_retest_zone_low": _finite(value.get("breakout_retest_zone_low")),
+        "breakout_retest_zone_high": _finite(value.get("breakout_retest_zone_high")),
+        "breakout_stop_loss": _finite(value.get("breakout_stop_loss")),
+        "breakout_target_1": _finite(value.get("breakout_target_1")),
+        "breakout_target_2": _finite(value.get("breakout_target_2")),
+        "breakout_target_3": _finite(value.get("breakout_target_3")),
         "trade_plan_json": json.dumps(value, ensure_ascii=False, sort_keys=True),
-        "trade_plan_basis": "shared_daily_trade_plan_not_horizon_specific",
+        "trade_plan_basis": (
+            "horizon_specific_20_or_120_session_support_resistance"
+            if horizon_specific else "no_valid_horizon_trade_plan"
+        ),
     }
 
 
@@ -170,8 +189,20 @@ def build_trade_horizon_rankings(
         for candidate in records:
             code = str(candidate.get("ins_code", "") or "").strip()
             history = history_cache.get(code) if isinstance(history_cache, dict) else None
-            metrics = score_horizon(history, spec)
-            plan = _trade_plan_fields(candidate.get("trade_plan"))
+            verified_volume = str(candidate.get("volume_audit_status", "")).strip().lower() == "verified"
+            metrics = score_horizon(history, spec, include_volume=verified_volume)
+            horizon_plans = candidate.get("trade_plan_by_horizon")
+            horizon_plan = (
+                horizon_plans.get(spec["key"])
+                if isinstance(horizon_plans, dict) else None
+            )
+            # Never substitute the shared 20-session plan when a horizon-specific
+            # plan is absent. A missing plan must remain unavailable, not acquire
+            # misleading entry/stop/target levels from another horizon.
+            plan = _trade_plan_fields(
+                horizon_plan if isinstance(horizon_plan, dict) else None,
+                horizon_specific=True,
+            )
             rows.append({
                 "symbol": str(candidate.get("symbol", code)),
                 "ins_code": code,
@@ -186,6 +217,7 @@ def build_trade_horizon_rankings(
                 "momentum_score": metrics.get("momentum_score"),
                 "volume_score": metrics.get("volume_score"),
                 "volume_ratio": metrics.get("volume_ratio"),
+                "volume_evidence_status": metrics.get("volume_evidence_status", "excluded_unverified_or_unavailable"),
                 "annualized_volatility_pct": metrics.get("annualized_volatility_pct"),
                 "technical_score": _finite(candidate.get("score")),
                 "composite_score": _finite(candidate.get("composite_score")),
@@ -214,7 +246,7 @@ def build_trade_horizon_rankings(
             "csv": str(file_path),
             "candidates": ranked.head(int(top_n)).to_dict("records"),
             "calibration": "uncalibrated_diagnostic_not_probability",
-            "trade_plan_note": "Attached plans are shared daily references, not separately optimized horizon plans.",
+            "trade_plan_note": "Requires an independent 20-session or 120-session plan; missing or invalid horizon plans remain unavailable, with no cross-horizon fallback.",
         }
 
     summary_path = root / "trade_horizon_rankings.json"

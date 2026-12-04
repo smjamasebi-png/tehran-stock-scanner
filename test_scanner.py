@@ -20,12 +20,16 @@ def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
         {"date": 20260104, "close": 104, "last": 104, "high": 108, "low": 100, "volume": 0},
         # Official pClosing may be outside the intraday range while last trade is valid.
         {"date": 20260105, "close": 110, "last": 105, "high": 108, "low": 100, "volume": 1500},
+        # A missing last-trade quote must not discard a valid closing-price session.
+        {"date": 20260106, "close": 106, "last": 0, "high": 107, "low": 103, "volume": 1600},
     ])
     cleaned, audit = prepare_valid_history(raw)
-    assert cleaned["date"].tolist() == [20260101, 20260102, 20260105]
+    assert cleaned["date"].tolist() == [20260101, 20260102, 20260105, 20260106]
+    assert cleaned.loc[cleaned["date"] == 20260106, "last"].iloc[0] == 0
+    assert audit["missing_last_records"] == 1
     assert cleaned.loc[cleaned["date"] == 20260102, "close"].iloc[0] == 103
     assert audit["duplicate_dates"] == 1
-    assert audit["usable_records"] == 3
+    assert audit["usable_records"] == 4
     assert audit["excluded_records_after_validation"] == 2
     assert audit["close_outside_range"] == 2
     assert audit["history_quality_status"] == "insufficient"
@@ -73,7 +77,33 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
     assert plan["breakout_stop_loss"] == 122.4
     assert plan["breakout_target_1"] == 128.4
     assert plan["breakout_target_2"] == 130.4
-    assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v2"
+    assert plan["method"] == "prior_20_session_support_resistance_atr14_zones_v3"
+
+
+def test_full_market_trade_audit_shortlist_keeps_thirty_indicator_frames():
+    assert scanner.SCAN_WORKERS == 1
+    assert scanner.VOLUME_AUDIT_TOP_N == 100
+
+
+def test_trade_plan_builds_independent_120_session_levels():
+    rows = []
+    for index in range(121):
+        close = 100 + index * 0.1
+        rows.append({"close": close, "high": close + 5, "low": close - 5, "ATR_14": 2.0})
+    # Keep the latest bar's range normal: ATR includes the latest completed bar,
+    # while support/resistance must use only the preceding 120 sessions.
+    rows[-1].update({"close": 120.0, "high": 125.0, "low": 115.0})
+    plan = build_trade_plan(pd.DataFrame(rows), lookback_sessions=120)
+    assert plan is not None
+    assert plan["lookback_sessions"] == 120
+    assert plan["support_120"] == 95.0
+    assert plan["resistance_120"] == 116.9
+    assert plan["support_20"] is None
+    assert plan["resistance_20"] is None
+    assert plan["atr_period"] == 60
+    assert abs(plan["atr_value"] - 10.0517) < 1e-4
+    assert plan["atr_14"] is None
+    assert plan["method"] == "prior_120_session_support_resistance_atr60_zones_v3"
 
 
 def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
@@ -160,6 +190,57 @@ def test_write_reports_preserves_structured_json_candidates():
             scanner.REPORT_DIR = original_report_dir
 
 
+def test_unverified_volume_policy_keeps_full_universe_without_volume_rule():
+    results = [
+        {
+            "symbol": "NOT_AUDITED", "score": 90, "rating": "strong",
+            "points": 90, "available_points": 100, "reasons": ["volume"],
+            "_score_without_volume": {
+                "score": 82, "rating": "watch", "points": 82,
+                "available_points": 92, "reasons": ["trend"],
+                "unavailable": ["volume_expansion"],
+                "signal_quality_score": 70, "signal_quality_label": "good",
+                "signal_quality_calibration": "uncalibrated_not_probability",
+                "breakout_status": "not_confirmed",
+            },
+            "volume_audit_status": "not_checked",
+        },
+        {
+            "symbol": "AUDITED", "score": 85, "rating": "watch",
+            "_score_without_volume": {"score": 77},
+            "volume_audit_status": "verified",
+        },
+    ]
+    scanner.apply_unverified_volume_policy(results, audited_indices=[1])
+    assert results[0]["score"] == 82
+    assert results[0]["volume_audit_status"] == "not_audited_volume_rule_excluded"
+    assert results[0]["volume_rule_included"] is False
+    assert "volume_expansion" in results[0]["unavailable"]
+    assert results[1]["score"] == 85
+    assert results[1]["volume_audit_status"] == "verified"
+    assert "_score_without_volume" not in results[0]
+    assert "_score_without_volume" not in results[1]
+
+
+def test_extract_horizon_history_cache_keeps_compact_history_for_all_symbols():
+    history = pd.DataFrame({
+        "date": list(range(1, 151)),
+        "close": [100.0 + i for i in range(150)],
+        "volume": [1000 + i for i in range(150)],
+        "high": [102.0 + i for i in range(150)],
+    })
+    rows = [
+        {"ins_code": "123", "_horizon_history": history},
+        {"ins_code": "456", "_horizon_history": history.tail(80)},
+    ]
+    cache = scanner.extract_horizon_history_cache(rows)
+    assert set(cache) == {"123", "456"}
+    assert len(cache["123"]) == 120
+    assert len(cache["456"]) == 80
+    assert list(cache["123"].columns) == ["date", "close", "high", "volume"]
+    assert "_horizon_history" not in rows[0]
+
+
 def test_prune_indicator_cache_retains_only_top_ranked_frames():
     results = [
         {"symbol": "A", "score": 70, "available_points": 90, "_indicators": pd.DataFrame({"x": [1]})},
@@ -186,6 +267,12 @@ def test_tsetmc_asset_type_codes_keep_facility_rights_separate_from_funds():
         "common_stocks": 2,
         "regular_common_stocks": 1,
         "tal_market_instruments": 1,
+        "special_market_variants": 0,
+        "odd_lot_variants": 0,
+        "compensation_market_variants": 0,
+        "block_trade_variants": 0,
+        "unresolved_special_market_variants": 0,
+        "unresolved_suffix3_common_stocks": 0,
         "rights": 1,
         "facility_rights": 1,
         "fund_units": 2,
@@ -198,11 +285,14 @@ def test_tal_market_three_rows_are_separated_from_regular_stock_scoring():
         "symbol": ["کاذر", "کاذر3", "فولاد۳", "شستا"],
         "yVal": [300, 300, 300, 300],
         "ins_code": ["1", "2", "3", "4"],
+        "cgrValCotTitle": ["", "", None, ""],
     })
-    regular, tal = scanner.split_tal_instruments(instruments)
+    regular, tal, unresolved, audit = scanner.split_tal_instruments(instruments)
     assert regular["symbol"].tolist() == ["کاذر", "شستا"]
-    assert tal["symbol"].tolist() == ["کاذر3", "فولاد۳"]
-    assert tal["ins_code"].tolist() == ["2", "3"]
+    assert tal["symbol"].tolist() == ["کاذر3"]
+    assert unresolved["symbol"].tolist() == ["فولاد۳"]
+    assert tal["ins_code"].tolist() == ["2"]
+    assert audit["unresolved_suffix3_count"] == 1
 
 
 def _complete_audit_indicators(daily_volume=150):
@@ -243,6 +333,27 @@ def test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile():
         scanner.validate_trade_volume(result)
     assert result["volume_audit_status"] == "verified"
     assert result["volume_rule_included"] is True
+    assert result["score"] == initial["score"]
+
+
+def test_canceled_rows_do_not_block_when_valid_volume_reconciles_even_with_ntran_collision():
+    indicators = _complete_audit_indicators(150)
+    initial = score_latest_signal(indicators)
+    result = {"ins_code": "123", "_indicators": indicators, **initial}
+    rows = [
+        {"nTran": 1, "qTitTran": 100, "canceled": 0, "pTran": 100},
+        {"nTran": 1, "qTitTran": 50, "canceled": 0, "pTran": 101},
+        {"nTran": 2, "qTitTran": 30, "canceled": 1, "pTran": 102},
+    ]
+    with patch("scanner.get_trade_history", return_value=rows):
+        scanner.validate_trade_volume(result)
+    assert result["volume_audit_status"] == "verified"
+    assert result["volume_rule_included"] is True
+    assert result["volume_audit"]["canceled_rows"] == 1
+    assert result["volume_audit"]["canceled_volume"] == 30
+    assert result["volume_audit"]["valid_volume"] == 150
+    assert result["volume_audit"]["valid_volume_matches_daily"] is True
+    assert result["volume_audit"]["ntran_collisions_resolved_by_daily_volume"] is True
     assert result["score"] == initial["score"]
 
 
@@ -292,6 +403,27 @@ def test_volume_audit_recalculates_signal_quality_after_excluding_volume():
     assert result["breakout_status"] == recalculated["breakout_status"]
 
 
+
+def test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n():
+    rows = [
+        {"symbol": "TECHNICAL_1", "score": 99, "composite_score": 60,
+         "composite_coverage_pct": 90, "available_points": 90,
+         "median_turnover_20d": 1000, "volume_audit_status": "verified"},
+        {"symbol": "FINAL_1", "score": 70, "composite_score": 95,
+         "composite_coverage_pct": 95, "available_points": 90,
+         "median_turnover_20d": 1000, "volume_audit_status": "verified"},
+        {"symbol": "FINAL_2", "score": 80, "composite_score": 94,
+         "composite_coverage_pct": 95, "available_points": 85,
+         "median_turnover_20d": 900, "volume_audit_status": "verified"},
+        {"symbol": "UNAUDITED", "score": 100, "composite_score": 100,
+         "composite_coverage_pct": 99, "available_points": 99,
+         "median_turnover_20d": 9999, "volume_audit_status": "not_checked"},
+    ]
+    selected = scanner.select_final_live_quote_indices(rows, limit=2)
+    assert selected == [1, 2]
+    assert [rows[index]["symbol"] for index in selected] == ["FINAL_1", "FINAL_2"]
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
@@ -302,7 +434,9 @@ if __name__ == "__main__":
     test_prune_indicator_cache_retains_only_top_ranked_frames()
     test_trade_history_audit_separates_valid_canceled_unknown_and_duplicates()
     test_volume_audit_retains_volume_rule_only_when_valid_rows_reconcile()
+    test_canceled_rows_do_not_block_when_valid_volume_reconciles_even_with_ntran_collision()
     test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
     test_volume_audit_excludes_volume_rule_when_status_is_unknown()
     test_volume_audit_recalculates_signal_quality_after_excluding_volume()
+    test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n()
     print("All scanner pipeline tests passed.")

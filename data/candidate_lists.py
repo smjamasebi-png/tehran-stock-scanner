@@ -20,23 +20,54 @@ FAMILY_COLUMNS = {
 }
 
 
-def _valid_trade_plan(value) -> bool:
+def _valid_trade_plan(value, lookback_sessions: int = 20) -> bool:
+    """Validate a conditional breakout plan, not legacy close-reference levels."""
     if not isinstance(value, dict):
         return False
-    required = ("entry_reference", "support_20", "resistance_20",
-                "stop_loss_reference", "target_1_2R", "target_2_3R")
+    support_key = f"support_{int(lookback_sessions)}"
+    resistance_key = f"resistance_{int(lookback_sessions)}"
+    required = (
+        "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
+        "breakout_stop_loss", "breakout_target_1", "breakout_target_2",
+        "breakout_target_3", "entry_reference", support_key, resistance_key,
+    )
     try:
         levels = {key: float(value[key]) for key in required}
     except (KeyError, TypeError, ValueError):
         return False
+    if not all(pd.notna(v) and v > 0 for v in levels.values()):
+        return False
     return (
-        all(pd.notna(v) and v > 0 for v in levels.values())
-        and levels["support_20"] < levels["entry_reference"]
-        and levels["resistance_20"] > levels["entry_reference"] * 1.005
-        and levels["stop_loss_reference"] < levels["entry_reference"]
-        and levels["target_1_2R"] > levels["entry_reference"]
-        and levels["target_2_3R"] > levels["target_1_2R"]
+        levels[support_key] < levels[resistance_key]
+        # Preserve the original >=0.5% headroom-to-resistance review gate.
+        and levels[resistance_key] > levels["entry_reference"] * 1.005
+        and levels["breakout_trigger"] > levels[resistance_key]
+        and levels["breakout_stop_loss"] < levels["breakout_trigger"]
+        and levels["breakout_retest_zone_low"] <= levels["breakout_retest_zone_high"]
+        and levels["breakout_target_1"] > levels["breakout_trigger"]
+        and levels["breakout_target_2"] > levels["breakout_target_1"]
+        and levels["breakout_target_3"] > levels["breakout_target_2"]
     )
+
+
+def _valid_horizon_plans(value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return (
+        _valid_trade_plan(value.get("short_term_1_2w"), 20)
+        and _valid_trade_plan(value.get("medium_term_3_6m"), 120)
+    )
+
+
+def _parse_nested(value, expected_type=None):
+    if isinstance(value, str) and value.strip():
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    if expected_type is not None and not isinstance(value, expected_type):
+        return None
+    return value
 
 
 def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
@@ -48,7 +79,7 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
             data[col] = pd.to_numeric(data[col], errors="coerce")
     defaults = {
         "available_points": 0, "volume_audit_status": "unavailable",
-        "trade_plan": None, "history_quality_status": "unavailable",
+        "trade_plan": None, "trade_plan_by_horizon": None, "history_quality_status": "unavailable",
         "history_records": 0, "reasons": None, "family_scores": None,
         "fundamental_analysis": None, "composite_score": None,
         "composite_coverage_pct": 0, "composite_components": None,
@@ -56,9 +87,31 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "adjustment_audit": None, "corporate_actions_status": "unverified",
         "corporate_action_feed_status": "unavailable",
     }
+    defaults.update({
+        "technical_components": None, "indicator_snapshot": None,
+        "price_patterns": None, "price_action": None, "fibonacci": None,
+        "divergences": None, "advanced_analysis": None, "money_flow": None,
+        "unavailable": None, "audit": None,
+    })
     for col, default in defaults.items():
         if col not in data:
             data[col] = default
+
+    # Nested dictionaries can arrive from GitHub/CSV round-trips as JSON strings.
+    object_columns = (
+        "family_scores", "technical_components", "indicator_snapshot",
+        "price_patterns", "price_action", "fibonacci", "divergences",
+        "advanced_analysis", "money_flow", "fundamental_analysis",
+        "composite_components", "data_integrity", "volume_audit", "live_quote",
+        "history_horizons", "adjustment_audit", "trade_plan",
+        "trade_plan_by_horizon", "audit",
+    )
+    for column in object_columns:
+        if column in data:
+            data[column] = data[column].map(lambda value: _parse_nested(value, dict))
+    for column in ("reasons", "unavailable"):
+        if column in data:
+            data[column] = data[column].map(lambda value: _parse_nested(value, list))
 
     # Expose comparable 0..100 family subscores as first-class CSV columns.
     for family, column in FAMILY_COLUMNS.items():
@@ -85,6 +138,8 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
         "breakout_stop_loss", "breakout_target_1_zone_low", "breakout_target_1_zone_high",
         "breakout_target_2_zone_low", "breakout_target_2_zone_high",
+        "pullback_target_3", "breakout_target_3",
+        "pullback_reward_risk_target_3", "breakout_reward_risk_target_3",
         "legacy_reward_risk_target_1", "legacy_reward_risk_target_2",
         "pullback_risk_per_share", "pullback_reward_risk_target_1",
         "pullback_reward_risk_target_2", "breakout_risk_per_share",
@@ -183,7 +238,8 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 and str(row.get("volume_audit_status", "")).lower() == "verified"
                 and str(row.get("history_quality_status", "")).lower() == "verified"
                 and float(row.get("history_records", 0) or 0) >= 120
-                and _valid_trade_plan(row.get("trade_plan"))
+                and _valid_trade_plan(row.get("trade_plan"), 20)
+                and _valid_horizon_plans(row.get("trade_plan_by_horizon"))
             ), axis=1,
         )
         ready = data[ready_mask].head(READY_FOR_REVIEW).copy()
@@ -247,12 +303,31 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "symbol": str(row.get("symbol", "")),
                 "ins_code": str(row.get("ins_code", "")),
                 "score": float(row["score"]),
+                "technical_score": float(row["score"]),
+                "close": float(row["close"]) if pd.notna(row.get("close")) else None,
+                "signal_quality_score": float(row["signal_quality_score"]) if pd.notna(row.get("signal_quality_score")) else None,
+                "signal_quality_label": str(row.get("signal_quality_label", "unavailable")),
+                "breakout_status": str(row.get("breakout_status", "unknown")),
                 "available_points": float(row["available_points"]),
                 "rating": str(row.get("rating", "")),
-                "family_scores": {
-                    family: (float(row[column]) if pd.notna(row[column]) else None)
-                    for family, column in FAMILY_COLUMNS.items()
-                },
+                "family_scores": (
+                    row.get("family_scores") if isinstance(row.get("family_scores"), dict)
+                    else {
+                        family: (float(row[column]) if pd.notna(row[column]) else None)
+                        for family, column in FAMILY_COLUMNS.items()
+                    }
+                ),
+                "technical_components": row.get("technical_components") if isinstance(row.get("technical_components"), dict) else None,
+                "indicator_snapshot": row.get("indicator_snapshot") if isinstance(row.get("indicator_snapshot"), dict) else None,
+                "reasons": row.get("reasons") if isinstance(row.get("reasons"), list) else [],
+                "unavailable": row.get("unavailable") if isinstance(row.get("unavailable"), list) else [],
+                "price_patterns": row.get("price_patterns") if isinstance(row.get("price_patterns"), dict) else None,
+                "price_action": row.get("price_action") if isinstance(row.get("price_action"), dict) else None,
+                "fibonacci": row.get("fibonacci") if isinstance(row.get("fibonacci"), dict) else None,
+                "divergences": row.get("divergences") if isinstance(row.get("divergences"), dict) else None,
+                "advanced_analysis": row.get("advanced_analysis") if isinstance(row.get("advanced_analysis"), dict) else None,
+                "money_flow": row.get("money_flow") if isinstance(row.get("money_flow"), dict) else None,
+                "fundamental_analysis": row.get("fundamental_analysis") if isinstance(row.get("fundamental_analysis"), dict) else None,
                 "fundamental_score": (
                     float(row["fundamental_score"])
                     if pd.notna(row["fundamental_score"]) else None
@@ -263,6 +338,10 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "composite_components": row.get("composite_components") if isinstance(row.get("composite_components"), dict) else None,
                 "data_integrity": row.get("data_integrity") if isinstance(row.get("data_integrity"), dict) else None,
                 "volume_audit_status": str(row.get("volume_audit_status", "")),
+                "volume_audit": row.get("volume_audit") if isinstance(row.get("volume_audit"), dict) else None,
+                "block_trade_status": str(row.get("block_trade_status", "not_assessed")),
+                "live_execution_status": str(row.get("live_execution_status", "not_checked")),
+                "live_quote": row.get("live_quote") if isinstance(row.get("live_quote"), dict) else None,
                 "history_quality_status": str(row.get("history_quality_status", "")),
                 "history_years_available": row.get("history_years_available"),
                 "history_horizons": row.get("history_horizons") if isinstance(row.get("history_horizons"), dict) else None,
@@ -272,13 +351,15 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "reason_summary": str(row.get("reason_summary", "")),
                 "trade_plan": row.get("trade_plan")
                 if isinstance(row.get("trade_plan"), dict) else None,
+                "trade_plan_by_horizon": row.get("trade_plan_by_horizon")
+                if isinstance(row.get("trade_plan_by_horizon"), dict) else {},
             })
         return output
 
     return {
         "rules": {
             "ranking": "Each list is independently ranked by composite score when available, then evidence coverage and median turnover; technical score remains separately visible.",
-            "score_fields": "Each CSV includes rank, composite_score, technical_score, composite coverage, pillar subscores, technical family subscores, fundamental score/status, multi-horizon scores, history years available, corporate-action adjustment status, reward/risk ratios, and reason_summary.",
+            "score_fields": "Each CSV includes rank, closing price, composite_score, technical_score, signal-quality score/label, composite coverage, pillar subscores, technical family subscores, fundamental score/status, multi-horizon scores, volume/corporate-action audit status, history years available, three-target reward/risk ratios, and reason_summary.",
             "top_20_stocks": "Highest available-pillar composite scores among scored common stocks; technical score is also shown.",
             "ready_for_entry_review_10": (
                 "Score >=75, composite score >=70 with composite coverage >=60% when available, "

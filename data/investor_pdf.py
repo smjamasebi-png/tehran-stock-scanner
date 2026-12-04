@@ -1,0 +1,162 @@
+"""Create a Persian, card-based PDF from the investor report artifacts."""
+from __future__ import annotations
+
+import csv
+import json
+import re
+from pathlib import Path
+
+
+def _rtl(value):
+    text = str(value if value is not None else "—")
+    try:
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        return get_display(arabic_reshaper.reshape(text))
+    except ImportError:
+        # Keep generation available; the caller records the font/shaping limitation.
+        return text
+
+
+def generate_investor_pdf(report_dir: str | Path) -> dict:
+    """Build a mobile-readable PDF with one section/card per ranked stock."""
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_RIGHT, TA_CENTER
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+        Image, PageBreak, KeepTogether,
+    )
+    from xml.sax.saxutils import escape
+
+    root = Path(report_dir)
+    json_path = root / "investor_report.json"
+    plans_path = root / "investor_trade_plans.csv"
+    if not json_path.exists():
+        raise FileNotFoundError("investor_report.json is required before PDF generation")
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    plans = {}
+    if plans_path.exists():
+        with plans_path.open(encoding="utf-8-sig", newline="") as handle:
+            for row in csv.DictReader(handle):
+                plans[str(row.get("symbol", ""))] = row
+
+    font_candidates = [
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path("/usr/share/fonts/dejavu/DejaVuSans.ttf"),
+    ]
+    font_path = next((p for p in font_candidates if p.exists()), None)
+    if font_path:
+        try:
+            pdfmetrics.registerFont(TTFont("PersianSans", str(font_path)))
+            font_name = "PersianSans"
+        except Exception:
+            font_name = "Helvetica"
+    else:
+        font_name = "Helvetica"
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "PersianTitle", parent=styles["Title"], fontName=font_name,
+        fontSize=17, leading=25, alignment=TA_RIGHT, textColor=colors.HexColor("#18384b"),
+    )
+    body_style = ParagraphStyle(
+        "PersianBody", parent=styles["BodyText"], fontName=font_name,
+        fontSize=8.5, leading=14, alignment=TA_RIGHT, spaceAfter=4,
+    )
+    small_style = ParagraphStyle(
+        "PersianSmall", parent=body_style, fontSize=7.5, leading=11,
+    )
+    heading_style = ParagraphStyle(
+        "PersianHeading", parent=styles["Heading2"], fontName=font_name,
+        fontSize=12, leading=17, alignment=TA_RIGHT, textColor=colors.HexColor("#155477"),
+    )
+    story = [
+        Paragraph(_rtl("گزارش تحلیلی و کارت‌های معاملاتی بورس تهران"), title_style),
+        Spacer(1, 4 * mm),
+        Paragraph(_rtl(
+            "این گزارش غربالگری تکنیکال است. امتیاز تکنیکال و کیفیت سیگنال احتمال سود نیستند. "
+            "هیچ رتبه‌ای به‌تنهایی مجوز خرید نیست؛ داده قیمت زنده و ممیزی حجم باید پیش از تصمیم دوباره بررسی شوند."
+        ), body_style),
+        Spacer(1, 3 * mm),
+    ]
+
+    paragraphs = payload.get("paragraphs", [])
+    charts = {str(x.get("symbol", "")): x for x in payload.get("charts", [])}
+    for idx, text in enumerate(paragraphs, start=1):
+        # The narrative already contains rank, symbol and detailed technical rationale.
+        match = re.search(r"^\*\*(.+?)\*\*", str(text).strip())
+        symbol = match.group(1).strip() if match else f"نماد رتبه {idx}"
+        row = plans.get(symbol, {})
+        story.append(Paragraph(_rtl(f"رتبه {idx} — {symbol}"), heading_style))
+        if row:
+            key_pairs = [
+                ("قیمت پایانی", row.get("close")),
+                ("امتیاز تکنیکال", row.get("technical_score")),
+                ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({ {'high_heuristic': 'بالا*', 'moderate_heuristic': 'متوسط*', 'low_heuristic': 'پایین*'}.get(row.get('signal_quality_label'), 'ناموجود') })"),
+                ("تصمیم ورود", row.get("overall_entry_decision")),
+                ("خرید فوری", row.get("buy_now")),
+                ("پولبک", row.get("pullback_entry_status")),
+                ("وضعیت شکست", row.get("breakout_status")),
+                ("ورود/بازآزمایی شکست", f"{row.get('entry_low') or '—'} تا {row.get('entry_high') or '—'}"),
+                ("حد ضرر شکست", row.get("stop_loss")),
+                ("اهداف شکست", f"{row.get('target1_low') or '—'} / {row.get('target2_low') or '—'} / {row.get('target3') or '—'}"),
+                ("حمایت/مقاومت کوتاه‌مدت", f"{row.get('support20') or '—'} / {row.get('resistance20') or '—'}"),
+                ("حمایت/مقاومت میان‌مدت", f"{row.get('support120') or '—'} / {row.get('resistance120') or '—'}"),
+                ("ممیزی حجم", row.get("volume_audit_status")),
+                ("ردیف ابطالی / نامعلوم", f"{row.get('canceled_rows') or '—'} / {row.get('unknown_status_rows') or '—'}"),
+            ]
+            data = [[Paragraph(_rtl(k), small_style), Paragraph(_rtl(v), small_style)] for k, v in key_pairs]
+            table = Table(data, colWidths=[48 * mm, 112 * mm], hAlign="RIGHT")
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#eef3f6")),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d7e0e6")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]))
+            story.append(table)
+            story.append(Spacer(1, 2 * mm))
+
+        # Keep all narrative text; markdown syntax is removed without inventing facts.
+        clean = str(text)
+        clean = clean.replace("**", "").replace("__", "")
+        clean = clean.replace("`", "")
+        for para in [p.strip() for p in clean.splitlines() if p.strip() and not p.strip().startswith("#")]:
+            story.append(Paragraph(_rtl(escape(para)), small_style))
+
+        chart = charts.get(symbol)
+        if chart and chart.get("path"):
+            chart_path = root / chart["path"]
+            if chart_path.exists():
+                try:
+                    img = Image(str(chart_path), width=160 * mm, height=92 * mm, kind="proportional")
+                    story.append(Spacer(1, 2 * mm))
+                    story.append(img)
+                except Exception:
+                    story.append(Paragraph(_rtl("نمودار این نماد در PDF قابل درج نبود؛ فایل PNG در بسته گزارش موجود است."), small_style))
+        if idx < len(paragraphs):
+            story.append(PageBreak())
+
+    output = root / "investor_mobile_report.pdf"
+    doc = SimpleDocTemplate(
+        str(output), pagesize=A4, rightMargin=15 * mm, leftMargin=15 * mm,
+        topMargin=13 * mm, bottomMargin=13 * mm, title="Tehran Stock Investor Report",
+        author="Tehran Stock Scanner",
+    )
+    doc.build(story)
+    return {
+        "pdf_file": str(output),
+        "pdf_exists": output.exists(),
+        "pdf_size_bytes": output.stat().st_size if output.exists() else 0,
+        "candidate_cards": len(paragraphs),
+        "font": font_name,
+        "rtl_shaping": bool(font_path and font_name != "Helvetica"),
+    }

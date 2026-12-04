@@ -1,20 +1,30 @@
 name: Full Market Regression Scan
 
 on:
+  push:
+    branches:
+      - integration/rebased-final
+    paths:
+      - 'scanner.py'
+      - 'test_scanner.py'
+      - 'data/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - '.github/workflows/full-market-regression-scan.yml'
   workflow_dispatch:
     inputs:
       scanner_ref:
         description: "Branch or commit to scan"
         required: true
-        default: "integration/final-audit-main-sync"
+        default: "integration/rebased-final"
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   full-market-scan:
@@ -71,15 +81,183 @@ jobs:
           if [ "${status}" != "200" ]; then
             echo "::warning::TSETMC probe returned HTTP ${status}; scanner will record endpoint diagnostics."
           fi
-      - name: Run full market scanner (30-minute cap)
+      - name: Run full market scanner with RAM and disk telemetry (30-minute cap)
         timeout-minutes: 30
         shell: bash
         run: |
           set -Eeuo pipefail
+          mkdir -p reports/operations
           started=$(date -u +%s)
+          echo "FULL_MARKET_SCAN_START_UTC=$(date -u --iso-8601=seconds)" | tee reports/operations/runtime_telemetry.log
+          {
+            echo "RUNNER_MEMORY_BEFORE"
+            free -h
+            awk '/MemTotal|MemAvailable|SwapTotal|SwapFree/ {print}' /proc/meminfo
+            echo "RUNNER_DISK_BEFORE"
+            df -h .
+          } | tee -a reports/operations/runtime_telemetry.log
+          (
+            while true; do
+              {
+                echo "SAMPLE_UTC=$(date -u --iso-8601=seconds)"
+                awk '/MemTotal|MemAvailable|SwapTotal|SwapFree/ {print}' /proc/meminfo
+                df -Pk . | tail -n 1
+                ps -eo pid,rss,comm --sort=-rss | head -n 8
+              } >> reports/operations/runtime_telemetry.log
+              sleep 20
+            done
+          ) &
+          sampler_pid=$!
+          cleanup_sampler() { kill "$sampler_pid" 2>/dev/null || true; wait "$sampler_pid" 2>/dev/null || true; }
+          trap cleanup_sampler EXIT
           python -u -X faulthandler scanner.py
+          cleanup_sampler
+          trap - EXIT
           finished=$(date -u +%s)
-          echo "FULL_MARKET_SCAN_SECONDS: $((finished-started))"
+          {
+            echo "FULL_MARKET_SCAN_END_UTC=$(date -u --iso-8601=seconds)"
+            echo "FULL_MARKET_SCAN_SECONDS=$((finished-started))"
+            echo "RUNNER_MEMORY_AFTER"
+            free -h
+            echo "RUNNER_DISK_AFTER"
+            df -h .
+          } | tee -a reports/operations/runtime_telemetry.log
+
+      - name: Validate critical reports before publishing
+        if: success()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          required = [
+              "reports/scan_summary.json",
+              "reports/live_quote_summary.json",
+              "reports/top_20_stocks.csv",
+              "reports/investor_mobile_report.pdf",
+              "reports/charts/stocks/chart_manifest.json",
+              "reports/charts/funds/chart_manifest.json",
+          ]
+          missing = [p for p in required if not Path(p).is_file() or Path(p).stat().st_size == 0]
+          if missing:
+              raise SystemExit("CRITICAL_REPORTS_MISSING_OR_EMPTY: " + ", ".join(missing))
+          summary = json.loads(Path("reports/scan_summary.json").read_text(encoding="utf-8"))
+          live = json.loads(Path("reports/live_quote_summary.json").read_text(encoding="utf-8"))
+          if not isinstance(summary, dict) or not isinstance(summary.get("candidates"), list):
+              raise SystemExit("INVALID_SCAN_SUMMARY_SCHEMA")
+          if not isinstance(live, dict):
+              raise SystemExit("INVALID_LIVE_QUOTE_SUMMARY_SCHEMA")
+          print("CRITICAL_REPORT_VALIDATION=PASS")
+          print("CANDIDATE_COUNT=", len(summary.get("candidates", [])))
+          print("LIVE_QUOTE_SUMMARY_KEYS=", ",".join(sorted(live.keys())))
+          PY
+      - name: Build quick decision summary for chat
+        if: success() && hashFiles('reports/scan_summary.json') != ''
+        run: |
+          python - <<'PY'
+          import json, math
+          from pathlib import Path
+          data = json.loads(Path("reports/scan_summary.json").read_text(encoding="utf-8"))
+          candidates = data.get("candidates", [])
+          def fmt(value):
+              if value is None:
+                  return "—"
+              try:
+                  number = float(value)
+                  if not math.isfinite(number):
+                      return "—"
+                  return f"{number:,.0f}" if abs(number) >= 100 else f"{number:,.2f}"
+              except (TypeError, ValueError):
+                  return str(value)
+          def zone(plan, low_key, high_key):
+              low, high = plan.get(low_key), plan.get(high_key)
+              return f"{fmt(low)} تا {fmt(high)}" if low is not None and high is not None else "—"
+          lines = [
+              "# خلاصه تصمیم‌گیری سریع بازار",
+              "",
+              f"زمان تولید (UTC): {data.get('generated_at_utc', 'نامشخص')}",
+              "",
+              "| رتبه | نماد | پایانی | تکنیکال / کیفیت سیگنال | قیمت زنده | ممیزی حجم | تصمیم | پولبک | شکست/بازآزمایی | حد ضرر شکست | اهداف شکست ۱/۲/۳ |",
+              "|---:|---|---:|---:|---|---|---|---:|---:|---:|---|",
+          ]
+          for rank, item in enumerate(candidates, 1):
+              horizons = item.get("trade_plan_by_horizon") or {}
+              plan = horizons.get("short_term_1_2w") or item.get("trade_plan") or {}
+              decision_data = plan.get("entry_decision") or {}
+              status = decision_data.get("overall_status", "not_evaluated")
+              buy_now = bool(decision_data.get("buy_now", False))
+              if buy_now:
+                  decision = "خرید فوری تأییدشده"
+              elif status == "blocked_pending_data_validation":
+                  gates = decision_data.get("data_gates") or {}
+                  missing = []
+                  if not gates.get("live_quote_valid", False): missing.append("قیمت")
+                  if not gates.get("trade_volume_verified", False): missing.append("حجم")
+                  decision = "مسدود: " + " و ".join(missing or ["اعتبارسنجی"])
+              elif status == "wait_for_entry_confirmation":
+                  decision = "انتظار برای تأیید ورود"
+              else:
+                  decision = "انتظار؛ ورود معتبر موجود نیست"
+              quote = item.get("live_quote_status", "نامشخص")
+              volume = item.get("volume_audit_status", "نامشخص")
+              quality_score = fmt(item.get("signal_quality_score"))
+              quality_labels = {"high_heuristic": "بالا*", "moderate_heuristic": "متوسط*", "low_heuristic": "پایین*", "unavailable": "ناموجود"}
+              quality_label = quality_labels.get(item.get("signal_quality_label"), "نامشخص")
+              score_pair = f"{fmt(item.get('score'))} / {quality_score} ({quality_label})"
+              pullback = zone(plan, "pullback_entry_low", "pullback_entry_high")
+              breakout = zone(plan, "breakout_retest_zone_low", "breakout_retest_zone_high")
+              stop = fmt(plan.get("breakout_stop_loss"))
+              targets = " / ".join(fmt(plan.get(k)) for k in ("breakout_target_1","breakout_target_2","breakout_target_3"))
+              lines.append(
+                  f"| {rank} | {item.get('symbol','—')} | {fmt(item.get('close'))} | {score_pair} "
+                  f"| {quote} | {volume} | {decision} | {pullback} | {breakout} | {stop} | {targets} |"
+              )
+          lines += [
+              "",
+              "## نکات ضروری",
+              "- این جدول غربال اولیه است، نه سیگنال قطعی یا سفارش خرید. خرید فوری فقط با عبور از تمام گیت‌های قیمت زنده، ممیزی حجم و تأیید ورود مجاز است.",
+              "- محدوده پولبک و محدوده بازآزمایی شکست دو سناریوی جدا هستند؛ اگر محدوده‌ای موجود نباشد با خط تیره نشان داده می‌شود.",
+              "- سطوح شکست کوتاه‌مدت بر پایه ATR14 هستند؛ سناریوی مستقل ۳ تا ۶ ماه بر پایه ATR60 در PDF و CSV کامل درج شده است.",
+              "- «not_requested» یعنی آن نماد در سهمیه ممیزی قیمت زنده بررسی نشده و نباید معتبر فرض شود. «unverified» در ممیزی حجم نیز مانع تأیید ورود است.",
+              "- در ستون امتیاز، ترتیب اعداد «تکنیکال / کیفیت سیگنال» است. برچسب‌های بالا/متوسط/پایین با ستاره، طبقه‌بندی ابتکاری‌اند و احتمال سود نیستند؛ امتیاز کیفیت نیز مجوز عبور از گیت‌های قیمت و حجم نیست.",
+              "- راهنمای برچسب کیفیت: بالا از ۸۰، متوسط از ۶۵ تا کمتر از ۸۰، پایین کمتر از ۶۵؛ ناموجود یعنی امتیاز قابل محاسبه/دریافت نبوده است.",
+          ]
+          report = "\n".join(lines) + "\n"
+          Path("reports/decision_summary.md").write_text(report, encoding="utf-8")
+          Path("decision_summary.md").write_text(report, encoding="utf-8")
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(report)
+          print("QUICK_DECISION_SUMMARY_CREATED")
+          PY
+      - name: Bundle full-market reports
+        if: success()
+        run: |
+          if [ -d reports ]; then
+            zip -qr reports_bundle.zip reports
+          else
+            echo "No reports directory to bundle."
+          fi
+      - name: Publish standalone Persian PDF release asset
+        if: success() && hashFiles('reports/investor_mobile_report.pdf') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if ! gh release view latest-report >/dev/null 2>&1; then
+            gh release create latest-report \
+              --target "${GITHUB_SHA}" \
+              --title "Latest Tehran Stock Scanner PDF Report" \
+              --notes "Automatically updated standalone Persian investor report. The PDF is available as a direct release asset."
+          fi
+          gh release upload latest-report reports/investor_mobile_report.pdf --clobber
+          archive_tag="scan-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}"
+          gh release create "${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
+            --target "${GITHUB_SHA}" \
+            --title "Tehran Scanner Archive ${GITHUB_RUN_NUMBER}" \
+            --notes "Immutable per-run archive. Source SHA: ${GITHUB_SHA}. Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "STANDALONE_PDF_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/latest-report/investor_mobile_report.pdf"
+          echo "ARCHIVE_RELEASE_URL=https://github.com/${GITHUB_REPOSITORY}/releases/tag/${archive_tag}"
       - name: Upload full-market reports and checkpoint
         if: always()
         uses: actions/upload-artifact@v4
@@ -88,5 +266,6 @@ jobs:
           path: |
             reports/
             scan_progress.json
+            reports_bundle.zip
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 90
