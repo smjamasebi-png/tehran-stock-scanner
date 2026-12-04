@@ -90,6 +90,14 @@ jobs:
           python -u -X faulthandler scanner.py
           finished=$(date -u +%s)
           echo "FULL_MARKET_SCAN_SECONDS: $((finished-started))"
+      - name: Bundle full-market reports
+        if: always()
+        run: |
+          if [ -d reports ]; then
+            zip -qr reports_bundle.zip reports
+          else
+            echo "No reports directory to bundle."
+          fi
       - name: Upload full-market reports and checkpoint
         if: always()
         uses: actions/upload-artifact@v4
@@ -98,5 +106,6 @@ jobs:
           path: |
             reports/
             scan_progress.json
+            reports_bundle.zip
           if-no-files-found: warn
           retention-days: 14
