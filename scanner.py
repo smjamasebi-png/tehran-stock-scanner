@@ -571,10 +571,19 @@ def validate_trade_volume(result: dict) -> dict:
         rows = get_trade_history(result["ins_code"], date, mode="false")
         enriched, audit = audit_trade_history(rows, daily_volume=daily_volume)
         valid_volume = float(audit["valid_volume_after_dedup_and_cancellation"])
-        matches = (
-            audit["volume_complete"]
-            and abs(valid_volume - daily_volume) <= max(1.0, abs(daily_volume) * 1e-6)
+        # Canceled rows are excluded from valid volume and must not by
+        # themselves block a symbol. If the remaining explicitly-valid,
+        # deduplicated volume reconciles exactly to the official daily total,
+        # differing nTran payloads are recorded for audit but do not invalidate
+        # the volume gate. Unknown statuses and invalid volumes remain blockers.
+        volume_matches_daily = (
+            abs(valid_volume - daily_volume) <= max(1.0, abs(daily_volume) * 1e-6)
         )
+        row_statuses_complete = (
+            audit["unknown_status_rows"] == 0
+            and audit["invalid_volume_rows"] == 0
+        )
+        matches = bool(row_statuses_complete and volume_matches_daily)
         trusted = bool(matches)
         result["volume_audit"] = {
             "date": date,
@@ -591,8 +600,11 @@ def validate_trade_volume(result: dict) -> dict:
             "unknown_volume": audit["status_volume_sums"]["unknown"],
             "daily_volume": daily_volume,
             "difference": valid_volume - daily_volume,
-            "volume_complete": audit["volume_complete"],
-            "valid_volume_matches_daily": bool(matches),
+            "volume_complete": bool(row_statuses_complete),
+            "valid_volume_matches_daily": bool(volume_matches_daily),
+            "ntran_collisions_resolved_by_daily_volume": bool(
+                audit["ntran_collision_groups"] > 0 and volume_matches_daily and row_statuses_complete
+            ),
         }
         result["volume_audit_status"] = "verified" if trusted else "unverified"
     except Exception as exc:
