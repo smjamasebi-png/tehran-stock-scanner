@@ -857,7 +857,7 @@ def _render_mobile_investor_html(candidates: list[dict], trade_rows: list[dict],
           <div class="metrics">
             <div><small>قیمت پایانی</small><b>{number(candidate.get("close"))}</b></div>
             <div><small>امتیاز تکنیکال</small><b>{number(candidate.get("score"),1)} / 100</b></div>
-            <div><small>کیفیت سیگنال</small><b>{number(candidate.get("signal_quality_score"),1)} / 100</b></div>
+            <div><small>کیفیت سیگنال · {esc({"high_heuristic": "بالا*", "moderate_heuristic": "متوسط*", "low_heuristic": "پایین*"}.get(candidate.get("signal_quality_label"), "ناموجود"))}</small><b>{number(candidate.get("signal_quality_score"),1)} / 100</b></div>
           </div>
           <p><b>دلایل تکنیکال:</b> {esc("؛ ".join(candidate.get("reasons", [])[:5]) or "دلیل مثبت ثبت نشده")}</p>
           <p><b>خانواده‌های امتیاز:</b> {esc("؛ ".join(f"{k}: {number((v or {}).get('score'),1)}" for k,v in _obj(candidate.get("family_scores")).items()) or "داده موجود نیست")}</p>
@@ -974,6 +974,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
+            "signal_quality_label": candidate.get("signal_quality_label", "unavailable"),
             "entry_low": short_plan.get("breakout_retest_zone_low"), "entry_high": short_plan.get("breakout_retest_zone_high"),
             "breakout_trigger": short_plan.get("breakout_trigger"), "stop_loss": short_plan.get("breakout_stop_loss"),
             "target1_low": short_plan.get("breakout_target_1_zone_low"), "target1_high": short_plan.get("breakout_target_1_zone_high"),
