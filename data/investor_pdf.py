@@ -18,6 +18,30 @@ def _rtl(value):
         return text
 
 
+def _signal_quality_label(row: dict) -> str:
+    """Resolve the heuristic label even when the compact trade-plan CSV omits it."""
+    labels = {
+        "high_heuristic": "بالا*",
+        "moderate_heuristic": "متوسط*",
+        "low_heuristic": "پایین*",
+    }
+    supplied = str(row.get("signal_quality_label") or "").strip()
+    if supplied in labels:
+        return labels[supplied]
+
+    try:
+        score = float(row.get("signal_quality_score"))
+    except (TypeError, ValueError):
+        return "ناموجود"
+    if not 0 <= score <= 100:
+        return "ناموجود"
+    if score >= 80:
+        return labels["high_heuristic"]
+    if score >= 65:
+        return labels["moderate_heuristic"]
+    return labels["low_heuristic"]
+
+
 def generate_investor_pdf(report_dir: str | Path) -> dict:
     """Build a mobile-readable PDF with one section/card per ranked stock."""
     from reportlab.lib import colors
@@ -97,7 +121,7 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
             key_pairs = [
                 ("قیمت پایانی", row.get("close")),
                 ("امتیاز تکنیکال", row.get("technical_score")),
-                ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({ {'high_heuristic': 'بالا*', 'moderate_heuristic': 'متوسط*', 'low_heuristic': 'پایین*'}.get(row.get('signal_quality_label'), 'ناموجود') })"),
+                ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({_signal_quality_label(row)})"),
                 ("تصمیم ورود", row.get("overall_entry_decision")),
                 ("خرید فوری", row.get("buy_now")),
                 ("پولبک", row.get("pullback_entry_status")),
