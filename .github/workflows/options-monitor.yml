@@ -1,0 +1,39 @@
+name: Leveraged ETF Options Monitor
+
+on:
+  workflow_dispatch:
+  # Tehran regular session 09:00-12:30 (UTC+03:30), Saturday-Wednesday.
+  # UTC cron; the Python process also enforces Tehran local session hours.
+  schedule:
+    - cron: '*/15 5-8 * * 0-3,6'
+
+concurrency:
+  group: leveraged-options-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  options-feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install --no-input --disable-pip-version-check requests
+      - name: Fetch and validate option chain
+        run: python -u -m options.monitor
+      - name: Upload options diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: leveraged-options-chain-diagnostic
+          path: reports/options/
+          if-no-files-found: warn
+          retention-days: 14
