@@ -22,17 +22,33 @@ class ChartReportTests(unittest.TestCase):
         candidates = [{
             "symbol": "TEST",
             "ins_code": "123",
-            "trade_plan": {
-                "entry_reference": float(close[-1]),
-                "pullback_entry_status": "wait_for_deeper_pullback",
-                "breakout_trigger": float(close[-1] + 2),
-                "breakout_retest_zone_low": float(close[-1] + 1),
-                "breakout_retest_zone_high": float(close[-1] + 3),
-                "breakout_stop_loss": float(close[-1] - 4),
-                "breakout_target_1_zone_low": float(close[-1] + 8),
-                "breakout_target_1_zone_high": float(close[-1] + 9),
-                "breakout_target_2_zone_low": float(close[-1] + 12),
-                "breakout_target_2_zone_high": float(close[-1] + 13),
+            "trade_plan_by_horizon": {
+                "short_term_1_2w": {
+                    "entry_reference": float(close[-1]),
+                    "pullback_entry_status": "wait_for_deeper_pullback",
+                    "breakout_trigger": float(close[-1] + 2),
+                    "breakout_retest_zone_low": float(close[-1] + 1),
+                    "breakout_retest_zone_high": float(close[-1] + 3),
+                    "breakout_stop_loss": float(close[-1] - 4),
+                    "breakout_target_1": float(close[-1] + 8),
+                    "breakout_target_2": float(close[-1] + 12),
+                    "breakout_target_3": float(close[-1] + 16),
+                    "support_20": float(close[-1] - 10),
+                    "resistance_20": float(close[-1] + 1.5),
+                },
+                "medium_term_3_6m": {
+                    "entry_reference": float(close[-1]),
+                    "pullback_entry_status": "unavailable",
+                    "breakout_trigger": float(close[-1] + 4),
+                    "breakout_retest_zone_low": float(close[-1] + 3),
+                    "breakout_retest_zone_high": float(close[-1] + 5),
+                    "breakout_stop_loss": float(close[-1] - 6),
+                    "breakout_target_1": float(close[-1] + 12),
+                    "breakout_target_2": float(close[-1] + 18),
+                    "breakout_target_3": float(close[-1] + 24),
+                    "support_120": float(close[-1] - 20),
+                    "resistance_120": float(close[-1] + 3.5),
+                },
             },
         }]
         with tempfile.TemporaryDirectory() as folder:
@@ -41,6 +57,11 @@ class ChartReportTests(unittest.TestCase):
             self.assertEqual(result["charts_failed"], 0)
             self.assertTrue(Path(result["charts"][0]["chart_file"]).exists())
             self.assertEqual(result["charts"][0]["symbol"], "TEST")
+            self.assertTrue(result["charts"][0]["trade_plan_included"])
+            self.assertEqual(
+                result["charts"][0]["trade_plan_horizons"],
+                ["short_term_1_2w", "medium_term_3_6m"],
+            )
 
 
 if __name__ == "__main__":
