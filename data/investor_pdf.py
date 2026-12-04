@@ -97,7 +97,7 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
             key_pairs = [
                 ("قیمت پایانی", row.get("close")),
                 ("امتیاز تکنیکال", row.get("technical_score")),
-                ("کیفیت سیگنال (نه احتمال سود)", row.get("signal_quality_score")),
+                ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({ {'high_heuristic': 'بالا*', 'moderate_heuristic': 'متوسط*', 'low_heuristic': 'پایین*'}.get(row.get('signal_quality_label'), 'ناموجود') })"),
                 ("تصمیم ورود", row.get("overall_entry_decision")),
                 ("خرید فوری", row.get("buy_now")),
                 ("پولبک", row.get("pullback_entry_status")),
