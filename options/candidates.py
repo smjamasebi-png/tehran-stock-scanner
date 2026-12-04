@@ -44,6 +44,7 @@ def _make_candidate(name: str, pairs: list[dict], legs: list[dict | None], capit
     debit_rial = -result["entry_cashflow_rial"]
     max_loss = abs(result["max_loss_rial"])
     if debit_rial <= 0 or max_loss <= 0 or max_loss > capital_rial: return None
+    if result["max_profit_rial"] is not None and result["max_profit_rial"] <= 0: return None
     spot = first.get("underlying_last_rial") or first.get("underlying_close_rial")
     if not spot or spot <= 0: return None
     return {
