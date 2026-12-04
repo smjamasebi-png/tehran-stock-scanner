@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
+from data.backtest_validation import chronological_holdout_validation
 from data.market_data import get_daily_history
 from execution_model import apply_liquidity_execution_audit
 
@@ -286,6 +287,18 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     calibration_path = REPORT_DIR / "composite_score_pooled_calibration.csv"
     pd.DataFrame(pooled_calibration_rows).to_csv(calibration_path, index=False, encoding="utf-8-sig")
 
+    # Chronological holdout with an exit-date embargo. This remains a
+    # shortlist-based diagnostic and is deliberately not used to fit weights.
+    temporal_validation = chronological_holdout_validation(bucket_frame)
+    temporal_summary_path = REPORT_DIR / "composite_score_temporal_validation.csv"
+    temporal_buckets_path = REPORT_DIR / "composite_score_temporal_validation_buckets.csv"
+    pd.DataFrame(temporal_validation.get("summary", [])).to_csv(
+        temporal_summary_path, index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(temporal_validation.get("score_buckets", [])).to_csv(
+        temporal_buckets_path, index=False, encoding="utf-8-sig"
+    )
+
     report = {
         "status": "completed",
         "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
@@ -324,6 +337,10 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "trades_csv": str(composite_trades_path),
             "summary_csv": str(composite_summary_path),
             "purpose": "Evaluate provisional composite score buckets with prefix-only data; not a validated strategy.",
+            "temporal_validation_status": temporal_validation.get("status"),
+            "temporal_validation_audit": temporal_validation.get("audit", {}),
+            "temporal_validation_summary_csv": str(temporal_summary_path),
+            "temporal_validation_buckets_csv": str(temporal_buckets_path),
         },
         "audits": audits,
         "errors": errors,
@@ -346,6 +363,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "staged_exit_summary_csv": str(staged_summary_path),
             "cost_sensitivity_csv": str(cost_sensitivity_path),
             "pooled_score_calibration_csv": str(calibration_path),
+            "temporal_validation_summary_csv": str(temporal_summary_path),
+            "temporal_validation_buckets_csv": str(temporal_buckets_path),
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
     }
