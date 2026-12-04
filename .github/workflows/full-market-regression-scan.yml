@@ -253,13 +253,13 @@ jobs:
               --notes "Automatically updated standalone Persian investor report. The PDF is available as a direct release asset."
           fi
           gh release upload latest-report reports/investor_mobile_report.pdf --clobber
-          archive_tag="scan-\${GITHUB_RUN_NUMBER}-\${GITHUB_RUN_ID}"
-          gh release create "\${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
-            --target "\${GITHUB_SHA}" \
-            --title "Tehran Scanner Archive \${GITHUB_RUN_NUMBER}" \
-            --notes "Immutable per-run archive. Source SHA: \${GITHUB_SHA}. Workflow run: \${GITHUB_SERVER_URL}/\${GITHUB_REPOSITORY}/actions/runs/\${GITHUB_RUN_ID}"
-          echo "STANDALONE_PDF_URL=https://github.com/\${GITHUB_REPOSITORY}/releases/download/latest-report/investor_mobile_report.pdf"
-          echo "ARCHIVE_RELEASE_URL=https://github.com/\${GITHUB_REPOSITORY}/releases/tag/\${archive_tag}"
+          archive_tag="scan-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}"
+          gh release create "${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
+            --target "${GITHUB_SHA}" \
+            --title "Tehran Scanner Archive ${GITHUB_RUN_NUMBER}" \
+            --notes "Immutable per-run archive. Source SHA: ${GITHUB_SHA}. Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "STANDALONE_PDF_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/latest-report/investor_mobile_report.pdf"
+          echo "ARCHIVE_RELEASE_URL=https://github.com/${GITHUB_REPOSITORY}/releases/tag/${archive_tag}"
       - name: Upload full-market reports and checkpoint
         if: always()
         uses: actions/upload-artifact@v4
