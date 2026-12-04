@@ -116,7 +116,7 @@ jobs:
               "",
               f"زمان تولید (UTC): {data.get('generated_at_utc', 'نامشخص')}",
               "",
-              "| رتبه | نماد | پایانی | امتیاز | قیمت زنده | ممیزی حجم | تصمیم | پولبک | شکست/بازآزمایی | حد ضرر شکست | اهداف شکست ۱/۲/۳ |",
+              "| رتبه | نماد | پایانی | تکنیکال / کیفیت سیگنال | قیمت زنده | ممیزی حجم | تصمیم | پولبک | شکست/بازآزمایی | حد ضرر شکست | اهداف شکست ۱/۲/۳ |",
               "|---:|---|---:|---:|---|---|---|---:|---:|---:|---|",
           ]
           for rank, item in enumerate(candidates, 1):
@@ -139,12 +139,16 @@ jobs:
                   decision = "انتظار؛ ورود معتبر موجود نیست"
               quote = item.get("live_quote_status", "نامشخص")
               volume = item.get("volume_audit_status", "نامشخص")
+              quality_score = fmt(item.get("signal_quality_score"))
+              quality_labels = {"high_heuristic": "بالا*", "moderate_heuristic": "متوسط*", "low_heuristic": "پایین*", "unavailable": "ناموجود"}
+              quality_label = quality_labels.get(item.get("signal_quality_label"), "نامشخص")
+              score_pair = f"{fmt(item.get('score'))} / {quality_score} ({quality_label})"
               pullback = zone(plan, "pullback_entry_low", "pullback_entry_high")
               breakout = zone(plan, "breakout_retest_zone_low", "breakout_retest_zone_high")
               stop = fmt(plan.get("breakout_stop_loss"))
               targets = " / ".join(fmt(plan.get(k)) for k in ("breakout_target_1","breakout_target_2","breakout_target_3"))
               lines.append(
-                  f"| {rank} | {item.get('symbol','—')} | {fmt(item.get('close'))} | {fmt(item.get('score'))} "
+                  f"| {rank} | {item.get('symbol','—')} | {fmt(item.get('close'))} | {score_pair} "
                   f"| {quote} | {volume} | {decision} | {pullback} | {breakout} | {stop} | {targets} |"
               )
           lines += [
@@ -154,7 +158,8 @@ jobs:
               "- محدوده پولبک و محدوده بازآزمایی شکست دو سناریوی جدا هستند؛ اگر محدوده‌ای موجود نباشد با خط تیره نشان داده می‌شود.",
               "- سطوح شکست کوتاه‌مدت بر پایه ATR14 هستند؛ سناریوی مستقل ۳ تا ۶ ماه بر پایه ATR60 در PDF و CSV کامل درج شده است.",
               "- «not_requested» یعنی آن نماد در سهمیه ممیزی قیمت زنده بررسی نشده و نباید معتبر فرض شود. «unverified» در ممیزی حجم نیز مانع تأیید ورود است.",
-              "- امتیاز تکنیکال و کیفیت سیگنال احتمال سود نیستند؛ هیچ سطحی سفارش خرید خودکار نیست.",
+              "- در ستون امتیاز، ترتیب اعداد «تکنیکال / کیفیت سیگنال» است. برچسب‌های بالا/متوسط/پایین با ستاره، طبقه‌بندی ابتکاری‌اند و احتمال سود نیستند؛ امتیاز کیفیت نیز مجوز عبور از گیت‌های قیمت و حجم نیست.",
+              "- راهنمای برچسب کیفیت: بالا از ۸۰، متوسط از ۶۵ تا کمتر از ۸۰، پایین کمتر از ۶۵؛ ناموجود یعنی امتیاز قابل محاسبه/دریافت نبوده است.",
           ]
           report = "\n".join(lines) + "\n"
           Path("reports/decision_summary.md").write_text(report, encoding="utf-8")
