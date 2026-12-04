@@ -382,6 +382,27 @@ def test_volume_audit_recalculates_signal_quality_after_excluding_volume():
     assert result["breakout_status"] == recalculated["breakout_status"]
 
 
+
+def test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n():
+    rows = [
+        {"symbol": "TECHNICAL_1", "score": 99, "composite_score": 60,
+         "composite_coverage_pct": 90, "available_points": 90,
+         "median_turnover_20d": 1000, "volume_audit_status": "verified"},
+        {"symbol": "FINAL_1", "score": 70, "composite_score": 95,
+         "composite_coverage_pct": 95, "available_points": 90,
+         "median_turnover_20d": 1000, "volume_audit_status": "verified"},
+        {"symbol": "FINAL_2", "score": 80, "composite_score": 94,
+         "composite_coverage_pct": 95, "available_points": 85,
+         "median_turnover_20d": 900, "volume_audit_status": "verified"},
+        {"symbol": "UNAUDITED", "score": 100, "composite_score": 100,
+         "composite_coverage_pct": 99, "available_points": 99,
+         "median_turnover_20d": 9999, "volume_audit_status": "not_checked"},
+    ]
+    selected = scanner.select_final_live_quote_indices(rows, limit=2)
+    assert selected == [1, 2]
+    assert [rows[index]["symbol"] for index in selected] == ["FINAL_1", "FINAL_2"]
+
+
 if __name__ == "__main__":
     test_prepare_valid_history_deduplicates_and_excludes_bad_rows()
     test_empty_history_returns_empty_result()
@@ -395,4 +416,5 @@ if __name__ == "__main__":
     test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
     test_volume_audit_excludes_volume_rule_when_status_is_unknown()
     test_volume_audit_recalculates_signal_quality_after_excluding_volume()
+    test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n()
     print("All scanner pipeline tests passed.")
