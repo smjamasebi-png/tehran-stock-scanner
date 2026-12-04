@@ -116,7 +116,7 @@ jobs:
       - name: Validate critical reports and publish archives
         if: success()
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -145,14 +145,14 @@ jobs:
           PY
           zip -qr reports_bundle.zip reports
           if ! gh release view latest-report >/dev/null 2>&1; then
-            gh release create latest-report --target "\${GITHUB_SHA}" --title "Latest Tehran Stock Scanner PDF Report" --notes "Latest validated Persian scanner report."
+            gh release create latest-report --target "${GITHUB_SHA}" --title "Latest Tehran Stock Scanner PDF Report" --notes "Latest validated Persian scanner report."
           fi
           gh release upload latest-report reports/investor_mobile_report.pdf --clobber
-          archive_tag="scan-\${GITHUB_RUN_NUMBER}-\${GITHUB_RUN_ID}"
-          gh release create "\${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
-            --target "\${GITHUB_SHA}" \
-            --title "Tehran Scanner Archive \${GITHUB_RUN_NUMBER}" \
-            --notes "Immutable per-run archive. Source SHA: \${GITHUB_SHA}. Workflow: \${GITHUB_SERVER_URL}/\${GITHUB_REPOSITORY}/actions/runs/\${GITHUB_RUN_ID}"
+          archive_tag="scan-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}"
+          gh release create "${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
+            --target "${GITHUB_SHA}" \
+            --title "Tehran Scanner Archive ${GITHUB_RUN_NUMBER}" \
+            --notes "Immutable per-run archive. Source SHA: ${GITHUB_SHA}. Workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
       # Upload scanner output before the independent backtest starts.
       - name: Upload ranked screener reports
