@@ -4,10 +4,23 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from data.investor_pdf import generate_investor_pdf
+from data.investor_pdf import _signal_quality_label, generate_investor_pdf
 
 
 class InvestorPdfTests(unittest.TestCase):
+    def test_quality_label_falls_back_to_score_when_csv_label_is_missing(self):
+        self.assertEqual(_signal_quality_label({"signal_quality_score": "88.84"}), "بالا*")
+        self.assertEqual(_signal_quality_label({"signal_quality_score": "70"}), "متوسط*")
+        self.assertEqual(_signal_quality_label({"signal_quality_score": "50"}), "پایین*")
+
+    def test_explicit_quality_label_takes_precedence(self):
+        self.assertEqual(
+            _signal_quality_label({"signal_quality_score": "50", "signal_quality_label": "high_heuristic"}),
+            "بالا*",
+        )
+
+    def test_invalid_quality_score_is_not_available(self):
+        self.assertEqual(_signal_quality_label({"signal_quality_score": "nan"}), "ناموجود")
     def test_generates_pdf_with_card_and_trade_plan(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
