@@ -90,6 +90,64 @@ jobs:
           python -u -X faulthandler scanner.py
           finished=$(date -u +%s)
           echo "FULL_MARKET_SCAN_SECONDS: $((finished-started))"
+      - name: Build quick decision summary for chat
+        if: always() && hashFiles('reports/scan_summary.json') != ''
+        run: |
+          python - <<'PY'
+          import json, math
+          from pathlib import Path
+          source = Path("reports/scan_summary.json")
+          data = json.loads(source.read_text(encoding="utf-8"))
+          candidates = data.get("candidates", [])
+          def fmt(value):
+              if value is None:
+                  return "—"
+              try:
+                  number = float(value)
+                  if not math.isfinite(number):
+                      return "—"
+                  return f"{number:,.0f}" if abs(number) >= 100 else f"{number:,.2f}"
+              except (TypeError, ValueError):
+                  return str(value)
+          lines = [
+              "# خلاصه تصمیم‌گیری سریع بازار",
+              "",
+              f"زمان تولید (UTC): {data.get('generated_at_utc', 'نامشخص')}",
+              "",
+              "| رتبه | نماد | قیمت پایانی | امتیاز | وضعیت داده | تصمیم اجرایی | پولبک (ورود) | حد ضرر | هدف ۱ / ۲ / ۳ |",
+              "|---:|---|---:|---:|---|---|---:|---:|---|",
+          ]
+          for rank, item in enumerate(candidates, 1):
+              plan = (item.get("trade_plan_by_horizon") or {}).get("short_term_1_2w") or item.get("trade_plan") or {}
+              quote = item.get("live_quote_status", "نامشخص")
+              volume = item.get("volume_audit_status", "نامشخص")
+              if quote not in ("valid",):
+                  decision = "مسدود تا تأیید قیمت"
+              elif not plan:
+                  decision = "انتظار؛ سطح معتبر موجود نیست"
+              elif plan.get("pullback_entry_status") != "available":
+                  decision = "انتظار برای پولبک/شکست معتبر"
+              else:
+                  decision = "فقط بررسی مشروط؛ خرید فوری تأیید نشده"
+              entry = f"{fmt(plan.get('pullback_entry_low'))}–{fmt(plan.get('pullback_entry_high'))}" if plan else "—"
+              stop = fmt(plan.get("pullback_stop_loss")) if plan else "—"
+              targets = " / ".join(fmt(plan.get(k)) for k in ("pullback_target_1","pullback_target_2","pullback_target_3")) if plan else "—"
+              data_status = f"قیمت: {quote}؛ حجم: {volume}"
+              lines.append(f"| {rank} | {item.get('symbol','—')} | {fmt(item.get('close'))} | {fmt(item.get('score'))} | {data_status} | {decision} | {entry} | {stop} | {targets} |")
+          lines += [
+              "",
+              "## نکات ضروری",
+              "- این جدول غربال اولیه است، نه سیگنال قطعی یا سفارش خرید. در این خروجی خرید فوری فقط وقتی اعلام می‌شود که گیت‌های ورود و اعتبار داده واقعاً تأیید شده باشند.",
+              "- سطوح ورود/حدضرر/اهداف، سناریوی کوتاه‌مدت ۱ تا ۲ هفته بر پایه ATR14 هستند؛ برای افق ۳ تا ۶ ماه به PDF و سناریوی مستقل ATR60 مراجعه شود.",
+              "- امتیاز تکنیکال و کیفیت سیگنال، احتمال سود نیستند. نمادهای با قیمت زنده نامعتبر یا ممیزی حجم تأییدنشده باید با احتیاط بیشتری بررسی شوند.",
+          ]
+          report = "\n".join(lines) + "\n"
+          Path("reports/decision_summary.md").write_text(report, encoding="utf-8")
+          Path("decision_summary.md").write_text(report, encoding="utf-8")
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(report)
+          print("QUICK_DECISION_SUMMARY_CREATED")
+          PY
       - name: Bundle full-market reports
         if: always()
         run: |
