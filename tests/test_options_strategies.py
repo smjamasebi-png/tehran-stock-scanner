@@ -42,3 +42,14 @@ def test_wilson_gate_requires_sample_size_and_lower_bound():
     assert wilson_lower_bound(190, 200) is not None
     assert not passes_probability_gate(wins=90, observations=100)
     assert not passes_probability_gate(wins=190, observations=200, minimum_observations=300)
+
+
+def test_long_call_probability_integrates_only_above_true_breakeven():
+    legs = [{"kind":"call","action":"buy","strike":70000,"entry_price":4000,"contracts":1,"contract_size":1000}]
+    result = estimate_physical_probability_of_profit(
+        legs, spot=74000, days_to_expiry=30, annual_drift=0.1, annual_volatility=0.4
+    )
+    years = 30 / 365
+    z = (math.log(74000 / 74000) - (0.1 - 0.5 * 0.4**2) * years) / (0.4 * math.sqrt(years))
+    expected = 1 - 0.5 * (1 + math.erf(z / math.sqrt(2)))
+    assert math.isclose(result["probability_profit_pct"] / 100, expected, abs_tol=0.005)
