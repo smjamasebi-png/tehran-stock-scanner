@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   full-market-scan:
@@ -81,17 +81,81 @@ jobs:
           if [ "${status}" != "200" ]; then
             echo "::warning::TSETMC probe returned HTTP ${status}; scanner will record endpoint diagnostics."
           fi
-      - name: Run full market scanner (30-minute cap)
+      - name: Run full market scanner with RAM and disk telemetry (30-minute cap)
         timeout-minutes: 30
         shell: bash
         run: |
           set -Eeuo pipefail
+          mkdir -p reports/operations
           started=$(date -u +%s)
+          echo "FULL_MARKET_SCAN_START_UTC=$(date -u --iso-8601=seconds)" | tee reports/operations/runtime_telemetry.log
+          {
+            echo "RUNNER_MEMORY_BEFORE"
+            free -h
+            awk '/MemTotal|MemAvailable|SwapTotal|SwapFree/ {print}' /proc/meminfo
+            echo "RUNNER_DISK_BEFORE"
+            df -h .
+          } | tee -a reports/operations/runtime_telemetry.log
+          (
+            while true; do
+              {
+                echo "SAMPLE_UTC=$(date -u --iso-8601=seconds)"
+                awk '/MemTotal|MemAvailable|SwapTotal|SwapFree/ {print}' /proc/meminfo
+                df -Pk . | tail -n 1
+                ps -eo pid,rss,comm --sort=-rss | head -n 8
+              } >> reports/operations/runtime_telemetry.log
+              sleep 20
+            done
+          ) &
+          sampler_pid=$!
+          cleanup_sampler() { kill "$sampler_pid" 2>/dev/null || true; wait "$sampler_pid" 2>/dev/null || true; }
+          trap cleanup_sampler EXIT
           python -u -X faulthandler scanner.py
+          cleanup_sampler
+          trap - EXIT
           finished=$(date -u +%s)
-          echo "FULL_MARKET_SCAN_SECONDS: $((finished-started))"
+          {
+            echo "FULL_MARKET_SCAN_END_UTC=$(date -u --iso-8601=seconds)"
+            echo "FULL_MARKET_SCAN_SECONDS=$((finished-started))"
+            echo "RUNNER_MEMORY_AFTER"
+            free -h
+            echo "RUNNER_DISK_AFTER"
+            df -h .
+          } | tee -a reports/operations/runtime_telemetry.log
+
+      - name: Validate critical reports before publishing
+        if: success()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          required = [
+              "reports/scan_summary.json",
+              "reports/live_quote_summary.json",
+              "reports/top_20_stocks.csv",
+              "reports/decision_summary.md",
+              "reports/investor_mobile_report.html",
+              "reports/investor_mobile_report.pdf",
+              "reports/charts/stocks/chart_manifest.json",
+              "reports/charts/funds/chart_manifest.json",
+          ]
+          missing = [p for p in required if not Path(p).is_file() or Path(p).stat().st_size == 0]
+          if missing:
+              raise SystemExit("CRITICAL_REPORTS_MISSING_OR_EMPTY: " + ", ".join(missing))
+          summary = json.loads(Path("reports/scan_summary.json").read_text(encoding="utf-8"))
+          live = json.loads(Path("reports/live_quote_summary.json").read_text(encoding="utf-8"))
+          if not isinstance(summary, dict) or not isinstance(summary.get("candidates"), list):
+              raise SystemExit("INVALID_SCAN_SUMMARY_SCHEMA")
+          if not isinstance(live, dict):
+              raise SystemExit("INVALID_LIVE_QUOTE_SUMMARY_SCHEMA")
+          print("CRITICAL_REPORT_VALIDATION=PASS")
+          print("CANDIDATE_COUNT=", len(summary.get("candidates", [])))
+          print("LIVE_QUOTE_SUMMARY_KEYS=", ",".join(sorted(live.keys())))
+          PY
       - name: Build quick decision summary for chat
-        if: always() && hashFiles('reports/scan_summary.json') != ''
+        if: success() && hashFiles('reports/scan_summary.json') != ''
         run: |
           python - <<'PY'
           import json, math
@@ -169,7 +233,7 @@ jobs:
           print("QUICK_DECISION_SUMMARY_CREATED")
           PY
       - name: Bundle full-market reports
-        if: always()
+        if: success()
         run: |
           if [ -d reports ]; then
             zip -qr reports_bundle.zip reports
@@ -177,7 +241,7 @@ jobs:
             echo "No reports directory to bundle."
           fi
       - name: Publish standalone Persian PDF release asset
-        if: always() && hashFiles('reports/investor_mobile_report.pdf') != ''
+        if: success() && hashFiles('reports/investor_mobile_report.pdf') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -189,7 +253,13 @@ jobs:
               --notes "Automatically updated standalone Persian investor report. The PDF is available as a direct release asset."
           fi
           gh release upload latest-report reports/investor_mobile_report.pdf --clobber
-          echo "STANDALONE_PDF_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/latest-report/investor_mobile_report.pdf"
+          archive_tag="scan-\${GITHUB_RUN_NUMBER}-\${GITHUB_RUN_ID}"
+          gh release create "\${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
+            --target "\${GITHUB_SHA}" \
+            --title "Tehran Scanner Archive \${GITHUB_RUN_NUMBER}" \
+            --notes "Immutable per-run archive. Source SHA: \${GITHUB_SHA}. Workflow run: \${GITHUB_SERVER_URL}/\${GITHUB_REPOSITORY}/actions/runs/\${GITHUB_RUN_ID}"
+          echo "STANDALONE_PDF_URL=https://github.com/\${GITHUB_REPOSITORY}/releases/download/latest-report/investor_mobile_report.pdf"
+          echo "ARCHIVE_RELEASE_URL=https://github.com/\${GITHUB_REPOSITORY}/releases/tag/\${archive_tag}"
       - name: Upload full-market reports and checkpoint
         if: always()
         uses: actions/upload-artifact@v4
@@ -200,4 +270,4 @@ jobs:
             scan_progress.json
             reports_bundle.zip
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 90
