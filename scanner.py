@@ -5,7 +5,6 @@ not personalized advice or automatic orders.
 """
 from __future__ import annotations
 
-import faulthandler
 import gc
 import json
 import os
@@ -1774,12 +1773,8 @@ def main():
 
 
 if __name__ == "__main__":
-    # If a provider call or analysis stage stalls, periodically emit every
-    # Python thread's stack to the Actions log so the exact blocking location
-    # can be diagnosed instead of seeing only a long-running step.
-    faulthandler.dump_traceback_later(300, repeat=True)
-    try:
-        main()
-    finally:
-        faulthandler.cancel_dump_traceback_later()
+    # CPython faulthandler remains enabled by the workflow's -X faulthandler
+    # flag. Avoid a repeating watchdog thread during long pandas/numpy scans;
+    # the previous 300-second dump coincided with a native segmentation fault.
+    main()
 # CI trigger marker: request a fresh full-market regression scan for the current PR head.
