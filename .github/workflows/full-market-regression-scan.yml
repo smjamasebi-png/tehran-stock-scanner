@@ -20,7 +20,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: full-market-regression-${{ inputs.scanner_ref || github.ref }}
@@ -98,6 +98,20 @@ jobs:
           else
             echo "No reports directory to bundle."
           fi
+      - name: Publish standalone Persian PDF release asset
+        if: always() && hashFiles('reports/investor_mobile_report.pdf') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if ! gh release view latest-report >/dev/null 2>&1; then
+            gh release create latest-report \
+              --target "${GITHUB_SHA}" \
+              --title "Latest Tehran Stock Scanner PDF Report" \
+              --notes "Automatically updated standalone Persian investor report. The PDF is available as a direct release asset."
+          fi
+          gh release upload latest-report reports/investor_mobile_report.pdf --clobber
+          echo "STANDALONE_PDF_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/latest-report/investor_mobile_report.pdf"
       - name: Upload full-market reports and checkpoint
         if: always()
         uses: actions/upload-artifact@v4
