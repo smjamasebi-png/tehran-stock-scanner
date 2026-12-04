@@ -135,7 +135,6 @@ jobs:
               "reports/scan_summary.json",
               "reports/live_quote_summary.json",
               "reports/top_20_stocks.csv",
-              "reports/decision_summary.md",
               "reports/investor_mobile_report.html",
               "reports/investor_mobile_report.pdf",
               "reports/charts/stocks/chart_manifest.json",
