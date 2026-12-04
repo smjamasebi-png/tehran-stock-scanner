@@ -82,7 +82,7 @@ def test_trade_plan_uses_previous_twenty_sessions_and_calculates_r_targets():
 
 def test_full_market_trade_audit_shortlist_keeps_thirty_indicator_frames():
     assert scanner.SCAN_WORKERS == 1
-    assert scanner.VOLUME_AUDIT_TOP_N == 50
+    assert scanner.VOLUME_AUDIT_TOP_N == 100
 
 
 def test_trade_plan_builds_independent_120_session_levels():
