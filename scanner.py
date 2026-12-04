@@ -50,10 +50,10 @@ BENCHMARK_INSTRUMENTS = {
 }
 SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
 TOP_N = 20
-# Expand raw trade-row reconciliation beyond the display top-20 so the
-# composite-ranked entry-review shortlist has a wider chance of being audited.
-# Can be tuned without code changes; keep bounded to protect TSETMC endpoints.
-VOLUME_AUDIT_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_VOLUME_AUDIT_TOP_N", "50"))))
+# Audit up to 100 highest-ranked technical candidates so the post-audit
+# composite shortlist is less likely to contain unaudited names. The cap keeps
+# per-instrument TSETMC calls bounded; override with SCANNER_VOLUME_AUDIT_TOP_N.
+VOLUME_AUDIT_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_VOLUME_AUDIT_TOP_N", "100"))))
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
 FACILITY_RIGHT_YVAL = 302
