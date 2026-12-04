@@ -28,6 +28,17 @@ def _make_candidate(name: str, pairs: list[dict], legs: list[dict | None], capit
     if any(p["underlying_code"] != first["underlying_code"] or p["expiry"] != first["expiry"] for p in pairs): return None
     sizes = {x["contract_size"] for x in legs}
     if len(sizes) != 1: return None
+    # A repeated short leg (e.g. the middle of a 1:-2:1 butterfly) must not
+    # exceed the displayed raw depth. Depth units still require exchange-side
+    # verification; use this only as a conservative availability gate.
+    required_depth = {}
+    available_depth = {}
+    for leg in legs:
+        key = (leg["ins_code"], leg["action"])
+        required_depth[key] = required_depth.get(key, 0) + leg["contracts"]
+        available_depth[key] = leg["quote_depth_raw"]
+    if any(required_depth[k] > available_depth.get(k, 0) for k in required_depth):
+        return None
     result = evaluate_defined_risk_strategy(legs)
     if not result.get("defined_risk"): return None
     debit_rial = -result["entry_cashflow_rial"]
