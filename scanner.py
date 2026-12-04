@@ -142,6 +142,34 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
     return result
 
 
+
+def select_final_live_quote_indices(results: list[dict], limit: int = TOP_N) -> list[int]:
+    """Select quote requests from the same final composite ranking used in reports."""
+    frame = pd.DataFrame(results)
+    if frame.empty or "score" not in frame or "volume_audit_status" not in frame:
+        return []
+    frame = frame[
+        frame["score"].notna()
+        & frame["volume_audit_status"].isin([
+            "verified", "unverified", "unavailable",
+            "not_audited_volume_rule_excluded",
+        ])
+    ].copy()
+    if frame.empty:
+        return []
+    for column in ("composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+        if column not in frame.columns:
+            frame[column] = np.nan
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    frame["_ranking_score"] = frame["composite_score"].fillna(
+        pd.to_numeric(frame["score"], errors="coerce")
+    )
+    return frame.sort_values(
+        ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"],
+        ascending=[False, False, False, False], kind="stable",
+    ).head(max(0, int(limit))).index.tolist()
+
+
 def split_tal_instruments(instruments: pd.DataFrame):
     """Split regular shares, user-confirmed TAL, and special trading variants."""
     return classify_market3_instruments(instruments)
@@ -1071,24 +1099,7 @@ def scan_rights_universe(rights: pd.DataFrame, benchmark_histories: dict | None 
     # Live quote validation is intentionally performed AFTER volume-policy
     # adjustments and composite scoring. The final top-20 ranking can differ
     # from the initial technical shortlist, so quoting earlier leaves gaps.
-    quote_frame = pd.DataFrame(results)
-    quote_frame = quote_frame[
-        quote_frame["score"].notna()
-        & quote_frame["volume_audit_status"].isin([
-            "verified", "unverified", "unavailable",
-            "not_audited_volume_rule_excluded",
-        ])
-    ].copy()
-    for column in ("composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
-        if column not in quote_frame.columns:
-            quote_frame[column] = np.nan
-        quote_frame[column] = pd.to_numeric(quote_frame[column], errors="coerce")
-    quote_frame["_ranking_score"] = quote_frame["composite_score"].fillna(quote_frame["score"])
-    quote_frame = quote_frame.sort_values(
-        ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"],
-        ascending=[False, False, False, False], kind="stable",
-    ).head(TOP_N)
-    live_quote_indices = quote_frame.index.tolist()
+    live_quote_indices = select_final_live_quote_indices(results, limit=TOP_N)
 
     def fetch_live_quote(index):
         item = results[index]
