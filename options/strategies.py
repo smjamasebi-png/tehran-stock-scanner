@@ -99,14 +99,17 @@ def estimate_physical_probability_of_profit(
     if spot <= 0 or days_to_expiry < 0 or annual_volatility <= 0:
         raise ValueError("invalid underlying or horizon inputs")
     years = max(days_to_expiry, 0.01) / 365.0
-    knots = sorted({0.0, *(float(x["strike"]) for x in legs)})
-    boundaries = [0.0] + knots[1:] + [math.inf]
+    payoff = evaluate_defined_risk_strategy(legs, fee_per_contract=fee_per_contract)
+    if not payoff.get("defined_risk"):
+        raise ValueError("probability is not computed for a strategy with unbounded loss")
+    # Include both strike kinks AND exact breakeven roots. Omitting roots would
+    # incorrectly classify an entire strike interval as profitable.
+    boundaries = sorted({0.0, *(float(x["strike"]) for x in legs),
+                         *(float(x) for x in payoff["breakeven_spots_rial"])})
+    boundaries.append(math.inf)
     probability = 0.0
     for left, right in zip(boundaries, boundaries[1:]):
-        if math.isinf(right):
-            probe = max(spot, left + max(spot, 1.0))
-        else:
-            probe = (left + right) / 2.0
+        probe = max(spot, left + max(spot, 1.0)) if math.isinf(right) else (left + right) / 2.0
         if _profit_at(legs, probe, fee_per_contract) <= 0: continue
         lo = _lognormal_cdf(spot, left, years, annual_drift, annual_volatility)
         hi = 1.0 if math.isinf(right) else _lognormal_cdf(spot, right, years, annual_drift, annual_volatility)
