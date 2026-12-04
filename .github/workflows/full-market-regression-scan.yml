@@ -96,8 +96,7 @@ jobs:
           python - <<'PY'
           import json, math
           from pathlib import Path
-          source = Path("reports/scan_summary.json")
-          data = json.loads(source.read_text(encoding="utf-8"))
+          data = json.loads(Path("reports/scan_summary.json").read_text(encoding="utf-8"))
           candidates = data.get("candidates", [])
           def fmt(value):
               if value is None:
@@ -109,37 +108,53 @@ jobs:
                   return f"{number:,.0f}" if abs(number) >= 100 else f"{number:,.2f}"
               except (TypeError, ValueError):
                   return str(value)
+          def zone(plan, low_key, high_key):
+              low, high = plan.get(low_key), plan.get(high_key)
+              return f"{fmt(low)} تا {fmt(high)}" if low is not None and high is not None else "—"
           lines = [
               "# خلاصه تصمیم‌گیری سریع بازار",
               "",
               f"زمان تولید (UTC): {data.get('generated_at_utc', 'نامشخص')}",
               "",
-              "| رتبه | نماد | قیمت پایانی | امتیاز | وضعیت داده | تصمیم اجرایی | پولبک (ورود) | حد ضرر | هدف ۱ / ۲ / ۳ |",
-              "|---:|---|---:|---:|---|---|---:|---:|---|",
+              "| رتبه | نماد | پایانی | امتیاز | قیمت زنده | ممیزی حجم | تصمیم | پولبک | شکست/بازآزمایی | حد ضرر شکست | اهداف شکست ۱/۲/۳ |",
+              "|---:|---|---:|---:|---|---|---|---:|---:|---:|---|",
           ]
           for rank, item in enumerate(candidates, 1):
-              plan = (item.get("trade_plan_by_horizon") or {}).get("short_term_1_2w") or item.get("trade_plan") or {}
+              horizons = item.get("trade_plan_by_horizon") or {}
+              plan = horizons.get("short_term_1_2w") or item.get("trade_plan") or {}
+              decision_data = plan.get("entry_decision") or {}
+              status = decision_data.get("overall_status", "not_evaluated")
+              buy_now = bool(decision_data.get("buy_now", False))
+              if buy_now:
+                  decision = "خرید فوری تأییدشده"
+              elif status == "blocked_pending_data_validation":
+                  gates = decision_data.get("data_gates") or {}
+                  missing = []
+                  if not gates.get("live_quote_valid", False): missing.append("قیمت")
+                  if not gates.get("trade_volume_verified", False): missing.append("حجم")
+                  decision = "مسدود: " + " و ".join(missing or ["اعتبارسنجی"])
+              elif status == "wait_for_entry_confirmation":
+                  decision = "انتظار برای تأیید ورود"
+              else:
+                  decision = "انتظار؛ ورود معتبر موجود نیست"
               quote = item.get("live_quote_status", "نامشخص")
               volume = item.get("volume_audit_status", "نامشخص")
-              if quote not in ("valid",):
-                  decision = "مسدود تا تأیید قیمت"
-              elif not plan:
-                  decision = "انتظار؛ سطح معتبر موجود نیست"
-              elif plan.get("pullback_entry_status") != "available":
-                  decision = "انتظار برای پولبک/شکست معتبر"
-              else:
-                  decision = "فقط بررسی مشروط؛ خرید فوری تأیید نشده"
-              entry = f"{fmt(plan.get('pullback_entry_low'))}–{fmt(plan.get('pullback_entry_high'))}" if plan else "—"
-              stop = fmt(plan.get("pullback_stop_loss")) if plan else "—"
-              targets = " / ".join(fmt(plan.get(k)) for k in ("pullback_target_1","pullback_target_2","pullback_target_3")) if plan else "—"
-              data_status = f"قیمت: {quote}؛ حجم: {volume}"
-              lines.append(f"| {rank} | {item.get('symbol','—')} | {fmt(item.get('close'))} | {fmt(item.get('score'))} | {data_status} | {decision} | {entry} | {stop} | {targets} |")
+              pullback = zone(plan, "pullback_entry_low", "pullback_entry_high")
+              breakout = zone(plan, "breakout_retest_zone_low", "breakout_retest_zone_high")
+              stop = fmt(plan.get("breakout_stop_loss"))
+              targets = " / ".join(fmt(plan.get(k)) for k in ("breakout_target_1","breakout_target_2","breakout_target_3"))
+              lines.append(
+                  f"| {rank} | {item.get('symbol','—')} | {fmt(item.get('close'))} | {fmt(item.get('score'))} "
+                  f"| {quote} | {volume} | {decision} | {pullback} | {breakout} | {stop} | {targets} |"
+              )
           lines += [
               "",
               "## نکات ضروری",
-              "- این جدول غربال اولیه است، نه سیگنال قطعی یا سفارش خرید. در این خروجی خرید فوری فقط وقتی اعلام می‌شود که گیت‌های ورود و اعتبار داده واقعاً تأیید شده باشند.",
-              "- سطوح ورود/حدضرر/اهداف، سناریوی کوتاه‌مدت ۱ تا ۲ هفته بر پایه ATR14 هستند؛ برای افق ۳ تا ۶ ماه به PDF و سناریوی مستقل ATR60 مراجعه شود.",
-              "- امتیاز تکنیکال و کیفیت سیگنال، احتمال سود نیستند. نمادهای با قیمت زنده نامعتبر یا ممیزی حجم تأییدنشده باید با احتیاط بیشتری بررسی شوند.",
+              "- این جدول غربال اولیه است، نه سیگنال قطعی یا سفارش خرید. خرید فوری فقط با عبور از تمام گیت‌های قیمت زنده، ممیزی حجم و تأیید ورود مجاز است.",
+              "- محدوده پولبک و محدوده بازآزمایی شکست دو سناریوی جدا هستند؛ اگر محدوده‌ای موجود نباشد با خط تیره نشان داده می‌شود.",
+              "- سطوح شکست کوتاه‌مدت بر پایه ATR14 هستند؛ سناریوی مستقل ۳ تا ۶ ماه بر پایه ATR60 در PDF و CSV کامل درج شده است.",
+              "- «not_requested» یعنی آن نماد در سهمیه ممیزی قیمت زنده بررسی نشده و نباید معتبر فرض شود. «unverified» در ممیزی حجم نیز مانع تأیید ورود است.",
+              "- امتیاز تکنیکال و کیفیت سیگنال احتمال سود نیستند؛ هیچ سطحی سفارش خرید خودکار نیست.",
           ]
           report = "\n".join(lines) + "\n"
           Path("reports/decision_summary.md").write_text(report, encoding="utf-8")
