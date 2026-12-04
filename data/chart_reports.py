@@ -70,7 +70,7 @@ def _safe_name(value: str) -> str:
 
 
 def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
-                        output_path: str | Path, trade_plan: dict | None = None) -> dict:
+                        output_path: str | Path, trade_plan_by_horizon: dict | None = None) -> dict:
     """Render one PNG with short/medium/long channels and scenario paths."""
     import matplotlib
     matplotlib.use("Agg")
@@ -84,6 +84,12 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
     frame = frame.dropna(subset=["close"]).query("close > 0").reset_index(drop=True)
     if len(frame) < 60:
         raise ValueError(f"{symbol}: fewer than 60 valid closes.")
+
+    horizon_plans = trade_plan_by_horizon if isinstance(trade_plan_by_horizon, dict) else {}
+    short_plan = horizon_plans.get("short_term_1_2w")
+    medium_plan = horizon_plans.get("medium_term_3_6m")
+    short_plan = short_plan if isinstance(short_plan, dict) else None
+    medium_plan = medium_plan if isinstance(medium_plan, dict) else None
 
     fig, axes = plt.subplots(3, 1, figsize=(14, 13), constrained_layout=True)
     summaries = []
@@ -111,35 +117,38 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
         ax.plot(fx, result["bear"], linestyle="--", linewidth=1.0, label="Bear scenario")
         ax.fill_between(fx, result["bear"], result["bull"], alpha=0.10)
 
-        if label == "short_60_sessions" and isinstance(trade_plan, dict):
-            if trade_plan.get("pullback_entry_status") == "available":
+        plan = (
+            short_plan if label == "short_60_sessions"
+            else medium_plan if label == "medium_120_sessions"
+            else None
+        )
+        if isinstance(plan, dict):
+            suffix = "20" if label == "short_60_sessions" else "120"
+            if plan.get("pullback_entry_status") == "available":
                 levels = (
                     ("Pullback entry low", "pullback_entry_low"),
                     ("Pullback entry high", "pullback_entry_high"),
                     ("Pullback stop", "pullback_stop_loss"),
-                    ("Pullback target 1 low", "pullback_target_1_zone_low"),
-                    ("Pullback target 1 high", "pullback_target_1_zone_high"),
-                    ("Pullback target 2 low", "pullback_target_2_zone_low"),
-                    ("Pullback target 2 high", "pullback_target_2_zone_high"),
-                    ("Support 20", "support_20"),
-                    ("Resistance 20", "resistance_20"),
+                    ("Pullback target 1", "pullback_target_1"),
+                    ("Pullback target 2", "pullback_target_2"),
+                    ("Pullback target 3", "pullback_target_3"),
                 )
             else:
                 levels = (
-                    ("Current close ref", "entry_reference"),
                     ("Breakout trigger", "breakout_trigger"),
                     ("Breakout retest low", "breakout_retest_zone_low"),
                     ("Breakout retest high", "breakout_retest_zone_high"),
                     ("Breakout stop", "breakout_stop_loss"),
-                    ("Breakout target 1 low", "breakout_target_1_zone_low"),
-                    ("Breakout target 1 high", "breakout_target_1_zone_high"),
-                    ("Breakout target 2 low", "breakout_target_2_zone_low"),
-                    ("Breakout target 2 high", "breakout_target_2_zone_high"),
-                    ("Support 20", "support_20"),
-                    ("Resistance 20", "resistance_20"),
+                    ("Breakout target 1", "breakout_target_1"),
+                    ("Breakout target 2", "breakout_target_2"),
+                    ("Breakout target 3", "breakout_target_3"),
                 )
+            levels += (
+                (f"Support {suffix}", f"support_{suffix}"),
+                (f"Resistance {suffix}", f"resistance_{suffix}"),
+            )
             for level_label, key in levels:
-                value = pd.to_numeric(pd.Series([trade_plan.get(key)]), errors="coerce").iloc[0]
+                value = pd.to_numeric(pd.Series([plan.get(key)]), errors="coerce").iloc[0]
                 if pd.notna(value) and value > 0:
                     ax.axhline(float(value), linewidth=0.7, alpha=0.55, linestyle="-.",
                                label=f"{level_label}: {float(value):,.0f}")
@@ -177,7 +186,13 @@ def render_symbol_chart(history: pd.DataFrame, symbol: str, ins_code: str,
         "chart_file": str(output).replace("\\", "/"),
         "latest_close": float(frame["close"].iloc[-1]),
         "latest_date": str(frame.iloc[-1].get("date", "")),
-        "trade_plan_included": isinstance(trade_plan, dict),
+        "trade_plan_included": bool(short_plan or medium_plan),
+        "trade_plan_horizons": [
+            key for key, value in (
+                ("short_term_1_2w", short_plan),
+                ("medium_term_3_6m", medium_plan),
+            ) if isinstance(value, dict)
+        ],
         "horizons": summaries,
         "interpretation_warning": "Scenario paths are mechanical trend/volatility illustrations, not probabilities, forecasts with guaranteed accuracy, or trade instructions.",
     }
@@ -205,7 +220,7 @@ def generate_chart_pack(candidates: list[dict], history_by_code: dict[str, pd.Da
             try:
                 manifest.append(render_symbol_chart(
                     history, symbol, code, target,
-                    candidate.get("trade_plan") if instrument_type == "stock" else None,
+                    candidate.get("trade_plan_by_horizon") if instrument_type == "stock" else None,
                 ))
             except Exception as exc:
                 errors.append({"symbol": symbol, "ins_code": code, "error": f"{type(exc).__name__}: {exc}"})
