@@ -38,12 +38,17 @@ jobs:
           import json
           from pathlib import Path
           from options.market_data import fetch_option_chain, filter_target_underlyings, summarize_pairs
+          from options.candidates import enumerate_defined_risk_candidates
           pairs, source = fetch_option_chain()
+          target_pairs = filter_target_underlyings(pairs)
+          candidates = enumerate_defined_risk_candidates(target_pairs)
           report = {
-              "status": "feed_diagnostic_only",
+              "status": "research_candidates_only",
               "source": source,
               "summary": summarize_pairs(pairs),
-              "contracts": filter_target_underlyings(pairs),
+              "contracts": target_pairs,
+              "candidate_count": len(candidates),
+              "candidates": candidates,
               "signals_enabled": False,
           }
           Path("reports/options").mkdir(parents=True, exist_ok=True)
@@ -52,6 +57,9 @@ jobs:
           )
           print("OPTIONS_FEED_OK", json.dumps(report["summary"], ensure_ascii=False))
           PY
+      - name: Run scheduled options monitor
+        if: github.event_name == 'schedule'
+        run: python -u -m options.monitor
       - name: Upload options diagnostic
         if: always()
         uses: actions/upload-artifact@v4
