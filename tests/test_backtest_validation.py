@@ -1,0 +1,65 @@
+import unittest
+import pandas as pd
+
+from data.backtest_validation import chronological_holdout_validation
+
+
+def trade_rows():
+    rows = []
+    for day in range(1, 21):
+        for symbol, offset in (("AAA", 0.1), ("BBB", -0.1)):
+            rows.append({
+                "signal_date": 20260000 + day,
+                "entry_date": 20260000 + day + 1,
+                "exit_date": 20260000 + day + 6,
+                "horizon_sessions": 5,
+                "net_return_pct": float(day) / 10 + offset,
+                "composite_score": 40 + day * 3,
+                "symbol": symbol,
+            })
+    return pd.DataFrame(rows)
+
+
+class ChronologicalHoldoutValidationTests(unittest.TestCase):
+    def test_creates_chronological_train_and_test_with_exit_embargo(self):
+        result = chronological_holdout_validation(trade_rows(), test_fraction=0.30)
+        self.assertEqual(result["status"], "completed")
+        audit = result["audit"]
+        self.assertGreater(audit["train_rows_after_exit_embargo"], 0)
+        self.assertGreater(audit["test_rows"], 0)
+        self.assertGreater(audit["purged_training_rows"], 0)
+        split_date = audit["split_signal_date"]
+        self.assertTrue(all(
+            row["partition"] == "train"
+            for row in result["summary"] if row["partition"] == "train"
+        ))
+        self.assertEqual(
+            audit["embargo_rule"],
+            "training exit_date must be strictly earlier than first test signal_date",
+        )
+        self.assertGreaterEqual(split_date, 20260015)
+
+    def test_reports_trade_weighted_and_equal_symbol_weighted_metrics(self):
+        result = chronological_holdout_validation(trade_rows(), test_fraction=0.30)
+        test_rows = [row for row in result["summary"] if row["partition"] == "test"]
+        self.assertEqual(len(test_rows), 1)
+        self.assertEqual(test_rows[0]["symbols"], 2)
+        self.assertIn("equal_weight_symbol_mean_net_return_pct", test_rows[0])
+        self.assertIn("score_return_spearman", test_rows[0])
+
+    def test_missing_columns_are_reported_without_exception(self):
+        result = chronological_holdout_validation(pd.DataFrame([{"symbol": "AAA"}]))
+        self.assertEqual(result["status"], "missing_trades_or_columns")
+
+    def test_requires_enough_distinct_signal_dates(self):
+        frame = trade_rows().iloc[:8].copy()
+        result = chronological_holdout_validation(frame, min_unique_dates=10)
+        self.assertEqual(result["status"], "insufficient_unique_signal_dates")
+
+    def test_rejects_invalid_test_fraction(self):
+        with self.assertRaises(ValueError):
+            chronological_holdout_validation(trade_rows(), test_fraction=0.8)
+
+
+if __name__ == "__main__":
+    unittest.main()
