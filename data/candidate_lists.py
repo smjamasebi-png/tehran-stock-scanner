@@ -29,7 +29,7 @@ def _valid_trade_plan(value, lookback_sessions: int = 20) -> bool:
     required = (
         "breakout_trigger", "breakout_retest_zone_low", "breakout_retest_zone_high",
         "breakout_stop_loss", "breakout_target_1", "breakout_target_2",
-        "breakout_target_3", support_key, resistance_key,
+        "breakout_target_3", "entry_reference", support_key, resistance_key,
     )
     try:
         levels = {key: float(value[key]) for key in required}
@@ -39,6 +39,9 @@ def _valid_trade_plan(value, lookback_sessions: int = 20) -> bool:
         return False
     return (
         levels[support_key] < levels[resistance_key]
+        # Preserve the original >=0.5% headroom-to-resistance review gate.
+        and levels[resistance_key] > levels["entry_reference"] * 1.005
+        and levels["breakout_trigger"] > levels[resistance_key]
         and levels["breakout_stop_loss"] < levels["breakout_trigger"]
         and levels["breakout_retest_zone_low"] <= levels["breakout_retest_zone_high"]
         and levels["breakout_target_1"] > levels["breakout_trigger"]

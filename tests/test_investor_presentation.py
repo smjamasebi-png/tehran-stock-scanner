@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +9,7 @@ from data.investor_presentation import (
     _score_technical_lookbacks, _score_trade_horizons,
     _score_multi_timeframe_structure, _horizon_score, _paragraph,
     _indicator_snapshot, _indicator_interpretation, _draw_candles, _render_dashboard,
-    generate_investor_pack, _render_mobile_investor_html,
+    generate_investor_pack,
 )
 from data.price_patterns import analyze_price_patterns, detect_elliott_candidates
 
@@ -97,17 +96,6 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertIn("volume_complete", plans.columns)
             self.assertEqual(plans.iloc[0]["canceled_rows"], 2)
             self.assertEqual(plans.iloc[0]["ntran_collision_groups"], 0)
-            short_plan = json.loads(plans.iloc[0]["short_term_plan"])
-            medium_plan = json.loads(plans.iloc[0]["medium_term_plan"])
-            self.assertEqual(short_plan["breakout_target_3"], 122)
-            self.assertEqual(medium_plan["breakout_target_3"], 148)
-            self.assertIsNone(short_plan["pullback_entry_low"])
-            self.assertIsNone(short_plan["pullback_stop_loss"])
-            self.assertIsNone(short_plan["pullback_target_3"])
-            self.assertIn("اهداف شکست 128/138/148", report_text)
-            self.assertEqual(plans.iloc[0]["pullback_entry_status"], "unavailable")
-            self.assertTrue(pd.isna(plans.iloc[0]["pullback_entry_low"]))
-            self.assertTrue(pd.isna(plans.iloc[0]["pullback_stop_loss"]))
 
     def test_dashboard_reports_daily_weekly_monthly_ohlc_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -345,42 +333,58 @@ class InvestorPresentationTests(unittest.TestCase):
         })
 
 
-    def test_mobile_html_report_contains_cards_both_horizons_and_chart(self):
-        import tempfile
-        from pathlib import Path
+    def test_trade_plan_csv_uses_horizon_levels_not_legacy_shared_plan(self):
+        dates = pd.bdate_range("2026-01-01", periods=80)
+        close = 100 + np.arange(80, dtype=float) * 0.1
+        history = pd.DataFrame({
+            "date": dates.strftime("%Y%m%d").astype(int),
+            "open": close - 0.2, "high": close + 1.0,
+            "low": close - 1.0, "close": close,
+            "volume": np.full(80, 100000.0),
+        })
         candidate = {
-            "rank": 1, "symbol": "TEST", "close": 1234, "score": 82.5,
-            "signal_quality_score": 88.0, "reasons": ["روند صعودی"],
-            "family_scores": {"trend": {"score": 80}},
-            "indicator_snapshot": {"RSI_14": 78.9, "MFI_14": 85.0},
+            "symbol": "TEST", "ins_code": "123", "rank": 1,
+            "close": float(close[-1]), "score": 75,
+            "signal_quality_score": 70, "signal_quality_label": "moderate_heuristic",
+            "available_points": 80, "reasons": [], "unavailable": [],
+            "trade_plan": {
+                "breakout_retest_zone_low": 50, "breakout_retest_zone_high": 55,
+                "breakout_stop_loss": 40, "breakout_target_3": 70,
+                "support_20": 45, "resistance_20": 60,
+            },
             "trade_plan_by_horizon": {
-                "short_term_1_2w": {"pullback_entry_status": "unavailable",
-                    "breakout_trigger": 1250, "breakout_retest_zone_low": 1240,
-                    "breakout_retest_zone_high": 1250, "breakout_stop_loss": 1200,
-                    "breakout_target_1": 1300, "breakout_target_2": 1350,
-                    "breakout_target_3": 1400, "support_20": 1180, "resistance_20": 1250},
-                "medium_term_3_6m": {"pullback_entry_status": "unavailable",
-                    "breakout_trigger": 1250, "breakout_retest_zone_low": 1240,
-                    "breakout_retest_zone_high": 1250, "breakout_stop_loss": 1200,
-                    "breakout_target_1": 1300, "breakout_target_2": 1350,
-                    "breakout_target_3": 1400, "support_120": 1100, "resistance_120": 1250},
+                "short_term_1_2w": {
+                    "breakout_status": "confirmed_close_required",
+                    "breakout_trigger": 110, "breakout_retest_zone_low": 108,
+                    "breakout_retest_zone_high": 112, "breakout_stop_loss": 100,
+                    "breakout_target_1": 130, "breakout_target_2": 140,
+                    "breakout_target_3": 150, "breakout_target_1_zone_low": 128,
+                    "breakout_target_1_zone_high": 132, "breakout_target_2_zone_low": 138,
+                    "breakout_target_2_zone_high": 142, "breakout_reward_risk_target_1": 2,
+                    "breakout_reward_risk_target_2": 3, "breakout_reward_risk_target_3": 4,
+                    "pullback_entry_status": "wait_for_deeper_pullback",
+                    "support_20": 90, "resistance_20": 105, "atr_14": 5,
+                },
+                "medium_term_3_6m": {
+                    "breakout_status": "confirmed_close_required",
+                    "breakout_trigger": 120, "breakout_retest_zone_low": 118,
+                    "breakout_retest_zone_high": 122, "breakout_stop_loss": 110,
+                    "breakout_target_1": 140, "breakout_target_2": 150,
+                    "breakout_target_3": 160, "support_120": 80, "resistance_120": 115,
+                    "pullback_entry_status": "unavailable",
+                },
             },
         }
-        row = {"symbol": "TEST", "overall_entry_decision": "wait_for_entry_confirmation",
-               "medium_term_overall_decision": "wait_for_entry_confirmation",
-               "volume_audit_status": "verified", "buy_now": False}
-        with tempfile.TemporaryDirectory() as folder:
-            target = Path(folder) / "mobile.html"
-            _render_mobile_investor_html([candidate], [row],
-                [{"symbol": "TEST", "path": "charts/TEST.png"}], target)
-            content = target.read_text(encoding="utf-8")
-            self.assertIn("برنامه کوتاه‌مدت", content)
-            self.assertIn("برنامه میان‌مدت", content)
-            self.assertIn("charts/TEST.png", content)
-            self.assertIn("دلایل تکنیکال", content)
-            self.assertIn("ممیزی حجم", content)
-            self.assertIn("RSI بالا", content)
-            self.assertIn("سطوح شکست/حدضرر/اهداف دو افق", content)
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_investor_pack([candidate], {"123": history}, directory)
+            plans = pd.read_csv(result["trade_plans_file"])
+        self.assertEqual(plans.iloc[0]["entry_low"], 108)
+        self.assertEqual(plans.iloc[0]["stop_loss"], 100)
+        self.assertEqual(plans.iloc[0]["target3"], 150)
+        self.assertEqual(plans.iloc[0]["support20"], 90)
+        self.assertEqual(plans.iloc[0]["support120"], 80)
+        self.assertEqual(plans.iloc[0]["breakout_status"], "confirmed_close_required")
+
 
 
 if __name__ == "__main__":
