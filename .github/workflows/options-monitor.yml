@@ -1,0 +1,70 @@
+name: Leveraged ETF Options Monitor
+
+on:
+  push:
+    branches: [feature/options-strategy-scanner]
+  workflow_dispatch:
+  # Tehran regular session 09:00-12:30 (UTC+03:30), Saturday-Wednesday.
+  # UTC cron; the Python process also enforces Tehran local session hours.
+  schedule:
+    - cron: '*/15 5-8 * * 0-3,6'
+
+concurrency:
+  group: leveraged-options-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  options-feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install --no-input --disable-pip-version-check requests pytest
+      - name: Run option feed adapter tests
+        run: python -m pytest -q tests/test_options_*.py
+      - name: Live option-chain schema probe
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from options.market_data import fetch_option_chain, filter_target_underlyings, summarize_pairs
+          from options.candidates import enumerate_defined_risk_candidates
+          pairs, source = fetch_option_chain()
+          target_pairs = filter_target_underlyings(pairs)
+          candidates = enumerate_defined_risk_candidates(target_pairs)
+          report = {
+              "status": "research_candidates_only",
+              "source": source,
+              "summary": summarize_pairs(pairs),
+              "contracts": target_pairs,
+              "candidate_count": len(candidates),
+              "candidates": candidates,
+              "signals_enabled": False,
+          }
+          Path("reports/options").mkdir(parents=True, exist_ok=True)
+          Path("reports/options/latest_chain_diagnostic.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          print("OPTIONS_FEED_OK", json.dumps(report["summary"], ensure_ascii=False))
+          PY
+      - name: Run scheduled options monitor
+        if: github.event_name == 'schedule'
+        run: python -u -m options.monitor
+      - name: Upload options diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: leveraged-options-chain-diagnostic
+          path: reports/options/
+          if-no-files-found: warn
+          retention-days: 14
