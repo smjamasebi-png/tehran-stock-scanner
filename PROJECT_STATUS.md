@@ -703,7 +703,7 @@ Verified directly against GitHub and the downloaded artifacts:
 
 
 ### Final PR #74 handoff update — 2026-12-05 18:59 UTC
-- Latest PR head: `7b1b8a6683a1d1d86a4173480def70f3018094a2`.
+- Latest PR head: use the live head SHA shown on PR #74; this handoff note intentionally does not pin a commit hash.
 - Latest PR regression workflow run #209 passed:
   https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47556994669
   Result: **283 passed in 12.78 seconds**; Python compile step also passed.
