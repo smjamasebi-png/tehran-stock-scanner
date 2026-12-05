@@ -57,8 +57,9 @@ def select_volume_audit_indices(
                 float(score),
                 float(metrics.get("coverage_pct") or 0),
                 float(row.get("score") or 0),
+                float(row.get("available_points") or 0),
             ))
-        scored.sort(key=lambda item: (item[1], item[2], item[3]), reverse=True)
+        scored.sort(key=lambda item: (item[1], item[2], item[3], item[4]), reverse=True)
         horizon_candidates.extend(item[0] for item in scored[:max(0, int(horizon_limit))])
 
     # Preserve technical priority, then add horizon leaders without duplicates.
