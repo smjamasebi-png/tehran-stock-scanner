@@ -12,6 +12,10 @@ READY_FOR_REVIEW = 10
 WATCHLIST = 5
 NO_ENTRY = 10
 
+# Historical holdout currently shows an inverse score/forward-return relation.
+# Keep score-based entry approval disabled until independent validation passes.
+SCORE_MODEL_APPROVED_FOR_ENTRY_REVIEW = False
+
 FAMILY_COLUMNS = {
     "trend": "trend_score",
     "momentum": "momentum_score",
@@ -176,9 +180,10 @@ def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
     )
 
     data = data[data["score"].notna() & data["available_points"].notna()].copy()
-    # Prefer the combined score when supplied; legacy fixtures/data remain technical-ranked.
-    rank_column = "composite_score" if data["composite_score"].notna().any() else "score"
-    data["_ranking_score"] = data[rank_column].fillna(data["score"])
+    # Composite and technical scores are currently uncalibrated diagnostics.
+    # Use technical score only as a transparent display sort; never treat it as
+    # a validated probability or trade edge.
+    data["_ranking_score"] = data["score"]
     sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points"]
     ascending = [False, False, False]
     if "median_turnover_20d" in data.columns:
@@ -242,30 +247,17 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 and _valid_horizon_plans(row.get("trade_plan_by_horizon"))
             ), axis=1,
         )
-        ready = data[ready_mask].head(READY_FOR_REVIEW).copy()
+        ready = (
+            data[ready_mask].head(READY_FOR_REVIEW).copy()
+            if SCORE_MODEL_APPROVED_FOR_ENTRY_REVIEW
+            else data.iloc[0:0].copy()
+        )
         ready_codes = set(ready.get("ins_code", pd.Series(dtype=str)).astype(str))
+        # Until score validation passes, every technically scored name remains
+        # a research watchlist item; none is promoted to entry review.
         watch_mask = (
             (pd.to_numeric(data["score"], errors="coerce") >= 60)
             & ~data.get("ins_code", pd.Series("", index=data.index)).astype(str).isin(ready_codes)
-            & (
-                data.get("rating", pd.Series("", index=data.index)).astype(str).str.lower().eq("watch")
-                | data.apply(
-                    lambda row: (
-                        str(row.get("rating", "")).lower() == "strong"
-                        and (
-                            str(row.get("volume_audit_status", "")).lower() != "verified"
-                            or str(row.get("history_quality_status", "")).lower() != "verified"
-                            or float(row.get("history_records", 0) or 0) < 120
-                            or not _valid_trade_plan(row.get("trade_plan"))
-                            or float(row.get("available_points", 0)) < 75
-                            or (pd.notna(row.get("composite_score")) and (
-                                float(row.get("composite_score", 0)) < 70
-                                or float(row.get("composite_coverage_pct", 0)) < 60
-                            ))
-                        )
-                    ), axis=1,
-                )
-            )
         )
         watch = data[watch_mask].head(WATCHLIST).copy()
         # Explicit no-entry list: names failing core quality/technical gates.
@@ -357,22 +349,17 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
         return output
 
     return {
+        "score_governance": {
+            "status": "not_approved_for_entry_review",
+            "entry_review_enabled": SCORE_MODEL_APPROVED_FOR_ENTRY_REVIEW,
+            "reason": "Recent chronological holdout showed negative score/forward-return rank correlation across 5/10/20-session horizons.",
+        },
         "rules": {
-            "ranking": "Each list is independently ranked by composite score when available, then evidence coverage and median turnover; technical score remains separately visible.",
+            "ranking": "Research-only display sort by technical score, then evidence coverage and median turnover; composite score is visible but not used for ranking because chronological holdout validation failed.",
             "score_fields": "Each CSV includes rank, closing price, composite_score, technical_score, signal-quality score/label, composite coverage, pillar subscores, technical family subscores, fundamental score/status, multi-horizon scores, volume/corporate-action audit status, history years available, three-target reward/risk ratios, and reason_summary.",
-            "top_20_stocks": "Highest available-pillar composite scores among scored common stocks; technical score is also shown.",
-            "ready_for_entry_review_10": (
-                "Score >=75, composite score >=70 with composite coverage >=60% when available, "
-                "strong rating, technical evidence coverage >=75/100, "
-                "verified regular-trade volume, >=120 clean history sessions, "
-                "verified history quality, and >=0.5% room to prior resistance. "
-                "Review shortlist only; not an automatic buy signal."
-            ),
-            "watchlist_5": (
-                "Watch-rated stocks (score >=60) and strong stocks failing composite score/coverage or awaiting "
-                "verified volume, sufficient history, or valid trade levels; excludes ready-list names."
-                
-            ),
+            "top_20_stocks": "Top technical-score research candidates among scored common stocks; neither technical nor composite score is a calibrated probability or validated trading edge.",
+            "ready_for_entry_review_10": "DISABLED: score/return relationship failed chronological holdout validation; no candidate is approved for entry review until a new independent validation passes.",
+            "watchlist_5": "Up to five research-only candidates with technical score >=60. This is not a buy list; entry approval is disabled pending score-model validation.",
             "fundamentals": "Missing or non-comparable Codal fundamentals remain unavailable/null and do not reduce technical scores.",
         },
         "counts": {
