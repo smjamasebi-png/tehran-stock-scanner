@@ -1,9 +1,9 @@
 """Fail-closed governance for research scores used in candidate promotion.
 
-A score is not approved merely because a backtest completed. Approval requires
-positive, monotonic association with forward net returns in a chronological,
-exit-embargoed holdout for every configured horizon. This is a ranking gate,
-not probability calibration or a claim of strategy profitability.
+Approval is based on same-date, cross-sectional holdout diagnostics because the
+scanner ranks symbols against one another on each session. Pooled correlations
+and absolute score buckets remain descriptive only. This gate is not probability
+calibration or proof of strategy profitability.
 """
 from __future__ import annotations
 
@@ -11,23 +11,26 @@ import math
 
 
 REQUIRED_HORIZONS = (5, 10, 20)
-REQUIRED_BUCKETS = ("<50", "50-59.9", "60-69.9", "70-79.9", "80-100")
 
 
 def evaluate_score_governance(
     temporal_summary: list[dict] | None,
-    temporal_buckets: list[dict] | None,
+    temporal_buckets: list[dict] | None = None,
     *,
     min_test_observations: int = 300,
-    min_spearman: float = 0.05,
+    min_cross_sectional_dates: int = 30,
+    min_spearman: float = 0.02,
+    min_positive_day_fraction: float = 0.55,
 ) -> dict:
-    """Approve ranking only when both scores pass every holdout horizon.
+    """Approve research ranking only if both scores pass each holdout horizon.
 
-    Composite score buckets must also show non-decreasing mean net return.
-    Missing/insufficient evidence fails closed. No weights are fitted here.
+    For every horizon, require sufficient observations and same-date samples,
+    positive mean daily cross-sectional Spearman association for both scores,
+    positive association on a majority of dates, and a positive top-minus-bottom
+    composite-score quintile return spread. Missing evidence fails closed.
+    No score weights are fitted here.
     """
     summary_rows = temporal_summary if isinstance(temporal_summary, list) else []
-    bucket_rows = temporal_buckets if isinstance(temporal_buckets, list) else []
     test_rows = {
         int(row.get("horizon_sessions")): row
         for row in summary_rows
@@ -44,33 +47,22 @@ def evaluate_score_governance(
             diagnostics.append({"horizon_sessions": horizon, "status": "missing"})
             continue
 
-        try:
-            observations = int(row.get("observations", 0))
-        except (TypeError, ValueError):
-            observations = 0
-        composite_corr = _finite(row.get("score_return_spearman"))
-        technical_corr = _finite(row.get("technical_score_return_spearman"))
-
-        horizon_buckets = {
-            str(item.get("score_bucket")): _finite(item.get("mean_net_return_pct"))
-            for item in bucket_rows
-            if isinstance(item, dict)
-            and item.get("partition") == "test"
-            and int(item.get("horizon_sessions", -1)) == horizon
-        }
-        missing_buckets = [name for name in REQUIRED_BUCKETS if horizon_buckets.get(name) is None]
-        bucket_values = [horizon_buckets.get(name) for name in REQUIRED_BUCKETS]
-        monotonic = (
-            not missing_buckets
-            and all(bucket_values[index] <= bucket_values[index + 1]
-                    for index in range(len(bucket_values) - 1))
-        )
+        observations = _int(row.get("observations"))
+        cross_dates = _int(row.get("cross_sectional_dates"))
+        composite_corr = _finite(row.get("cross_sectional_composite_spearman_mean"))
+        composite_positive = _finite(row.get("cross_sectional_composite_positive_day_fraction"))
+        technical_corr = _finite(row.get("cross_sectional_technical_spearman_mean"))
+        technical_positive = _finite(row.get("cross_sectional_technical_positive_day_fraction"))
+        top_bottom_spread = _finite(row.get("cross_sectional_top_bottom_return_spread_pct"))
 
         checks = {
             "observations_sufficient": observations >= min_test_observations,
-            "composite_association_positive": composite_corr is not None and composite_corr >= min_spearman,
-            "technical_association_positive": technical_corr is not None and technical_corr >= min_spearman,
-            "composite_bucket_returns_monotonic": bool(monotonic),
+            "cross_sectional_dates_sufficient": cross_dates >= min_cross_sectional_dates,
+            "composite_cross_sectional_association_positive": composite_corr is not None and composite_corr >= min_spearman,
+            "composite_positive_on_majority_of_dates": composite_positive is not None and composite_positive >= min_positive_day_fraction,
+            "technical_cross_sectional_association_positive": technical_corr is not None and technical_corr >= min_spearman,
+            "technical_positive_on_majority_of_dates": technical_positive is not None and technical_positive >= min_positive_day_fraction,
+            "composite_top_bottom_spread_positive": top_bottom_spread is not None and top_bottom_spread > 0,
         }
         failed_checks = [name for name, passed in checks.items() if not passed]
         failures.extend(f"h{horizon}_{name}" for name in failed_checks)
@@ -78,30 +70,35 @@ def evaluate_score_governance(
             "horizon_sessions": horizon,
             "status": "passed" if not failed_checks else "failed",
             "observations": observations,
-            "composite_score_return_spearman": composite_corr,
-            "technical_score_return_spearman": technical_corr,
-            "composite_bucket_mean_net_returns_pct": horizon_buckets,
-            "missing_buckets": missing_buckets,
+            "cross_sectional_dates": cross_dates,
+            "cross_sectional_composite_spearman_mean": composite_corr,
+            "cross_sectional_composite_positive_day_fraction": composite_positive,
+            "cross_sectional_technical_spearman_mean": technical_corr,
+            "cross_sectional_technical_positive_day_fraction": technical_positive,
+            "cross_sectional_top_bottom_return_spread_pct": top_bottom_spread,
             "checks": checks,
         })
 
     approved = not failures and len(diagnostics) == len(REQUIRED_HORIZONS)
     return {
         "status": "approved_for_research_ranking" if approved else "not_approved",
-        "entry_review_enabled": bool(approved),
+        "entry_review_enabled": False,
+        "research_ranking_gate_passed": bool(approved),
         "probability_calibration": "not_performed",
         "strategy_profitability_approval": False,
-        "method": "chronological_exit_embargoed_holdout; positive composite and technical score association; monotonic composite buckets; no weight fitting",
+        "method": "chronological_exit_embargoed_holdout; same-date cross-sectional Spearman; positive-date consistency; top-minus-bottom score quintile spread; no weight fitting",
         "thresholds": {
             "required_horizons_sessions": list(REQUIRED_HORIZONS),
             "minimum_test_observations_per_horizon": int(min_test_observations),
-            "minimum_spearman_per_score": float(min_spearman),
-            "required_composite_score_buckets": list(REQUIRED_BUCKETS),
+            "minimum_cross_sectional_dates_per_horizon": int(min_cross_sectional_dates),
+            "minimum_mean_daily_spearman_per_score": float(min_spearman),
+            "minimum_positive_daily_fraction_per_score": float(min_positive_day_fraction),
+            "minimum_top_bottom_composite_quintile_spread_pct": 0.0,
         },
         "horizons": diagnostics,
         "failure_reasons": failures,
         "interpretation": (
-            "Research ranking only; passing does not establish a profitable strategy or a probability of success."
+            "Cross-sectional ranking diagnostics passed; this does not enable entry review or establish a profitable strategy."
             if approved else
             "Fail-closed: do not promote candidates to entry review. Keep scores as uncalibrated research diagnostics."
         ),
@@ -114,3 +111,10 @@ def _finite(value):
     except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
