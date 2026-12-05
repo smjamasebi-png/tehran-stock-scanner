@@ -625,12 +625,33 @@ def test_market_watch_uses_cdn10_mirror_after_primary_network_failure():
     assert mocked.call_args_list[1].args[0].startswith("https://cdn10.tsetmc.com/api/")
 
 
+def test_daily_history_retries_transient_read_timeout():
+    """A single stalled daily-history response is retried once."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"closingPriceDaily": []}
+
+    with patch(
+        "data.market_data._http_get",
+        side_effect=[requests.Timeout("simulated CDN read timeout"), FakeResponse()],
+    ) as mocked, patch("data.market_data.time.sleep") as mocked_sleep:
+        result = get_daily_history("12345", pause=0, retries=1)
+
+    assert result.empty
+    assert mocked.call_count == 2
+    assert mocked_sleep.call_count == 1
+    print("Daily-history transient timeout retry: PASSED")
+
+
 test_data_quality_audit()
 test_ichimoku_no_lookahead()
 test_supertrend_reference()
 test_sar_reference_and_invariants()
 test_trade_history_reconciliation()
 test_trade_history_transient_retry()
+test_daily_history_retries_transient_read_timeout()
 test_market_watch_filters_common_stocks_only()
 test_market_watch_maps_open_close_and_last_correctly()
 test_market_watch_uses_cdn10_mirror_after_primary_network_failure()
