@@ -109,6 +109,50 @@ def test_live_quote_accepts_exact_identity_date_and_valid_prices():
     assert result["live_market_state"] == "مجاز"
 
 
+
+def test_live_quote_accepts_current_tehran_session_when_daily_history_is_previous_session():
+    from scanner import validate_live_quote_snapshot
+
+    item = {**_quote_item(20261202), "close": 845}
+    result = validate_live_quote_snapshot(
+        item,
+        _instrument_info(),
+        _quote_info(dEven=20261205, pDrCotVal=850, pClosing=850, hEven=93000),
+        current_session_date=20261205,
+    )
+    assert result["live_quote_status"] == "valid"
+    assert result["live_quote_session_mode"] == "current_session_intraday"
+    assert result["live_quote_date"] == 20261205
+    assert result["live_last"] == 850
+    assert result["live_close"] == 850
+
+
+def test_live_quote_requires_intraday_time_for_current_session():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(20261202),
+        _instrument_info(),
+        _quote_info(dEven=20261205, hEven=None),
+        current_session_date=20261205,
+    )
+    assert result["live_quote_status"] == "incomplete"
+    assert result["live_last"] is None
+    assert "intraday time" in result["live_quote_error"]
+
+
+def test_live_quote_rejects_noncurrent_newer_date():
+    from scanner import validate_live_quote_snapshot
+
+    result = validate_live_quote_snapshot(
+        _quote_item(20261202),
+        _instrument_info(),
+        _quote_info(dEven=20261204),
+        current_session_date=20261205,
+    )
+    assert result["live_quote_status"] == "stale_or_date_mismatch"
+    assert result["live_last"] is None
+
 def test_live_quote_rejects_price_outside_provider_limits():
     from scanner import validate_live_quote_snapshot
 
