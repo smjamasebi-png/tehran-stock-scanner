@@ -48,6 +48,41 @@ def history(code, closes=None):
 
 
 class LongOnlyPortfolioBacktestTests(unittest.TestCase):
+
+    def test_portfolio_is_compared_with_point_in_time_benchmarks(self):
+        benchmark = pd.DataFrame({
+            "date": [20260101, 20260102, 20260103, 20260104, 20260105],
+            "close": [100, 100, 105, 110, 110],
+        })
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([trade(gross=5.0, cost_bps=100.0)]),
+            {"1": history("1")},
+            {"1": "10"},
+            {"tedpix": benchmark, "equal_weighted": benchmark},
+            starting_capital=1000,
+        )
+        row = result["summary"][0]
+        self.assertEqual(row["benchmark_status"], "available")
+        self.assertAlmostEqual(row["tedpix_total_return_pct"], 10.0, places=4)
+        self.assertAlmostEqual(row["excess_return_vs_tedpix_pct"], -9.2, places=4)
+        self.assertIn("tedpix_equity", result["equity_curves"][0])
+
+    def test_benchmark_without_a_prior_close_is_not_forward_filled(self):
+        benchmark = pd.DataFrame({
+            "date": [20260103, 20260104, 20260105],
+            "close": [100, 105, 110],
+        })
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([trade()]),
+            {"1": history("1")},
+            {"1": "10"},
+            {"tedpix": benchmark},
+            starting_capital=1000,
+        )
+        row = result["summary"][0]
+        self.assertEqual(row["benchmark_status"], "unavailable")
+        self.assertIsNone(row["tedpix_total_return_pct"])
+
     def test_bearish_signals_are_never_treated_as_cash_short_positions(self):
         result = simulate_long_only_portfolio(
             pd.DataFrame([trade(direction="bearish")]),
