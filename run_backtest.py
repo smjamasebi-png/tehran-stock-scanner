@@ -16,7 +16,7 @@ import pandas as pd
 
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.backtest_validation import chronological_holdout_validation
-from data.market_data import get_daily_history, get_corporate_action_events
+from data.market_data import get_daily_history, get_index_history, get_corporate_action_events
 from data.historical_analysis import apply_inferred_price_adjustments
 from execution_model import apply_liquidity_execution_audit
 from data.portfolio_backtest import simulate_long_only_portfolio
@@ -171,26 +171,21 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     benchmark_fetch_audit = {}
     for benchmark_name, benchmark_code in BENCHMARK_INSTRUMENTS.items():
         try:
-            benchmark_raw = get_daily_history(
-                benchmark_code, pause=0, preserve_invalid=True
-            )
-            if (
-                benchmark_raw is not None and not benchmark_raw.empty
-                and {"date", "close"}.issubset(benchmark_raw.columns)
-            ):
-                benchmark_history[benchmark_name] = benchmark_raw[["date", "close"]].copy()
+            benchmark_frame = get_index_history(benchmark_code)
+            if benchmark_frame is not None and not benchmark_frame.empty:
+                benchmark_history[benchmark_name] = benchmark_frame
                 benchmark_fetch_audit[benchmark_name] = {
                     "status": "available",
                     "instrument_code": benchmark_code,
-                    "rows": int(len(benchmark_raw)),
-                    "first_date": int(pd.to_numeric(benchmark_raw["date"], errors="coerce").dropna().min()),
-                    "last_date": int(pd.to_numeric(benchmark_raw["date"], errors="coerce").dropna().max()),
+                    "rows": int(len(benchmark_frame)),
+                    "first_date": int(benchmark_frame["date"].min()),
+                    "last_date": int(benchmark_frame["date"].max()),
                 }
             else:
                 benchmark_fetch_audit[benchmark_name] = {
                     "status": "unavailable",
                     "instrument_code": benchmark_code,
-                    "reason": "empty_history_or_required_columns_missing",
+                    "reason": "empty_index_history",
                 }
         except Exception as benchmark_exc:
             benchmark_fetch_audit[benchmark_name] = {
