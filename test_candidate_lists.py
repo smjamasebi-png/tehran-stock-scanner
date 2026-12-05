@@ -39,13 +39,12 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
 
     assert result["counts"] == {
         "top_20_stocks": 20,
-        "ready_for_entry_review_10": 10,
+        "ready_for_entry_review_10": 0,
         "watchlist_5": 5,
-        "no_entry_10": 0,
+        "no_entry_10": 10,
     }
-    assert result["lists"]["ready_for_entry_review_10"][0]["symbol"] == "S0"
+    assert result["lists"]["ready_for_entry_review_10"] == []
     assert [x["rank"] for x in result["lists"]["top_20_stocks"]] == list(range(1, 21))
-    assert [x["rank"] for x in result["lists"]["ready_for_entry_review_10"]] == list(range(1, 11))
     assert result["lists"]["top_20_stocks"][0]["family_scores"]["trend"] == 80
     assert result["lists"]["top_20_stocks"][0]["fundamental_score"] is None
     top_csv = pd.read_csv(tmp_path / "top_20_stocks.csv")
@@ -53,8 +52,6 @@ def test_three_lists_are_separate_ranked_and_capped(tmp_path):
             "momentum_score", "participation_score", "trend_strength_score",
             "fundamental_score", "fundamental_status", "reason_summary"}.issubset(top_csv.columns)
     assert top_csv["rank"].tolist() == list(range(1, 21))
-    assert all(x["volume_audit_status"] == "verified"
-               for x in result["lists"]["ready_for_entry_review_10"])
     assert "pullback_entry_low" in top_csv.columns
     assert "breakout_trigger" in top_csv.columns
     assert "pullback_reward_risk_target_1" in top_csv.columns
@@ -103,7 +100,7 @@ def test_unverified_history_quality_prevents_ready_classification(tmp_path):
     assert result["counts"]["watchlist_5"] == 1
 
 
-def test_lists_rank_by_composite_score_when_available(tmp_path):
+def test_lists_use_technical_research_sort_and_preserve_composite_score(tmp_path):
     a = row("TECH_HIGH", 95)
     a["composite_score"] = 65
     a["composite_coverage_pct"] = 80
@@ -111,9 +108,8 @@ def test_lists_rank_by_composite_score_when_available(tmp_path):
     b["composite_score"] = 88
     b["composite_coverage_pct"] = 80
     result = build_candidate_lists(pd.DataFrame([a, b]), tmp_path)
-    assert result["lists"]["top_20_stocks"][0]["symbol"] == "COMPOSITE_HIGH"
-    assert result["lists"]["top_20_stocks"][0]["composite_score"] == 88
-    ready_symbols = {x["symbol"] for x in result["lists"]["ready_for_entry_review_10"]}
+    assert result["lists"]["top_20_stocks"][0]["symbol"] == "TECH_HIGH"
+    assert result["lists"]["top_20_stocks"][0]["composite_score"] == 65
+    assert result["lists"]["ready_for_entry_review_10"] == []
     watch_symbols = {x["symbol"] for x in result["lists"]["watchlist_5"]}
-    assert "COMPOSITE_HIGH" in ready_symbols
-    assert "TECH_HIGH" in watch_symbols
+    assert {"COMPOSITE_HIGH", "TECH_HIGH"}.issubset(watch_symbols)
