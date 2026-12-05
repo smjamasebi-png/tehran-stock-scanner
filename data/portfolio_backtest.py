@@ -450,7 +450,13 @@ def simulate_long_only_portfolio(
                 "no price-limit queue simulation; current-shortlist bias."
             ),
         })
-        curve_rows.extend(curve_frame.to_dict(orient="records") if not curve_frame.empty else curve)
+        if not curve_frame.empty:
+            # The output combines separate 5/10/20-session simulations. Keep the
+            # horizon on every row so downstream charts cannot mix the curves.
+            curve_frame["horizon_sessions"] = int(horizon)
+            curve_rows.extend(curve_frame.to_dict(orient="records"))
+        else:
+            curve_rows.extend({**row, "horizon_sessions": int(horizon)} for row in curve)
         closed_rows.extend({**row, "horizon_sessions": int(horizon)} for row in closed)
 
     return {

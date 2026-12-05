@@ -171,5 +171,37 @@ class LongOnlyPortfolioBacktestTests(unittest.TestCase):
         self.assertAlmostEqual(result["trades"][0]["notional"], 50.0, places=2)
 
 
+    def test_equity_curve_rows_keep_horizon_labels_and_benchmark_alignment(self):
+        short = trade()
+        medium = trade()
+        medium["horizon_sessions"] = 10
+        benchmark = pd.DataFrame({
+            "date": [20260101, 20260102, 20260103, 20260104, 20260105],
+            "close": [100, 100, 105, 110, 110],
+        })
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([short, medium]),
+            {"1": history("1")},
+            {"1": "10"},
+            {"tedpix": benchmark},
+            starting_capital=1000,
+        )
+
+        curves = pd.DataFrame(result["equity_curves"])
+        self.assertEqual(set(curves["horizon_sessions"]), {5, 10})
+        self.assertEqual(
+            curves.groupby("horizon_sessions")["date"].nunique().to_dict(),
+            {5: 5, 10: 5},
+        )
+        self.assertEqual(
+            curves.groupby("horizon_sessions")["tedpix_equity"].first().to_dict(),
+            {5: 1000.0, 10: 1000.0},
+        )
+        self.assertEqual(
+            curves.groupby("horizon_sessions")["tedpix_equity"].last().to_dict(),
+            {5: 1100.0, 10: 1100.0},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
