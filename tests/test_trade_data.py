@@ -47,6 +47,22 @@ class HistoricalTradeSessionAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["exact_duplicate_rows_total"], 1)
 
+    def test_ntran_collision_makes_matching_volume_incomplete(self):
+        result = audit_trade_sessions([{
+            "date": 20261201,
+            "daily_volume": 100,
+            "rows": [
+                {"nTran": 1, "canceled": 0, "qTitTran": 60, "price": 1000},
+                {"nTran": 1, "canceled": 0, "qTitTran": 40, "price": 1010},
+            ],
+        }])
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["incomplete_sessions"], 1)
+        self.assertEqual(result["verified_sessions"], 0)
+        self.assertEqual(result["ntran_collision_groups_total"], 1)
+        self.assertTrue(result["sessions"][0]["valid_volume_matches_daily"])
+        self.assertEqual(result["sessions"][0]["ntran_collision_groups"], 1)
+
     def test_fetch_error_is_visible_as_partial_not_verified(self):
         result = audit_trade_sessions([{
             "date": 20261201,

@@ -215,9 +215,12 @@ def audit_trade_sessions(sessions, tolerance_fraction=1e-6):
             and abs(valid_volume - daily_volume)
             <= max(1.0, abs(daily_volume) * float(tolerance_fraction))
         )
+        # A volume match alone is insufficient when transaction IDs collide:
+        # distinct payloads sharing nTran make row-level reconciliation ambiguous.
         statuses_complete = (
             source_audit["unknown_status_rows"] == 0
             and source_audit["invalid_volume_rows"] == 0
+            and source_audit["ntran_collision_groups"] == 0
         )
         status = (
             "verified" if statuses_complete and volume_matches
