@@ -818,9 +818,11 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
         ) if column in backtest_display.columns
     ]
     backtest_csv_path = REPORT_DIR / "fund_backtest_candidates.csv"
-    backtest_display[backtest_columns].drop_duplicates("ins_code").to_csv(
-        backtest_csv_path, index=False, encoding="utf-8-sig"
-    )
+    if "ins_code" in backtest_display.columns:
+        backtest_output = backtest_display[backtest_columns].drop_duplicates("ins_code")
+    else:
+        backtest_output = pd.DataFrame(columns=["symbol", "ins_code"])
+    backtest_output.to_csv(backtest_csv_path, index=False, encoding="utf-8-sig")
     csv_path = REPORT_DIR / "fund_candidates.csv"
     display.to_csv(csv_path, index=False, encoding="utf-8-sig")
     horizon_csv_path = REPORT_DIR / "fund_multi_horizon_diagnostics.csv"
