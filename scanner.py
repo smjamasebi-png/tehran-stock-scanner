@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
+from data.benchmark import BENCHMARK_INSTRUMENTS
 from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history, audit_trade_sessions
 from data.data_quality import check_history, prepare_history
@@ -45,10 +46,6 @@ from data.trade_decision import apply_trade_decisions
 
 
 MIN_HISTORY = 60
-BENCHMARK_INSTRUMENTS = {
-    "tedpix": "32097828820363860",
-    "equal_weighted": "67130298613737946",
-}
 SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
 TOP_N = 20
 # Audit up to 100 highest-ranked technical candidates so the post-audit
