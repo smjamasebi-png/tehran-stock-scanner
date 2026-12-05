@@ -17,6 +17,8 @@ def evaluate_score_governance(
     temporal_summary: list[dict] | None,
     temporal_buckets: list[dict] | None = None,
     *,
+    validation_audit: dict | None = None,
+    data_errors: int = 0,
     min_test_observations: int = 300,
     min_cross_sectional_dates: int = 30,
     min_spearman: float = 0.02,
@@ -39,6 +41,16 @@ def evaluate_score_governance(
     }
     diagnostics = []
     failures = []
+    audit = validation_audit if isinstance(validation_audit, dict) else {}
+    embargo_verified = audit.get("embargo_verified") is True
+    if not embargo_verified:
+        failures.append("holdout_embargo_not_verified")
+    try:
+        data_error_count = int(data_errors)
+    except (TypeError, ValueError, OverflowError):
+        data_error_count = 1
+    if data_error_count != 0:
+        failures.append(f"backtest_data_errors_{data_error_count}")
 
     for horizon in REQUIRED_HORIZONS:
         row = test_rows.get(horizon)
@@ -86,6 +98,8 @@ def evaluate_score_governance(
         "research_ranking_gate_passed": bool(approved),
         "probability_calibration": "not_performed",
         "strategy_profitability_approval": False,
+        "holdout_embargo_verified": bool(embargo_verified),
+        "backtest_data_error_count": data_error_count,
         "method": "chronological_exit_embargoed_holdout; same-date cross-sectional Spearman; positive-date consistency; top-minus-bottom score quintile spread; no weight fitting",
         "thresholds": {
             "required_horizons_sessions": list(REQUIRED_HORIZONS),
@@ -94,6 +108,8 @@ def evaluate_score_governance(
             "minimum_mean_daily_spearman_per_score": float(min_spearman),
             "minimum_positive_daily_fraction_per_score": float(min_positive_day_fraction),
             "minimum_top_bottom_composite_quintile_spread_pct": 0.0,
+            "maximum_backtest_data_errors": 0,
+            "holdout_embargo_required": True,
         },
         "horizons": diagnostics,
         "failure_reasons": failures,
