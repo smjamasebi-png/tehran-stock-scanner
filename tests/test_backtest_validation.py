@@ -15,6 +15,7 @@ def trade_rows():
                 "horizon_sessions": 5,
                 "net_return_pct": float(day) / 10 + offset,
                 "composite_score": 40 + day * 3,
+                "technical_score": 80 - day * 2,
                 "symbol": symbol,
             })
     return pd.DataFrame(rows)
@@ -63,6 +64,7 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
         self.assertEqual(test_rows[0]["symbols"], 2)
         self.assertIn("equal_weight_symbol_mean_net_return_pct", test_rows[0])
         self.assertIn("score_return_spearman", test_rows[0])
+        self.assertIn("technical_score_return_spearman", test_rows[0])
 
     def test_missing_columns_are_reported_without_exception(self):
         result = chronological_holdout_validation(pd.DataFrame([{"symbol": "AAA"}]))
