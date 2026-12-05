@@ -172,3 +172,113 @@ def audit_trade_history(rows, daily_volume=None, daily_count=None):
     }
 
     return enriched, summary
+
+
+def audit_trade_sessions(sessions, tolerance_fraction=1e-6):
+    """Audit multiple dated trade-detail sessions against official daily volume.
+
+    Each input item contains date, rows, daily_volume, and optionally error.
+    A session is verified only when trade statuses/volumes are complete and
+    explicitly valid deduplicated volume reconciles to the daily reference.
+    """
+    if sessions is None:
+        sessions = []
+    if not isinstance(sessions, (list, tuple)):
+        raise TypeError("sessions must be a list or tuple of session dictionaries")
+    if not math.isfinite(float(tolerance_fraction)) or tolerance_fraction < 0:
+        raise ValueError("tolerance_fraction must be finite and non-negative")
+
+    audits = []
+    totals = Counter()
+    for session in sessions:
+        if not isinstance(session, dict):
+            raise TypeError("each session audit input must be a dictionary")
+        date = str(session.get("date", "")).strip()
+        daily_volume = _number(session.get("daily_volume"))
+        if session.get("error"):
+            audit = {
+                "date": date,
+                "status": "unavailable",
+                "error": str(session["error"]),
+                "daily_volume": daily_volume,
+            }
+            audits.append(audit)
+            totals["unavailable_sessions"] += 1
+            continue
+
+        _, source_audit = audit_trade_history(
+            session.get("rows", []), daily_volume=daily_volume
+        )
+        valid_volume = float(source_audit["valid_volume_after_dedup_and_cancellation"])
+        volume_matches = (
+            daily_volume is not None
+            and abs(valid_volume - daily_volume)
+            <= max(1.0, abs(daily_volume) * float(tolerance_fraction))
+        )
+        statuses_complete = (
+            source_audit["unknown_status_rows"] == 0
+            and source_audit["invalid_volume_rows"] == 0
+        )
+        status = (
+            "verified" if statuses_complete and volume_matches
+            else "mismatch" if statuses_complete and daily_volume is not None
+            else "incomplete"
+        )
+        audit = {
+            "date": date,
+            "status": status,
+            "source_rows": source_audit["source_rows"],
+            "valid_rows": source_audit["valid_rows"],
+            "canceled_rows": source_audit["canceled_rows"],
+            "unknown_status_rows": source_audit["unknown_status_rows"],
+            "exact_duplicate_rows": source_audit["exact_duplicate_rows"],
+            "ntran_collision_groups": source_audit["ntran_collision_groups"],
+            "invalid_volume_rows": source_audit["invalid_volume_rows"],
+            "valid_volume": valid_volume,
+            "canceled_volume": source_audit["status_volume_sums"]["canceled"],
+            "unknown_volume": source_audit["status_volume_sums"]["unknown"],
+            "daily_volume": daily_volume,
+            "volume_difference": (
+                valid_volume - daily_volume if daily_volume is not None else None
+            ),
+            "valid_volume_matches_daily": bool(volume_matches),
+        }
+        audits.append(audit)
+        totals["canceled_rows"] += source_audit["canceled_rows"]
+        totals["canceled_volume"] += source_audit["status_volume_sums"]["canceled"]
+        totals["unknown_rows"] += source_audit["unknown_status_rows"]
+        totals["exact_duplicate_rows"] += source_audit["exact_duplicate_rows"]
+        totals["ntran_collision_groups"] += source_audit["ntran_collision_groups"]
+        totals["invalid_volume_rows"] += source_audit["invalid_volume_rows"]
+        totals[f"{status}_sessions"] += 1
+
+    if not audits:
+        overall_status = "not_requested"
+    elif totals["mismatch_sessions"]:
+        overall_status = "mismatch"
+    elif totals["incomplete_sessions"] or totals["unavailable_sessions"]:
+        overall_status = "partial"
+    elif totals["verified_sessions"] == len(audits):
+        overall_status = "verified"
+    else:
+        overall_status = "partial"
+
+    return {
+        "status": overall_status,
+        "sessions_requested": len(sessions),
+        "sessions_checked": sum(1 for item in audits if item["status"] != "unavailable"),
+        "verified_sessions": int(totals["verified_sessions"]),
+        "mismatch_sessions": int(totals["mismatch_sessions"]),
+        "incomplete_sessions": int(totals["incomplete_sessions"]),
+        "unavailable_sessions": int(totals["unavailable_sessions"]),
+        "canceled_rows_total": int(totals["canceled_rows"]),
+        "canceled_volume_total": float(totals["canceled_volume"]),
+        "unknown_rows_total": int(totals["unknown_rows"]),
+        "exact_duplicate_rows_total": int(totals["exact_duplicate_rows"]),
+        "ntran_collision_groups_total": int(totals["ntran_collision_groups"]),
+        "invalid_volume_rows_total": int(totals["invalid_volume_rows"]),
+        "sessions": audits,
+        "interpretation": (
+            "Historical sample only; not a full historical trade-by-trade reconciliation."
+        ),
+    }

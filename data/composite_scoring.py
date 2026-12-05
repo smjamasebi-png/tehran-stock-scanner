@@ -137,6 +137,7 @@ def calculate_composite_score(item: dict) -> dict:
     integrity={
         "history_quality":item.get("history_quality_status","unavailable"),
         "volume_reconciliation":item.get("volume_audit_status","not_checked"),
+        "historical_volume_reconciliation":item.get("historical_volume_audit_status","not_requested"),
         "block_trades":item.get("block_trade_status","not_assessed"),
         "corporate_actions_adjustment":item.get("corporate_actions_status","not_verified"),
         "fundamental_statements":fundamental_block.get("status","unavailable") if isinstance(fundamental_block,dict) else "unavailable",
