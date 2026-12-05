@@ -99,12 +99,20 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
         "PersianHeading", parent=styles["Heading2"], fontName=font_name,
         fontSize=12, leading=17, alignment=TA_RIGHT, textColor=colors.HexColor("#155477"),
     )
+    governance = payload.get("score_governance") if isinstance(payload.get("score_governance"), dict) else {}
+    entry_review_enabled = governance.get("entry_review_enabled") is True
+    entry_review_text = (
+        "فهرست بررسی ورود فعال است، اما همچنان تأیید انسانی و کنترل داده لازم است."
+        if entry_review_enabled else
+        "فهرست آماده بررسی ورود غیرفعال است؛ امتیازها فعلاً فقط تشخیصی و پژوهشی‌اند."
+    )
     story = [
         Paragraph(_rtl("گزارش تحلیلی و کارت‌های معاملاتی بورس تهران"), title_style),
         Spacer(1, 4 * mm),
         Paragraph(_rtl(
             "این گزارش غربالگری تکنیکال است. امتیاز تکنیکال و کیفیت سیگنال احتمال سود نیستند. "
-            "هیچ رتبه‌ای به‌تنهایی مجوز خرید نیست؛ داده قیمت زنده و ممیزی حجم باید پیش از تصمیم دوباره بررسی شوند."
+            "هیچ رتبه‌ای به‌تنهایی مجوز خرید نیست؛ " + entry_review_text +
+            " داده قیمت زنده و ممیزی حجم باید پیش از تصمیم دوباره بررسی شوند."
         ), body_style),
         Spacer(1, 3 * mm),
     ]
@@ -122,6 +130,7 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
                 ("قیمت پایانی", row.get("close")),
                 ("امتیاز تکنیکال", row.get("technical_score")),
                 ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({_signal_quality_label(row)})"),
+                ("مجوز بررسی ورود", row.get("entry_review_status", "غیرفعال؛ اعتبارسنجی امتیازها تکمیل نشده است")),
                 ("تصمیم ورود", row.get("overall_entry_decision")),
                 ("خرید فوری", row.get("buy_now")),
                 ("پولبک", row.get("pullback_entry_status")),
