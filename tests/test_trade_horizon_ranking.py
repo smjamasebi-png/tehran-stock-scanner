@@ -73,6 +73,38 @@ class TradeHorizonRankingTests(unittest.TestCase):
             weak_rank = next(row for row in short if row["symbol"] == "WEAK")
             self.assertIsNotNone(weak_rank["volume_score"])
             self.assertEqual(weak_rank["volume_evidence_status"], "included_verified")
+            self.assertFalse(weak_rank["volume_contribution_applied_to_rank"])
+            expected_price_only = score_horizon(weak, HORIZONS[0], include_volume=False)
+            self.assertEqual(weak_rank["horizon_score"], expected_price_only["score"])
+
+    def test_audit_status_cannot_change_horizon_rank_order(self):
+        strong = history(140, drift=0.8)
+        weak = history(140, drift=-0.2)
+        candidates = pd.DataFrame([
+            {"symbol": "STRONG", "ins_code": "1", "score": 70,
+             "volume_audit_status": "verified"},
+            {"symbol": "WEAK", "ins_code": "2", "score": 60,
+             "volume_audit_status": "not_audited_volume_rule_excluded"},
+        ])
+        with tempfile.TemporaryDirectory() as first_dir, tempfile.TemporaryDirectory() as second_dir:
+            first = build_trade_horizon_rankings(
+                candidates, {"1": strong, "2": weak}, first_dir, top_n=2
+            )
+            candidates.loc[0, "volume_audit_status"] = "not_audited_volume_rule_excluded"
+            candidates.loc[1, "volume_audit_status"] = "verified"
+            second = build_trade_horizon_rankings(
+                candidates, {"1": strong, "2": weak}, second_dir, top_n=2
+            )
+        first_order = [row["symbol"] for row in first["rankings"]["short_term_1_2w"]["candidates"]]
+        second_order = [row["symbol"] for row in second["rankings"]["short_term_1_2w"]["candidates"]]
+        self.assertEqual(first_order, second_order)
+        first_rows = {row["symbol"]: row for row in first["rankings"]["short_term_1_2w"]["candidates"]}
+        second_rows = {row["symbol"]: row for row in second["rankings"]["short_term_1_2w"]["candidates"]}
+        self.assertEqual(first_rows["STRONG"]["horizon_score"], second_rows["STRONG"]["horizon_score"])
+        self.assertNotEqual(
+            first_rows["STRONG"]["volume_evidence_status"],
+            second_rows["STRONG"]["volume_evidence_status"],
+        )
 
     def test_unverified_volume_is_excluded_from_horizon_score(self):
         frame = history(140)
