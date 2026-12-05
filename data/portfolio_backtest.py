@@ -16,7 +16,9 @@ import pandas as pd
 
 REQUIRED_TRADE_COLUMNS = {
     "instrument_type", "direction", "entry_date", "exit_date",
-    "entry_open", "exit_close", "net_return_pct", "staged_stop_price",
+    "entry_open", "staged_exit_date", "staged_exit_status",
+    "staged_stop_price", "liquidity_adjusted_gross_return_pct",
+    "round_trip_cost_bps", "liquidity_status",
     "liquidity_reference_position_shares", "symbol", "ins_code",
     "horizon_sessions",
 }
@@ -90,9 +92,10 @@ def simulate_long_only_portfolio(
 
     data = trades.copy()
     for col in (
-        "entry_date", "exit_date", "entry_open", "exit_close",
-        "net_return_pct", "staged_stop_price",
-        "liquidity_reference_position_shares", "horizon_sessions",
+        "entry_date", "staged_exit_date", "entry_open",
+        "liquidity_adjusted_gross_return_pct", "round_trip_cost_bps",
+        "staged_stop_price", "liquidity_reference_position_shares",
+        "horizon_sessions",
     ):
         data[col] = pd.to_numeric(data[col], errors="coerce")
     data["ins_code"] = data["ins_code"].astype("string").str.strip()
@@ -109,11 +112,13 @@ def simulate_long_only_portfolio(
         data["instrument_type"].eq("stock")
         & data["direction"].eq("bullish")
         & data["entry_date"].gt(0)
-        & data["exit_date"].gt(data["entry_date"])
+        & data["staged_exit_date"].gt(data["entry_date"])
         & data["entry_open"].gt(0)
-        & data["exit_close"].gt(0)
-        & data["net_return_pct"].notna()
+        & data["liquidity_adjusted_gross_return_pct"].notna()
+        & data["round_trip_cost_bps"].ge(0)
         & data["staged_stop_price"].gt(0)
+        & data["staged_exit_status"].astype("string").eq("completed")
+        & data["liquidity_status"].astype("string").eq("audited")
         & data["liquidity_reference_position_shares"].gt(0)
         & data["ins_code"].notna()
         & data["symbol"].notna()
@@ -164,9 +169,11 @@ def simulate_long_only_portfolio(
         ])),
         "missing_sector_rows": int(eligible["sector"].eq("unknown").sum()),
         "execution_model": (
-            "next-session open entry; fixed-horizon close exit; round-trip costs "
-            "already included in net_return_pct; position capped at 1%-of-ADV "
-            "reference; no intraday queue or price-limit fill simulation"
+            "bullish cash-equity signals only; next-session open entry; staged "
+            "OHLC stop/target exit date; liquidity-adjusted gross return less "
+            "round-trip costs; position capped at 1%-of-ADV reference; no intraday "
+            "queue or price-limit fill simulation; partial staged fills are not "
+            "separately cash-flowed in interim daily marks"
         ),
         "universe_warning": (
             "Current shortlist only; subject to current-selection and survivorship bias."
@@ -259,12 +266,14 @@ def simulate_long_only_portfolio(
                     "sector": sector,
                     "horizon_sessions": int(horizon),
                     "entry_date": date,
-                    "exit_date": int(candidate["exit_date"]),
+                    "exit_date": int(candidate["staged_exit_date"]),
                     "entry_price": entry,
-                    "exit_price": float(candidate["exit_close"]),
                     "shares": float(shares),
                     "notional": float(notional),
-                    "net_return_pct": float(candidate["net_return_pct"]),
+                    "net_return_pct": (
+                        float(candidate["liquidity_adjusted_gross_return_pct"])
+                        - float(candidate["round_trip_cost_bps"]) / 100.0
+                    ),
                     "risk_per_share": float(risk_per_share),
                     "risk_budget": float(risk_budget),
                     "last_close": entry,
@@ -348,8 +357,9 @@ def simulate_long_only_portfolio(
             "skip_reasons": dict(skipped),
             "benchmark_status": "not_available_in_this_run",
             "limitations": (
-                "Close-to-close mark-to-market; baseline fixed-horizon exits; "
-                "no price-limit queue/partial-fill simulation; current-shortlist bias."
+                "Close-to-close mark-to-market; staged final exit return applied on final exit date; "
+                "partial staged fills are not separately cash-flowed in interim marks; "
+                "no price-limit queue simulation; current-shortlist bias."
             ),
         })
         curve_rows.extend(curve)
