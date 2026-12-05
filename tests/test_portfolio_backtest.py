@@ -1,0 +1,120 @@
+import unittest
+
+import pandas as pd
+
+from data.portfolio_backtest import simulate_long_only_portfolio
+
+
+def trade(
+    symbol="AAA",
+    code="1",
+    sector="10",
+    direction="bullish",
+    confidence=0.8,
+    entry_date=20260102,
+    exit_date=20260104,
+    entry=100.0,
+    stop=95.0,
+    adv_shares=1000.0,
+    gross=5.0,
+    cost_bps=100.0,
+):
+    return {
+        "instrument_type": "stock",
+        "direction": direction,
+        "entry_date": entry_date,
+        "staged_exit_date": exit_date,
+        "entry_open": entry,
+        "staged_exit_status": "completed",
+        "staged_stop_price": stop,
+        "liquidity_adjusted_gross_return_pct": gross,
+        "round_trip_cost_bps": cost_bps,
+        "liquidity_status": "audited",
+        "liquidity_reference_position_shares": adv_shares,
+        "symbol": symbol,
+        "ins_code": code,
+        "horizon_sessions": 5,
+        "signal_confidence": confidence,
+    }
+
+
+def history(code, closes=None):
+    closes = closes or [100, 100, 102, 105, 105]
+    return pd.DataFrame({
+        "date": [20260101, 20260102, 20260103, 20260104, 20260105],
+        "close": closes,
+    })
+
+
+class LongOnlyPortfolioBacktestTests(unittest.TestCase):
+    def test_bearish_signals_are_never_treated_as_cash_short_positions(self):
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([trade(direction="bearish")]),
+            {"1": history("1")},
+            {"1": "10"},
+            starting_capital=1000,
+        )
+        self.assertEqual(result["status"], "no_eligible_bullish_trades")
+        self.assertEqual(result["audit"]["bearish_rows_excluded_from_cash_portfolio"], 1)
+
+    def test_cash_capital_and_costs_are_applied(self):
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([trade(gross=5.0, cost_bps=100.0)]),
+            {"1": history("1")},
+            {"1": "10"},
+            starting_capital=1000,
+            max_positions=5,
+            max_position_pct=0.20,
+            risk_per_trade_pct=0.01,
+            sector_cap_pct=0.40,
+        )
+        row = result["summary"][0]
+        self.assertEqual(row["closed_positions"], 1)
+        self.assertAlmostEqual(row["final_equity_marked"], 1004.0, places=2)
+        self.assertAlmostEqual(result["trades"][0]["net_return_pct"], 4.0, places=4)
+
+    def test_sector_exposure_cap_blocks_excess_same_sector_positions(self):
+        rows = [
+            trade("AAA", "1", confidence=0.9, stop=95),
+            trade("BBB", "2", confidence=0.8, stop=95),
+            trade("CCC", "3", confidence=0.7, stop=95),
+        ]
+        histories = {str(i): history(str(i)) for i in (1, 2, 3)}
+        sectors = {str(i): "10" for i in (1, 2, 3)}
+        result = simulate_long_only_portfolio(
+            pd.DataFrame(rows), histories, sectors,
+            starting_capital=1000,
+            max_positions=5,
+            max_position_pct=0.20,
+            risk_per_trade_pct=0.01,
+            sector_cap_pct=0.30,
+        )
+        row = result["summary"][0]
+        self.assertEqual(row["max_simultaneous_positions"], 2)
+        self.assertGreaterEqual(row["skipped_candidates"], 1)
+        self.assertLessEqual(row["peak_sector_exposure_pct"], 30.0 + 1e-6)
+
+    def test_duplicate_symbol_entry_keeps_highest_confidence_signal(self):
+        rows = [
+            trade("AAA", "1", confidence=0.2),
+            trade("AAA", "1", confidence=0.9),
+        ]
+        result = simulate_long_only_portfolio(
+            pd.DataFrame(rows), {"1": history("1")}, {"1": "10"},
+            starting_capital=1000,
+        )
+        self.assertEqual(result["audit"]["eligible_rows_after_dedup"], 1)
+        self.assertEqual(result["trades"][0]["signal_confidence"], 0.9)
+
+    def test_position_is_capped_by_adv_reference_and_risk_budget(self):
+        row = trade(entry=100, stop=90, adv_shares=0.5)
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([row]), {"1": history("1")}, {"1": "10"},
+            starting_capital=1000,
+        )
+        self.assertEqual(result["summary"][0]["closed_positions"], 0)
+        self.assertGreater(result["summary"][0]["skipped_candidates"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
