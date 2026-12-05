@@ -51,28 +51,28 @@ class ScoreGovernanceTests(unittest.TestCase):
     def test_non_positive_top_bottom_spread_fails_closed(self):
         summary, buckets = passing_inputs()
         summary[-1]["cross_sectional_top_bottom_return_spread_pct"] = -1.0
-        result = evaluate_score_governance(summary, buckets)
+        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
         self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("h20_composite_top_bottom_spread_positive", result["failure_reasons"])
 
     def test_missing_horizon_fails_closed(self):
         summary, buckets = passing_inputs()
         summary = [row for row in summary if row["horizon_sessions"] != 10]
-        result = evaluate_score_governance(summary, buckets)
+        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
         self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("missing_test_horizon_10", result["failure_reasons"])
 
     def test_insufficient_observations_fails_closed(self):
         summary, buckets = passing_inputs()
         summary[0]["observations"] = 20
-        result = evaluate_score_governance(summary, buckets)
+        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
         self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("h5_observations_sufficient", result["failure_reasons"])
 
 
     def test_unverified_embargo_fails_closed(self):
         summary, buckets = passing_inputs()
-        result = evaluate_score_governance(summary, buckets)
+        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
         self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("holdout_embargo_not_verified", result["failure_reasons"])
 
