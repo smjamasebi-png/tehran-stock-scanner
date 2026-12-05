@@ -55,6 +55,7 @@ def simulate_long_only_portfolio(
     trades: pd.DataFrame,
     price_history: dict[str, pd.DataFrame],
     industry_by_ins_code: dict[str, str] | None = None,
+    benchmark_history: dict[str, pd.DataFrame] | None = None,
     *,
     starting_capital: float = 100_000_000.0,
     max_positions: int = 5,
@@ -180,6 +181,7 @@ def simulate_long_only_portfolio(
         "universe_warning": (
             "Current shortlist only; subject to current-selection and survivorship bias."
         ),
+        "benchmark_instruments_available": sorted((benchmark_history or {}).keys()),
     }
 
     for horizon in sorted(eligible["horizon_sessions"].dropna().astype(int).unique()):
@@ -339,6 +341,64 @@ def simulate_long_only_portfolio(
             total_return = cagr = max_drawdown = avg_exposure = None
             final_equity = starting_capital
 
+        benchmark_metrics = {}
+        if not curve_frame.empty:
+            portfolio_dates = curve_frame[["date"]].copy()
+            portfolio_dates["date"] = pd.to_numeric(portfolio_dates["date"], errors="coerce")
+            for benchmark_name, benchmark_frame in (benchmark_history or {}).items():
+                if (
+                    benchmark_frame is None or benchmark_frame.empty
+                    or not {"date", "close"}.issubset(benchmark_frame.columns)
+                ):
+                    benchmark_metrics[benchmark_name] = {"status": "unavailable"}
+                    continue
+                bench = benchmark_frame[["date", "close"]].copy()
+                bench["date"] = pd.to_numeric(bench["date"], errors="coerce")
+                bench["close"] = pd.to_numeric(bench["close"], errors="coerce")
+                bench = bench.dropna(subset=["date", "close"])
+                bench = bench[(bench["date"] > 0) & (bench["close"] > 0)]
+                bench["date"] = bench["date"].astype(int)
+                bench = bench.sort_values("date").drop_duplicates("date", keep="last")
+                if bench.empty:
+                    benchmark_metrics[benchmark_name] = {"status": "unavailable"}
+                    continue
+                aligned = pd.merge_asof(
+                    portfolio_dates.sort_values("date"),
+                    bench.sort_values("date"),
+                    on="date",
+                    direction="backward",
+                )
+                base_close = pd.to_numeric(
+                    pd.Series([aligned["close"].iloc[0]]), errors="coerce"
+                ).iloc[0]
+                if pd.isna(base_close) or base_close <= 0 or aligned["close"].isna().any():
+                    benchmark_metrics[benchmark_name] = {
+                        "status": "unavailable",
+                        "reason": "no_complete_point_in_time_date_alignment",
+                    }
+                    continue
+                benchmark_equity = (
+                    pd.to_numeric(aligned["close"], errors="coerce") / float(base_close)
+                    * float(starting_capital)
+                )
+                benchmark_peak = benchmark_equity.cummax()
+                benchmark_drawdown = (benchmark_equity / benchmark_peak - 1.0) * 100.0
+                bench_final = float(benchmark_equity.iloc[-1])
+                bench_total_return = (bench_final / starting_capital - 1.0) * 100.0
+                bench_cagr = (
+                    ((bench_final / starting_capital) ** (365.25 / days) - 1.0) * 100.0
+                    if days > 0 and bench_final > 0 else None
+                )
+                benchmark_metrics[benchmark_name] = {
+                    "status": "available",
+                    "total_return_pct": round(bench_total_return, 4),
+                    "cagr_pct": round(bench_cagr, 4) if bench_cagr is not None else None,
+                    "max_drawdown_pct": round(float(benchmark_drawdown.min()), 4),
+                    "final_equity": round(bench_final, 2),
+                }
+                curve_frame[f"{benchmark_name}_equity"] = benchmark_equity.round(2)
+                curve_frame[f"{benchmark_name}_drawdown_pct"] = benchmark_drawdown.round(4)
+
         realized = [row for row in closed if row["status"] == "closed"]
         returns = [row["net_return_pct"] for row in realized]
         pnls = [float(row["net_pnl"]) for row in realized]
@@ -363,14 +423,34 @@ def simulate_long_only_portfolio(
             "peak_sector_exposure_pct": round(max(sector_exposure_peak.values()) * 100, 4) if sector_exposure_peak else 0.0,
             "skipped_candidates": int(sum(skipped.values())),
             "skip_reasons": dict(skipped),
-            "benchmark_status": "not_available_in_this_run",
+            "benchmark_status": (
+                "available" if benchmark_metrics.get("tedpix", {}).get("status") == "available"
+                else "unavailable"
+            ),
+            "tedpix_total_return_pct": benchmark_metrics.get("tedpix", {}).get("total_return_pct"),
+            "tedpix_cagr_pct": benchmark_metrics.get("tedpix", {}).get("cagr_pct"),
+            "tedpix_max_drawdown_pct": benchmark_metrics.get("tedpix", {}).get("max_drawdown_pct"),
+            "excess_return_vs_tedpix_pct": (
+                round(total_return - benchmark_metrics["tedpix"]["total_return_pct"], 4)
+                if total_return is not None and benchmark_metrics.get("tedpix", {}).get("status") == "available"
+                else None
+            ),
+            "equal_weighted_total_return_pct": benchmark_metrics.get("equal_weighted", {}).get("total_return_pct"),
+            "equal_weighted_cagr_pct": benchmark_metrics.get("equal_weighted", {}).get("cagr_pct"),
+            "equal_weighted_max_drawdown_pct": benchmark_metrics.get("equal_weighted", {}).get("max_drawdown_pct"),
+            "excess_return_vs_equal_weighted_pct": (
+                round(total_return - benchmark_metrics["equal_weighted"]["total_return_pct"], 4)
+                if total_return is not None and benchmark_metrics.get("equal_weighted", {}).get("status") == "available"
+                else None
+            ),
+            "benchmark_metrics": benchmark_metrics,
             "limitations": (
                 "Close-to-close mark-to-market; staged final exit return applied on final exit date; "
                 "partial staged fills are not separately cash-flowed in interim marks; "
                 "no price-limit queue simulation; current-shortlist bias."
             ),
         })
-        curve_rows.extend(curve)
+        curve_rows.extend(curve_frame.to_dict(orient="records") if not curve_frame.empty else curve)
         closed_rows.extend({**row, "horizon_sessions": int(horizon)} for row in closed)
 
     return {
