@@ -21,23 +21,40 @@ def trade_rows():
 
 
 class ChronologicalHoldoutValidationTests(unittest.TestCase):
-    def test_creates_chronological_train_and_test_with_exit_embargo(self):
+    def test_creates_chronological_train_and_test_with_verified_exit_embargo(self):
         result = chronological_holdout_validation(trade_rows(), test_fraction=0.30)
         self.assertEqual(result["status"], "completed")
         audit = result["audit"]
         self.assertGreater(audit["train_rows_after_exit_embargo"], 0)
         self.assertGreater(audit["test_rows"], 0)
         self.assertGreater(audit["purged_training_rows"], 0)
-        split_date = audit["split_signal_date"]
-        self.assertTrue(all(
-            row["partition"] == "train"
-            for row in result["summary"] if row["partition"] == "train"
-        ))
+        self.assertTrue(audit["embargo_verified"])
+        self.assertEqual(audit["train_exit_embargo_violations"], 0)
+        self.assertLess(audit["max_train_exit_date"], audit["min_test_signal_date"])
+        self.assertEqual(audit["min_test_signal_date"], audit["split_signal_date"])
         self.assertEqual(
             audit["embargo_rule"],
             "training exit_date must be strictly earlier than first test signal_date",
         )
-        self.assertGreaterEqual(split_date, 20260015)
+
+    def test_trade_exiting_on_split_date_is_purged(self):
+        rows = []
+        for day in range(1, 11):
+            rows.append({
+                "signal_date": 20260000 + day,
+                "entry_date": 20260000 + day + 1,
+                "exit_date": 20260000 + day + 6,
+                "horizon_sessions": 5,
+                "net_return_pct": 1.0,
+                "composite_score": 60.0,
+                "symbol": "AAA",
+            })
+        result = chronological_holdout_validation(pd.DataFrame(rows), test_fraction=0.30)
+        audit = result["audit"]
+        self.assertEqual(audit["split_signal_date"], 20260008)
+        self.assertTrue(audit["embargo_verified"])
+        self.assertLess(audit["max_train_exit_date"], 20260008)
+        self.assertGreater(audit["purged_training_rows"], 0)
 
     def test_reports_trade_weighted_and_equal_symbol_weighted_metrics(self):
         result = chronological_holdout_validation(trade_rows(), test_fraction=0.30)
