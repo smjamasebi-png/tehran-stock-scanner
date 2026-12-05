@@ -447,6 +447,10 @@ def historical_relative_strength_for_prefix(
         joined = stock.merge(
             market, on="date", how="inner", suffixes=("_stock", "_benchmark")
         ).sort_values("date").reset_index(drop=True)
+        # Do not silently use a stale benchmark close when the latest stock
+        # session has no matching index observation.
+        if joined.empty or int(joined["date"].iloc[-1]) != int(stock["date"].iloc[-1]):
+            continue
         metrics = {}
         for window in windows:
             period = int(window)
