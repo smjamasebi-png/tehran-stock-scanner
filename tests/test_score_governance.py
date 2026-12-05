@@ -43,12 +43,12 @@ class ScoreGovernanceTests(unittest.TestCase):
     def test_negative_holdout_association_fails_closed(self):
         summary, buckets = passing_inputs()
         summary[2]["cross_sectional_technical_spearman_mean"] = -0.10
-        result = evaluate_score_governance(summary, buckets)
+        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
         self.assertEqual(result["status"], "not_approved")
         self.assertFalse(result["entry_review_enabled"])
         self.assertIn("h20_technical_cross_sectional_association_positive", result["failure_reasons"])
 
-    def test_non_monotonic_buckets_fail_closed(self):
+    def test_non_positive_top_bottom_spread_fails_closed(self):
         summary, buckets = passing_inputs()
         summary[-1]["cross_sectional_top_bottom_return_spread_pct"] = -1.0
         result = evaluate_score_governance(summary, buckets)
