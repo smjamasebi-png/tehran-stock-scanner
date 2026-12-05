@@ -19,6 +19,7 @@ from data.backtest_validation import chronological_holdout_validation
 from data.market_data import get_daily_history, get_corporate_action_events
 from data.historical_analysis import apply_inferred_price_adjustments
 from execution_model import apply_liquidity_execution_audit
+from data.portfolio_backtest import simulate_long_only_portfolio
 
 REPORT_DIR = Path("reports")
 DEFAULT_MAX_PER_UNIVERSE = 0
@@ -27,6 +28,12 @@ DEFAULT_LOOKBACK = 250
 DEFAULT_ROUND_TRIP_COST_BPS = 100
 DEFAULT_MAX_DAILY_PARTICIPATION = 0.01
 DEFAULT_POSITION_ADV_FRACTION = 0.01
+# TSETMC historical prices are in rial; 3 billion IRR = 300 million toman.
+DEFAULT_PORTFOLIO_STARTING_CAPITAL = 3_000_000_000.0
+DEFAULT_PORTFOLIO_MAX_POSITIONS = 5
+DEFAULT_PORTFOLIO_MAX_POSITION_PCT = 0.20
+DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT = 0.01
+DEFAULT_PORTFOLIO_SECTOR_CAP_PCT = 0.40
 
 
 def _select_universe(path: Path, limit: int) -> list[dict]:
@@ -46,7 +53,12 @@ def _select_universe(path: Path, limit: int) -> list[dict]:
         if not code or code.lower() == "nan" or code in seen:
             continue
         seen.add(code)
-        rows.append({"symbol": symbol, "ins_code": code})
+        industry_code = str(row.get("industry_code", "")).strip()
+        rows.append({
+            "symbol": symbol,
+            "ins_code": code,
+            "industry_code": industry_code if industry_code.lower() != "nan" else "",
+        })
     return rows
 
 
@@ -100,7 +112,12 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         lookback: int = DEFAULT_LOOKBACK,
                         round_trip_cost_bps: float = DEFAULT_ROUND_TRIP_COST_BPS,
                         max_daily_participation: float = DEFAULT_MAX_DAILY_PARTICIPATION,
-                        position_adv_fraction: float = DEFAULT_POSITION_ADV_FRACTION) -> dict:
+                        position_adv_fraction: float = DEFAULT_POSITION_ADV_FRACTION,
+                        portfolio_starting_capital: float = DEFAULT_PORTFOLIO_STARTING_CAPITAL,
+                        portfolio_max_positions: int = DEFAULT_PORTFOLIO_MAX_POSITIONS,
+                        portfolio_max_position_pct: float = DEFAULT_PORTFOLIO_MAX_POSITION_PCT,
+                        portfolio_risk_per_trade_pct: float = DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT,
+                        portfolio_sector_cap_pct: float = DEFAULT_PORTFOLIO_SECTOR_CAP_PCT) -> dict:
     if max_per_universe < 0:
         raise ValueError("max_per_universe must be zero (all shortlist rows) or positive")
     if lookback < 61:
@@ -111,12 +128,25 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         raise ValueError("max_daily_participation must be in (0, 1]")
     if not 0 < float(position_adv_fraction) <= 1:
         raise ValueError("position_adv_fraction must be in (0, 1]")
+    if not math.isfinite(float(portfolio_starting_capital)) or portfolio_starting_capital <= 0:
+        raise ValueError("portfolio_starting_capital must be finite and positive")
+    if not isinstance(portfolio_max_positions, int) or portfolio_max_positions < 1:
+        raise ValueError("portfolio_max_positions must be a positive integer")
+    for name, value in (
+        ("portfolio_max_position_pct", portfolio_max_position_pct),
+        ("portfolio_risk_per_trade_pct", portfolio_risk_per_trade_pct),
+        ("portfolio_sector_cap_pct", portfolio_sector_cap_pct),
+    ):
+        if not math.isfinite(float(value)) or not 0 < float(value) <= 1:
+            raise ValueError(f"{name} must be in (0, 1]")
 
     universes = {
         "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
         "fund": _select_universe(REPORT_DIR / "fund_candidates.csv", max_per_universe),
     }
     all_trades, all_summaries, all_composite_trades, all_composite_summaries, all_composite_buckets, audits, errors = [], [], [], [], [], [], []
+    price_history_by_ins_code = {}
+    industry_by_ins_code = {}
     total = sum(len(items) for items in universes.values())
     processed = 0
     started = time.perf_counter()
@@ -177,6 +207,10 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         f"{adjustment_audit['error']}",
                         flush=True,
                     )
+                if not history.empty:
+                    price_history_by_ins_code[str(item["ins_code"]).strip()] = history[["date", "close"]].copy()
+                    if item.get("industry_code"):
+                        industry_by_ins_code[str(item["ins_code"]).strip()] = str(item["industry_code"])
                 if history.empty:
                     result = {
                         "status": "missing_history", "trades": [], "summary": [],
@@ -218,6 +252,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                     ))
                     trade["symbol"] = item["symbol"]
                     trade["ins_code"] = item["ins_code"]
+                    trade["industry_code"] = item.get("industry_code", "")
                 for summary in result.get("summary", []):
                     summary["symbol"] = item["symbol"]
                     summary["ins_code"] = item["ins_code"]
@@ -312,6 +347,33 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     pd.DataFrame(staged_summary_rows).to_csv(staged_summary_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(cost_sensitivity_rows).to_csv(cost_sensitivity_path, index=False, encoding="utf-8-sig")
 
+    # A separate cash-equity portfolio simulation. It deliberately excludes
+    # bearish signals (no short-selling assumption), uses actual capital/cash,
+    # limits simultaneous holdings, sizes by stop risk, caps each position by
+    # 1%-ADV reference shares, and enforces an industry-code concentration cap.
+    portfolio_result = simulate_long_only_portfolio(
+        pd.DataFrame(all_trades),
+        price_history_by_ins_code,
+        industry_by_ins_code,
+        starting_capital=portfolio_starting_capital,
+        max_positions=portfolio_max_positions,
+        max_position_pct=portfolio_max_position_pct,
+        risk_per_trade_pct=portfolio_risk_per_trade_pct,
+        sector_cap_pct=portfolio_sector_cap_pct,
+    )
+    portfolio_summary_path = REPORT_DIR / "portfolio_backtest_summary.csv"
+    portfolio_equity_path = REPORT_DIR / "portfolio_backtest_equity_curve.csv"
+    portfolio_trades_path = REPORT_DIR / "portfolio_backtest_trades.csv"
+    pd.DataFrame(portfolio_result.get("summary", [])).to_csv(
+        portfolio_summary_path, index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(portfolio_result.get("equity_curves", [])).to_csv(
+        portfolio_equity_path, index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(portfolio_result.get("trades", [])).to_csv(
+        portfolio_trades_path, index=False, encoding="utf-8-sig"
+    )
+
     # Pool per-symbol score buckets to expose whether higher scores actually
     # correspond to better forward outcomes; do not auto-fit weights on this
     # shortlist-biased sample.
@@ -377,6 +439,15 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                 "maximum_daily_volume_participation": float(max_daily_participation),
                 "unfilled_quantity_pnl_credit": 0.0,
             },
+            "portfolio_assumptions": {
+                "starting_capital": float(portfolio_starting_capital),
+                "max_positions": int(portfolio_max_positions),
+                "max_position_pct": float(portfolio_max_position_pct),
+                "risk_per_trade_pct": float(portfolio_risk_per_trade_pct),
+                "sector_cap_pct": float(portfolio_sector_cap_pct),
+                "eligible_directions": ["bullish"],
+                "eligible_instrument_type": "stock",
+            },
         },
         "corporate_action_feed": {
             key: value for key, value in corporate_action_snapshot.items()
@@ -386,6 +457,14 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "error_count": len(errors),
         "trade_count": len(all_trades),
         "summary_rows": len(all_summaries),
+        "long_only_portfolio_backtest": {
+            "status": portfolio_result.get("status"),
+            "summary_rows": len(portfolio_result.get("summary", [])),
+            "audit": portfolio_result.get("audit", {}),
+            "summary_csv": str(portfolio_summary_path),
+            "equity_curve_csv": str(portfolio_equity_path),
+            "trades_csv": str(portfolio_trades_path),
+        },
         "composite_score_walk_forward": {
             "trade_rows": len(all_composite_trades),
             "summary_rows": len(all_composite_summaries),
@@ -412,6 +491,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "The configured round-trip cost is a research stress assumption, not a verified fee schedule; run multiple cost/slippage scenarios before interpreting net returns.",
             "Staged exits include a normalized 1%-of-ADV position and 1%-of-daily-volume participation audit; unfilled quantity receives zero credited P&L, but actual order-book queue priority and price-limit fills are not observable from daily OHLCV.",
             "Elliott detections are heuristic candidates, not definitive wave counts.",
+            "The long-only portfolio simulation excludes bearish signals; it is a shortlist-based research approximation, not a full-market or order-book-accurate result.",
+            "Portfolio benchmark comparison is unavailable until a verified point-in-time TEDPIX/index series is integrated.",
         ],
         "files": {
             "trades_csv": str(trades_path),
@@ -424,6 +505,9 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "pooled_score_calibration_csv": str(calibration_path),
             "temporal_validation_summary_csv": str(temporal_summary_path),
             "temporal_validation_buckets_csv": str(temporal_buckets_path),
+            "portfolio_summary_csv": str(portfolio_summary_path),
+            "portfolio_equity_curve_csv": str(portfolio_equity_path),
+            "portfolio_trades_csv": str(portfolio_trades_path),
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
     }
@@ -474,10 +558,22 @@ def main():
                         help="Maximum modeled daily fills as a fraction of daily volume; default 0.01 = 1%.")
     parser.add_argument("--position-adv-fraction", type=float, default=DEFAULT_POSITION_ADV_FRACTION,
                         help="Reference position as a fraction of prior 20-session ADV; default 0.01 = 1%.")
+    parser.add_argument(
+        "--portfolio-starting-capital", type=float,
+        default=DEFAULT_PORTFOLIO_STARTING_CAPITAL,
+        help="Starting portfolio capital in rial (IRR); default 3,000,000,000 = 300 million toman.",
+    )
+    parser.add_argument("--portfolio-max-positions", type=int, default=DEFAULT_PORTFOLIO_MAX_POSITIONS)
+    parser.add_argument("--portfolio-max-position-pct", type=float, default=DEFAULT_PORTFOLIO_MAX_POSITION_PCT)
+    parser.add_argument("--portfolio-risk-per-trade-pct", type=float, default=DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT)
+    parser.add_argument("--portfolio-sector-cap-pct", type=float, default=DEFAULT_PORTFOLIO_SECTOR_CAP_PCT)
     args = parser.parse_args()
     run_market_backtest(
         args.max_per_universe, args.lookback, args.cost_bps,
         args.max_daily_participation, args.position_adv_fraction,
+        args.portfolio_starting_capital, args.portfolio_max_positions,
+        args.portfolio_max_position_pct, args.portfolio_risk_per_trade_pct,
+        args.portfolio_sector_cap_pct,
     )
 
 
