@@ -351,7 +351,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
         "score_governance": {
             "status": "not_approved_for_entry_review",
             "entry_review_enabled": SCORE_MODEL_APPROVED_FOR_ENTRY_REVIEW,
-            "reason": "Recent chronological holdout showed negative score/forward-return rank correlation across 5/10/20-session horizons.",
+            "reason": "Recent same-date cross-sectional holdout showed negative score/forward-return association across 5/10/20-session horizons.",
         },
         "rules": {
             "ranking": "Research-only display sort by technical score, then evidence coverage and median turnover; composite score is visible but not used for ranking because chronological holdout validation failed.",
