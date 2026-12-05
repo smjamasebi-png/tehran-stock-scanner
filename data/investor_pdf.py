@@ -132,6 +132,9 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
                 ("حمایت/مقاومت کوتاه‌مدت", f"{row.get('support20') or '—'} / {row.get('resistance20') or '—'}"),
                 ("حمایت/مقاومت میان‌مدت", f"{row.get('support120') or '—'} / {row.get('resistance120') or '—'}"),
                 ("ممیزی حجم", row.get("volume_audit_status")),
+                ("ممیزی جلسات اخیر", row.get("historical_volume_audit_status", "not_requested")),
+                ("جلسات تطبیق‌یافته / نمونه", f"{row.get('historical_volume_sessions_checked') or '—'} / {row.get('historical_volume_sessions_requested') or '—'}"),
+                ("ابطالی‌های جلسات نمونه", row.get("historical_canceled_rows") or "—"),
                 ("ردیف ابطالی / نامعلوم", f"{row.get('canceled_rows') or '—'} / {row.get('unknown_status_rows') or '—'}"),
             ]
             data = [[Paragraph(_rtl(k), small_style), Paragraph(_rtl(v), small_style)] for k, v in key_pairs]
