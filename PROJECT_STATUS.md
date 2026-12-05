@@ -861,3 +861,90 @@ Verified directly against GitHub and the downloaded artifacts:
 - The next operational check is to poll #134 and #135. After #135 starts,
   inspect the two `TSETMC_PROBE source=...` lines and verify which endpoint(s)
   returned a non-empty, valid MarketWatch. Preserve the fail-soft behavior.
+
+
+
+## Continuity checkpoint — 2026-12-05 20:13 UTC (run 134 backtest completed)
+
+### Verified main and workflow state
+- Default branch HEAD before this documentation update:
+  `6bf2b01f048304fd4c06920e6369f201f15395cc`.
+- Full scanner workflow run #134:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47559731132
+  completed successfully, including both scan and backtest jobs.
+- Backtest job `145803457361` completed successfully. Stage duration:
+  1,501 seconds (about 25 minutes).
+- Backtest artifact `tehran-stock-backtest-reports`, ID
+  `15950912641`, size 51,449,694 bytes, expires 2026-12-19:
+  https://github.com/github-actions-artifacts/15950912641
+  (GitHub Actions run artifact; use run #134 artifact page if direct link changes.)
+- Artifact was downloaded and inspected. It contains 120 files, including
+  baseline, staged-exit, liquidity/cost sensitivity, portfolio, temporal
+  validation, and score-governance reports.
+
+### Backtest #134 — exact verified results
+- 90 current-snapshot shortlist instruments processed (75 stocks + 15 funds),
+  127,274 trade rows, 7,111 summary rows, zero fetch/data errors.
+- Score governance remains `not_approved`; `entry_review_enabled=false`;
+  probability calibration was not performed.
+- Chronological holdout has 6,132 observations and 91 cross-sectional dates
+  per horizon. It failed all three horizons:
+  - 5 sessions: composite Spearman -0.0326; positive-day fraction 43.96%;
+    technical Spearman -0.0369; positive-day fraction 40.66%;
+    top-minus-bottom score-quintile spread -0.7599 percentage points.
+  - 10 sessions: composite Spearman -0.0409; positive-day fraction 37.36%;
+    technical Spearman -0.0432; positive-day fraction 39.56%;
+    spread -1.1668 percentage points.
+  - 20 sessions: composite Spearman -0.0015; positive-day fraction 49.45%;
+    technical Spearman +0.0035; positive-day fraction 47.25%;
+    spread +0.3936 percentage points.
+- The 20-session positive spread alone is insufficient: mean rank association
+  is near zero and positive-day consistency is below threshold. Do not fit
+  weights to this same holdout or claim an inverse strategy.
+- Liquidity-adjusted staged-exit mean net returns at 100 bps:
+  - Stocks, 5/10/20 sessions: -0.5845% / -0.0655% / +0.2065%;
+    win rates 40.01% / 40.05% / 38.13%.
+  - Funds: -0.2975% / +0.2580% / +0.7676%;
+    win rates 37.87% / 39.94% / 40.31%.
+  - Mean fill ratios were roughly 69%-79%; incomplete-fill observations
+    remained about 50%-57%. Daily OHLCV cannot model actual price-limit queue
+    priority or order-book fills.
+- Long-only portfolio simulation (starting 3 billion IRR / 300 million toman):
+  - 5 sessions: +35.9574% total return, max drawdown -28.7431%.
+  - 10 sessions: +26.9836%, max drawdown -29.0701%.
+  - 20 sessions: +33.9822%, max drawdown -28.8896%.
+  - Same-period benchmarks: TEDPIX +372.9539%; equal-weighted +332.6722%.
+  - The simulation materially underperformed both benchmarks. It is
+    current-shortlist-biased, has high turnover, and its own report notes
+    partial staged fills are not separately cash-flowed in interim marks.
+    Treat it as a research diagnostic, not deployable portfolio evidence.
+- The configured cost sensitivity shows stock liquidity-adjusted mean net
+  returns become negative at 150 bps for all horizons; at 200 bps all
+  stock/fund horizons are negative. These are modeled costs, not verified
+  broker fee schedules.
+- These results are not a point-in-time full-market test. Historical
+  cancellation reconciliation, block-trade treatment, corporate-action
+  certification, and order-book queue simulation remain limitations.
+
+### TSETMC probe run #135
+- PR #75 merge triggered run #135:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47563322704
+- It has now started; scan job `145811268283` passed setup and dependency
+  installation, completed the new dual-CDN probe, and is running the scanner.
+- The live job-log download endpoint returned BlobNotFound during this check,
+  so the actual per-CDN status/row-count lines are not yet available. Do not
+  claim either CDN passed until those lines or the resulting logs can be read.
+
+### Next actions
+1. Poll run #135 after completion; inspect the health-probe lines, scanner
+   outputs, and artifacts. Record primary/mirror status independently.
+2. Keep score governance fail-closed. Do not tune weights on the failed
+   holdout; reserve a later chronological period or a point-in-time universe
+   for any new validation.
+3. Investigate portfolio benchmark underperformance and correct the simulation
+   accounting before interpreting portfolio returns: partial staged exits need
+   actual dated cash flows, realistic cash/exposure accounting, and benchmark
+   comparability. Preserve existing baseline outputs for reproducibility.
+4. Prioritize a point-in-time universe and historical trade-status/cancellation
+   data audit before describing results as market-wide.
+5. Update this status file with run #135's final verified outcome.
