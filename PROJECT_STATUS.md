@@ -839,3 +839,25 @@ Verified directly against GitHub and the downloaded artifacts:
 4. Continue improving quote freshness/source provenance, cancellation and
    block-trade reconciliation, and realistic fill/queue backtesting. These
    remain unresolved quality gates, not completed features.
+
+
+
+### Follow-up verification — 2026-12-05 20:10 UTC
+
+- Main HEAD is `41b24fdd85842cd2d629a46a8b696ca18c74109b`.
+- PR regression run #216 on that HEAD completed successfully:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47563362148
+  Job `deterministic-tests`: compile and full deterministic test steps passed.
+- The merge of PR #75 triggered the new full scanner run #135:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47563322704
+  It is currently `pending` behind the existing full scanner run because the
+  workflow concurrency group intentionally serializes scans. No run #135 jobs
+  have started yet. Its successful creation confirms GitHub accepted the
+  updated workflow definition, but does not validate live CDN responses.
+- Run #134 remains `in_progress`; scan job is successful and backtest job
+  `145803457361` remains in its 50-minute backtest step. Its log-download
+  endpoint currently returns BlobNotFound, so no final backtest metrics or
+  conclusion are available. Workflow-level backtest job timeout is 60 minutes.
+- The next operational check is to poll #134 and #135. After #135 starts,
+  inspect the two `TSETMC_PROBE source=...` lines and verify which endpoint(s)
+  returned a non-empty, valid MarketWatch. Preserve the fail-soft behavior.
