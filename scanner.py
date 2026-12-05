@@ -1519,12 +1519,8 @@ def main():
             item["money_flow"] = {"status": "unavailable", "reason": "Bulk client-type feed unavailable."}
     print("INVESTOR FLOW SNAPSHOT:", json.dumps(investor_flow_status, ensure_ascii=False), flush=True)
 
-    # Audit a bounded initial technical shortlist. Un-audited symbols remain
-    # visible in diagnostic rankings, but cannot pass the entry-review volume gate.
-    initial_frame = pd.DataFrame(results)
-    initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
-        ["score", "available_points"], ascending=[False, False]
-    )
+    # Audit a bounded union of technical and horizon leaders. Un-audited symbols
+    # remain visible in diagnostic rankings but cannot pass the volume evidence gate.
     audit_selection = select_volume_audit_indices(
         results,
         technical_limit=VOLUME_AUDIT_TOP_N,
@@ -1584,7 +1580,7 @@ def main():
     apply_unverified_volume_policy(results, shortlist_indices)
     apply_trade_decisions(results)
     print(
-        "VOLUME_POLICY: raw trade-detail audit for top-N only; "
+        "VOLUME_POLICY: raw trade-detail audit for bounded technical + horizon shortlist; "
         "volume-expansion evidence excluded from all non-audited symbols",
         flush=True,
     )
