@@ -458,6 +458,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     score_governance = evaluate_score_governance(
         temporal_validation.get("summary", []),
         temporal_validation.get("score_buckets", []),
+        validation_audit=temporal_validation.get("audit", {}),
+        data_errors=len(errors),
     )
     score_governance_path = REPORT_DIR / "composite_score_governance.json"
     score_governance_path.write_text(
