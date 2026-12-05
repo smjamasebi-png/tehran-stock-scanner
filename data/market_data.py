@@ -313,6 +313,23 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
     return df
 
 
+
+def get_index_history(ins_code):
+    """Fetch and normalize daily TSETMC index history (not stock closing-price history)."""
+    from data.benchmark import normalize_index_history
+
+    code = str(ins_code).strip()
+    if not code.isdigit():
+        raise ValueError("index ins_code must contain only digits")
+    url = f"{BASE_URL}/Index/GetIndexB2History/{code}"
+    response = _http_get(
+        url, timeout=(5, 15), endpoint="index_history", instrument=code
+    )
+    response.raise_for_status()
+    payload = response.json()
+    return normalize_index_history(payload, code)
+
+
 def get_trade_history(ins_code, date, mode="false", *, timeout=(8, 20), retries=3):
     """Fetch raw TSETMC trade details for one instrument and trading date.
 
