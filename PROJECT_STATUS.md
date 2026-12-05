@@ -700,3 +700,16 @@ Verified directly against GitHub and the downloaded artifacts:
 3. Keep PR #74 draft until user approval; do not push experimental changes directly to `main`.
 4. After approval/merge, run the full scanner and backtest again. Verify whether the new bounded daily-history retry recovers the three previous CDN timeouts, then inspect the newly generated `composite_score_governance.json`.
 5. Do not enable entry review or treat scores as actionable until the new independent evidence supports them. A ranking-gate pass alone does not establish strategy profitability.
+
+
+### Final PR #74 handoff update — 2026-12-05 18:59 UTC
+- Latest PR head: `f0721afd6006689e3db2ac3afcc5a3c52b2d8521`.
+- Latest PR regression workflow run #207 passed:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47556797722
+  Result: **283 passed in 14.59 seconds**; Python compile step also passed.
+- CI uses `pytest --import-mode=importlib --ignore=test_data.py`: importlib mode resolves duplicate root/package test basenames; `test_data.py` is excluded because it is a legacy manual inspection script containing live CDN calls. The deterministic `test_market_data_unit.py` tests, including the new daily-history timeout retry, are included.
+- Additional guardrail: investor Markdown, PDF and trade-plan CSV now explicitly mark entry review disabled. PDF displays this status at report level and on each card.
+- Legacy test expectations were corrected where they contradicted actual implementation (monthly history length, sector advancer count, entry-date matching for ADV, and technical research ranking). No production market-regime or execution logic was changed for those test-only corrections.
+- Current PR #74 remains **open, draft, mergeable, and unmerged**. Main remains at `3a554422a172bbbc660127eba7616e2fb3c2e620`; no experimental remediation was pushed directly to main.
+- Do not merge until the user explicitly approves. After approval and merge, the next operational task is a full scanner/backtest run to verify the daily-history retry and inspect `reports/composite_score_governance.json`. The current PR regression pass is not a substitute for that live-data run.
+- Even if research-ranking governance later passes, entry review remains manually disabled; a ranking association test does not prove a profitable strategy. Full-market point-in-time testing, broader historical cancellation reconciliation, and price-limit queue simulation remain open requirements.
