@@ -263,6 +263,11 @@ def simulate_long_only_portfolio(
                     skipped["position_too_small"] += 1
                     continue
                 cash -= notional
+                raw_net_return = (
+                    float(candidate["liquidity_adjusted_gross_return_pct"])
+                    - float(candidate["round_trip_cost_bps"]) / 100.0
+                )
+                net_return = max(-100.0, raw_net_return)
                 positions[code] = {
                     "symbol": str(candidate["symbol"]),
                     "ins_code": code,
@@ -273,10 +278,8 @@ def simulate_long_only_portfolio(
                     "entry_price": entry,
                     "shares": float(shares),
                     "notional": float(notional),
-                    "net_return_pct": (
-                        float(candidate["liquidity_adjusted_gross_return_pct"])
-                        - float(candidate["round_trip_cost_bps"]) / 100.0
-                    ),
+                    "net_return_pct": net_return,
+                    "net_return_floor_applied": bool(raw_net_return < -100.0),
                     "risk_per_share": float(risk_per_share),
                     "risk_budget": float(risk_budget),
                     "last_close": entry,
