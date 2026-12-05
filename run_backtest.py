@@ -258,7 +258,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                     )
                     if instrument_type == "stock":
                         composite_result = run_composite_score_walk_forward(
-                            history, round_trip_cost_bps=round_trip_cost_bps
+                            history, round_trip_cost_bps=round_trip_cost_bps,
+                            benchmark_history=benchmark_history,
                         )
                         for trade in composite_result.get("trades", []):
                             trade["symbol"] = item["symbol"]
