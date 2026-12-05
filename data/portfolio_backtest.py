@@ -66,8 +66,8 @@ def simulate_long_only_portfolio(
 
     Position shares are the minimum of risk-budget sizing, max-position sizing,
     available cash and the existing 1%-of-ADV reference size. Returns use the
-    baseline next-open-to-horizon-close net return (including configured
-    round-trip costs). The 1%-ADV reference is a size cap, not queue modelling.
+    staged OHLC exit return after the existing liquidity audit, less configured
+    round-trip costs. The 1%-ADV reference is a size cap, not queue modelling.
     """
     if not math.isfinite(float(starting_capital)) or starting_capital <= 0:
         raise ValueError("starting_capital must be finite and positive")
@@ -186,7 +186,7 @@ def simulate_long_only_portfolio(
             continue
         dates = set(calendar)
         dates.update(candidates["entry_date"].astype(int).tolist())
-        dates.update(candidates["exit_date"].astype(int).tolist())
+        dates.update(candidates["staged_exit_date"].astype(int).tolist())
         dates = sorted(dates)
         by_entry = {
             int(date): group.to_dict("records")
@@ -204,7 +204,7 @@ def simulate_long_only_portfolio(
 
         for date in dates:
             # Mark open positions using the adjusted daily close.
-            equity_before, market_value_before = _equity(cash, positions, date, close_by_code)
+            _equity(cash, positions, date, close_by_code)
 
             # Exit positions before accepting same-day new entries.
             for code in list(positions):
@@ -248,7 +248,8 @@ def simulate_long_only_portfolio(
                 cash_shares = cash / entry
                 sector = str(candidate.get("sector") or "unknown")
                 sector_value = sum(
-                    p["notional"] for p in positions.values() if p["sector"] == sector
+                    p["shares"] * (_positive(p.get("last_close")) or p["entry_price"])
+                    for p in positions.values() if p["sector"] == sector
                 )
                 sector_capacity = max(0.0, equity * sector_cap_pct - sector_value) / entry
                 shares = min(risk_shares, position_cap_shares, cash_shares, adv_shares, sector_capacity)
