@@ -28,7 +28,8 @@ DEFAULT_LOOKBACK = 250
 DEFAULT_ROUND_TRIP_COST_BPS = 100
 DEFAULT_MAX_DAILY_PARTICIPATION = 0.01
 DEFAULT_POSITION_ADV_FRACTION = 0.01
-DEFAULT_PORTFOLIO_STARTING_CAPITAL = 100_000_000.0
+# TSETMC historical prices are in rial; 3 billion IRR = 300 million toman.
+DEFAULT_PORTFOLIO_STARTING_CAPITAL = 3_000_000_000.0
 DEFAULT_PORTFOLIO_MAX_POSITIONS = 5
 DEFAULT_PORTFOLIO_MAX_POSITION_PCT = 0.20
 DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT = 0.01
@@ -546,7 +547,11 @@ def main():
                         help="Maximum modeled daily fills as a fraction of daily volume; default 0.01 = 1%.")
     parser.add_argument("--position-adv-fraction", type=float, default=DEFAULT_POSITION_ADV_FRACTION,
                         help="Reference position as a fraction of prior 20-session ADV; default 0.01 = 1%.")
-    parser.add_argument("--portfolio-starting-capital", type=float, default=DEFAULT_PORTFOLIO_STARTING_CAPITAL)
+    parser.add_argument(
+        "--portfolio-starting-capital", type=float,
+        default=DEFAULT_PORTFOLIO_STARTING_CAPITAL,
+        help="Starting portfolio capital in rial (IRR); default 3,000,000,000 = 300 million toman.",
+    )
     parser.add_argument("--portfolio-max-positions", type=int, default=DEFAULT_PORTFOLIO_MAX_POSITIONS)
     parser.add_argument("--portfolio-max-position-pct", type=float, default=DEFAULT_PORTFOLIO_MAX_POSITION_PCT)
     parser.add_argument("--portfolio-risk-per-trade-pct", type=float, default=DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT)
