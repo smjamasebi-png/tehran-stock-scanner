@@ -20,6 +20,7 @@ from data.market_data import get_daily_history, get_corporate_action_events
 from data.historical_analysis import apply_inferred_price_adjustments
 from execution_model import apply_liquidity_execution_audit
 from data.portfolio_backtest import simulate_long_only_portfolio
+from data.benchmark import BENCHMARK_INSTRUMENTS
 
 REPORT_DIR = Path("reports")
 DEFAULT_MAX_PER_UNIVERSE = 0
@@ -165,6 +166,44 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "events_by_ins_code": {},
         }
     corporate_action_index = corporate_action_snapshot.get("events_by_ins_code", {})
+
+    benchmark_history = {}
+    benchmark_fetch_audit = {}
+    for benchmark_name, benchmark_code in BENCHMARK_INSTRUMENTS.items():
+        try:
+            benchmark_raw = get_daily_history(
+                benchmark_code, pause=0, preserve_invalid=True
+            )
+            if (
+                benchmark_raw is not None and not benchmark_raw.empty
+                and {"date", "close"}.issubset(benchmark_raw.columns)
+            ):
+                benchmark_history[benchmark_name] = benchmark_raw[["date", "close"]].copy()
+                benchmark_fetch_audit[benchmark_name] = {
+                    "status": "available",
+                    "instrument_code": benchmark_code,
+                    "rows": int(len(benchmark_raw)),
+                    "first_date": int(pd.to_numeric(benchmark_raw["date"], errors="coerce").dropna().min()),
+                    "last_date": int(pd.to_numeric(benchmark_raw["date"], errors="coerce").dropna().max()),
+                }
+            else:
+                benchmark_fetch_audit[benchmark_name] = {
+                    "status": "unavailable",
+                    "instrument_code": benchmark_code,
+                    "reason": "empty_history_or_required_columns_missing",
+                }
+        except Exception as benchmark_exc:
+            benchmark_fetch_audit[benchmark_name] = {
+                "status": "unavailable",
+                "instrument_code": benchmark_code,
+                "error": f"{type(benchmark_exc).__name__}: {benchmark_exc}",
+            }
+    print(
+        "BACKTEST_BENCHMARK_DATA: "
+        + json.dumps(benchmark_fetch_audit, ensure_ascii=False),
+        flush=True,
+    )
+
     print(
         "BACKTEST_CORPORATE_ACTION_FEED: "
         + json.dumps({
@@ -355,6 +394,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         pd.DataFrame(all_trades),
         price_history_by_ins_code,
         industry_by_ins_code,
+        benchmark_history=benchmark_history,
         starting_capital=portfolio_starting_capital,
         max_positions=portfolio_max_positions,
         max_position_pct=portfolio_max_position_pct,
@@ -439,6 +479,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                 "maximum_daily_volume_participation": float(max_daily_participation),
                 "unfilled_quantity_pnl_credit": 0.0,
             },
+            "benchmark_instruments": BENCHMARK_INSTRUMENTS,
             "portfolio_assumptions": {
                 "starting_capital": float(portfolio_starting_capital),
                 "max_positions": int(portfolio_max_positions),
@@ -461,6 +502,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "status": portfolio_result.get("status"),
             "summary_rows": len(portfolio_result.get("summary", [])),
             "audit": portfolio_result.get("audit", {}),
+            "benchmark_fetch_audit": benchmark_fetch_audit,
             "summary_csv": str(portfolio_summary_path),
             "equity_curve_csv": str(portfolio_equity_path),
             "trades_csv": str(portfolio_trades_path),
@@ -492,7 +534,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "Staged exits include a normalized 1%-of-ADV position and 1%-of-daily-volume participation audit; unfilled quantity receives zero credited P&L, but actual order-book queue priority and price-limit fills are not observable from daily OHLCV.",
             "Elliott detections are heuristic candidates, not definitive wave counts.",
             "The long-only portfolio simulation excludes bearish signals; it is a shortlist-based research approximation, not a full-market or order-book-accurate result.",
-            "Portfolio benchmark comparison is unavailable until a verified point-in-time TEDPIX/index series is integrated.",
+            "Benchmark comparisons use point-in-time as-of daily closes; any unavailable benchmark is explicitly reported as unavailable.",
         ],
         "files": {
             "trades_csv": str(trades_path),
