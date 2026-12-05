@@ -791,3 +791,51 @@ Verified directly against GitHub and the downloaded artifacts:
 4. Keep entry-review disabled until a genuinely independent chronological
    score validation passes.
 5. Update this checkpoint with final backtest conclusion and artifact IDs.
+
+
+
+## Continuity checkpoint — 2026-12-05 20:06 UTC (PR #75 merged)
+
+### TSETMC health-probe correction
+- PR #75, "Validate both TSETMC market-watch CDNs in health probe":
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/75
+- Squash-merged successfully into `main`.
+- Merge commit: `eafd90fc13695fa9b5dea45769fc37eeb2f57b76`.
+- Changed only `.github/workflows/main.yml` preflight step. It independently
+  probes `cdn.tsetmc.com` and `cdn10.tsetmc.com`, validates HTTP response,
+  JSON object shape, and a non-empty `marketwatch` list, and prints
+  per-source diagnostics plus PASS/DEGRADED. A degraded probe remains
+  fail-soft and does not prevent the scanner's internal endpoint fallback.
+- Confirmed the production parser in `data/market_data.py` reads the same
+  `marketwatch` key and already tries primary then mirror.
+- PR regression run #214:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47562624024
+  completed successfully. Job `deterministic-tests`: compile step passed and
+  complete deterministic test suite passed. No live CDN validation was part
+  of this regression run; actual primary/mirror availability remains to be
+  observed in the next full scanner workflow.
+- No push-triggered workflow run was returned for the merge SHA at the time
+  of this checkpoint. Do not claim a post-merge full scan has run.
+
+### Run #134 follow-up
+- Re-polled run #134:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47559731132
+- Scan job remains completed successfully; backtest job
+  `145803457361` is still reported `in_progress`, with the walk-forward
+  step running and artifact-upload step pending.
+- Attempt to retrieve the live backtest job log returned a storage
+  BlobNotFound error. No backtest conclusion or new backtest artifact can be
+  recorded yet. Poll again; if the job reaches timeout/failure, use the job
+  conclusion and available run artifacts/log endpoints before changing code.
+
+### Current governance and next actions
+1. Keep `entry_review_enabled=false`; the run #134 score governance was not
+   approved and ranks remain research-only.
+2. Poll run #134 until the backtest job reaches a terminal state; inspect
+   available reports before interpreting its metrics.
+3. On the next full scan, verify the new per-CDN health-probe lines. Do not
+   assume either CDN is available until the workflow prints its measured
+   status and row count.
+4. Continue improving quote freshness/source provenance, cancellation and
+   block-trade reconciliation, and realistic fill/queue backtesting. These
+   remain unresolved quality gates, not completed features.
