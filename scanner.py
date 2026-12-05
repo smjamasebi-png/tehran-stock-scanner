@@ -12,6 +12,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -70,8 +71,19 @@ REPORT_DIR = Path("reports")
 
 
 
-def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) -> dict:
-    """Validate quote identity, session date, and provider price bounds."""
+def validate_live_quote_snapshot(
+    item: dict,
+    instrument_info: dict,
+    info: dict,
+    current_session_date: int | str | None = None,
+) -> dict:
+    """Validate quote identity, session date and provider price bounds.
+
+    A quote dated on the current Tehran session may legitimately be newer than
+    the latest completed daily-history bar. It is accepted only with a valid
+    intraday timestamp and provider-bounded prices; prior-session quotes still
+    require an exact daily-history date and close match.
+    """
     requested_code = str(item.get("ins_code", "")).strip()
     returned_code = str(
         (instrument_info or {}).get("insCode")
@@ -84,6 +96,7 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
         "live_close": None,
         "live_quote_date": None,
         "live_quote_time": None,
+        "live_quote_session_mode": None,
         "live_market_state": None,
         "live_quote_source": "GetClosingPriceInfo",
         "live_quote_error": None,
@@ -106,15 +119,48 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
     if pd.isna(quote_date) or quote_date <= 0:
         result["live_quote_error"] = "Quote date is missing or invalid"
         return result
-    if pd.notna(expected_date) and expected_date > 0 and int(quote_date) != int(expected_date):
+
+    if current_session_date is None:
+        try:
+            current_session_date = datetime.now(ZoneInfo("Asia/Tehran")).strftime("%Y%m%d")
+        except Exception:
+            current_session_date = datetime.now().strftime("%Y%m%d")
+    current_date_value = pd.to_numeric(
+        pd.Series([current_session_date]), errors="coerce"
+    ).iloc[0]
+
+    if pd.notna(expected_date) and expected_date > 0 and int(quote_date) == int(expected_date):
+        session_mode = "daily_history_session"
+    elif (
+        pd.notna(current_date_value)
+        and int(quote_date) == int(current_date_value)
+        and (pd.isna(expected_date) or expected_date <= 0 or int(quote_date) > int(expected_date))
+    ):
+        session_mode = "current_session_intraday"
+    else:
         result.update({
             "live_quote_status": "stale_or_date_mismatch",
             "live_quote_date": int(quote_date),
             "live_quote_error": (
-                f"Quote date mismatch: quote={int(quote_date)} daily_history={int(expected_date)}"
+                f"Quote date mismatch: quote={int(quote_date)} "
+                f"daily_history={int(expected_date) if pd.notna(expected_date) else 'missing'} "
+                f"current_tehran_session={int(current_date_value) if pd.notna(current_date_value) else 'unknown'}"
             ),
         })
         return result
+    result["live_quote_session_mode"] = session_mode
+
+    if session_mode == "current_session_intraday":
+        quote_time = pd.to_numeric(
+            pd.Series([info.get("hEven")]), errors="coerce"
+        ).iloc[0]
+        if pd.isna(quote_time) or quote_time <= 0:
+            result.update({
+                "live_quote_status": "incomplete",
+                "live_quote_date": int(quote_date),
+                "live_quote_error": "Current-session quote has no valid intraday time.",
+            })
+            return result
 
     price_min = pd.to_numeric(pd.Series([info.get("priceMin")]), errors="coerce").iloc[0]
     price_max = pd.to_numeric(pd.Series([info.get("priceMax")]), errors="coerce").iloc[0]
@@ -131,7 +177,11 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
         return result
 
     expected_close = pd.to_numeric(pd.Series([item.get("close")]), errors="coerce").iloc[0]
-    if pd.notna(expected_close) and expected_close > 0 and float(close_value) != float(expected_close):
+    if (
+        session_mode == "daily_history_session"
+        and pd.notna(expected_close) and expected_close > 0
+        and float(close_value) != float(expected_close)
+    ):
         result.update({
             "live_quote_status": "close_mismatch",
             "live_quote_date": int(quote_date),
@@ -145,6 +195,7 @@ def validate_live_quote_snapshot(item: dict, instrument_info: dict, info: dict) 
         "live_close": float(close_value),
         "live_quote_date": int(quote_date),
         "live_quote_time": info.get("hEven"),
+        "live_quote_session_mode": session_mode,
         "live_market_state": state.get("cEtavalTitle"),
     })
     return result
@@ -996,6 +1047,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "live_close": _json_optional(row.get("live_close")),
             "live_quote_date": _json_optional(row.get("live_quote_date")),
             "live_quote_time": _json_optional(row.get("live_quote_time")),
+            "live_quote_session_mode": _json_optional(row.get("live_quote_session_mode")),
             "live_market_state": _json_optional(row.get("live_market_state")),
             "live_quote_source": _json_optional(row.get("live_quote_source")),
             "live_quote_error": _json_optional(row.get("live_quote_error")),
@@ -1568,6 +1620,7 @@ def main():
             "live_close": None,
             "live_quote_date": None,
             "live_quote_time": None,
+            "live_quote_session_mode": None,
             "live_market_state": None,
             "live_quote_source": "GetClosingPriceInfo",
             "live_quote_error": None,
@@ -1615,6 +1668,14 @@ def main():
         "source": "TSETMC ClosingPrice/GetClosingPriceInfo/{insCode}",
         "requested": len(live_quote_rows),
         "valid": int(quote_status_counts.get("valid", 0)),
+        "current_session_intraday": int(
+            live_quote_frame.get("live_quote_session_mode", pd.Series(dtype=str))
+            .eq("current_session_intraday").sum()
+        ),
+        "daily_history_session": int(
+            live_quote_frame.get("live_quote_session_mode", pd.Series(dtype=str))
+            .eq("daily_history_session").sum()
+        ),
         "incomplete": int(quote_status_counts.get("incomplete", 0)),
         "identity_unverified": int(quote_status_counts.get("identity_unverified", 0)),
         "stale_or_date_mismatch": int(quote_status_counts.get("stale_or_date_mismatch", 0)),
