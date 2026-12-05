@@ -67,7 +67,7 @@ def chronological_holdout_validation(
             },
         }
 
-    split_index = int(math.floor(len(dates) * (1.0 - float(test_fraction)))
+    split_index = int(math.floor(len(dates) * (1.0 - float(test_fraction))))
     split_index = min(max(split_index, 1), len(dates) - 1)
     test_start = int(dates[split_index])
     before = data[data["signal_date"] < test_start].copy()
