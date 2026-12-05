@@ -80,7 +80,10 @@ class LongOnlyPortfolioBacktestTests(unittest.TestCase):
             trade("BBB", "2", confidence=0.8, stop=95),
             trade("CCC", "3", confidence=0.7, stop=95),
         ]
-        histories = {str(i): history(str(i)) for i in (1, 2, 3)}
+        histories = {
+            str(i): history(str(i), closes=[100, 100, 100, 100, 100])
+            for i in (1, 2, 3)
+        }
         sectors = {str(i): "10" for i in (1, 2, 3)}
         result = simulate_long_only_portfolio(
             pd.DataFrame(rows), histories, sectors,
