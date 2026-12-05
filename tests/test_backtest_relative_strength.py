@@ -49,6 +49,21 @@ class HistoricalRelativeStrengthTests(unittest.TestCase):
         self.assertEqual(metric["observations"], 21)
         self.assertIsNotNone(metric["excess_return_pct"])
 
+    def test_stale_benchmark_latest_date_is_not_used(self):
+        stock = pd.DataFrame({
+            "date": list(range(1, 22)),
+            "close": [100.0 + value for value in range(21)],
+        })
+        benchmark = pd.DataFrame({
+            "date": list(range(1, 21)),
+            "close": [100.0 + value for value in range(20)],
+        })
+        result = historical_relative_strength_for_prefix(
+            stock, {"tedpix": benchmark}, windows=(20,)
+        )
+        self.assertEqual(result["status"], "benchmark_unavailable")
+        self.assertEqual(result["benchmarks"], {})
+
     def test_unavailable_benchmark_returns_explicit_status(self):
         stock = pd.DataFrame({"date": [1, 2, 3], "close": [10, 11, 12]})
         result = historical_relative_strength_for_prefix(
