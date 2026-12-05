@@ -42,3 +42,13 @@ def test_liquidity_model_discloses_insufficient_adv_history():
     history = pd.DataFrame({"date": [20250101, 20250102, 20250121], "volume": [1000, 1000, 1000]})
     result = apply_liquidity_execution_audit(_trade(), history)
     assert result["liquidity_status"] == "insufficient_20d_adv"
+
+
+def test_liquidity_audit_returns_each_actual_fill_for_cashflow_replay():
+    result = apply_liquidity_execution_audit(_trade(), _history(1000))
+    fills = result["liquidity_adjusted_staged_fills"]
+    assert len(fills) == 3
+    assert [row["filled_weight"] for row in fills] == [0.01, 0.0, 0.0]
+    assert [row["planned_weight"] for row in fills] == [0.4, 0.3, 0.3]
+    assert fills[0]["date"] == 20250121
+    assert fills[0]["price"] == 104.0
