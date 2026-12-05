@@ -106,6 +106,21 @@ class LongOnlyPortfolioBacktestTests(unittest.TestCase):
         self.assertEqual(result["audit"]["eligible_rows_after_dedup"], 1)
         self.assertEqual(result["trades"][0]["signal_confidence"], 0.9)
 
+
+    def test_second_signal_for_open_symbol_is_skipped(self):
+        rows = [
+            trade("AAA", "1", confidence=0.9, entry_date=20260102, exit_date=20260105),
+            trade("AAA", "1", confidence=0.8, entry_date=20260103, exit_date=20260105),
+        ]
+        result = simulate_long_only_portfolio(
+            pd.DataFrame(rows), {"1": history("1")}, {"1": "10"},
+            starting_capital=1000,
+        )
+        self.assertEqual(result["summary"][0]["closed_positions"], 1)
+        self.assertGreaterEqual(
+            result["summary"][0]["skip_reasons"].get("symbol_already_open", 0), 1
+        )
+
     def test_position_is_capped_by_adv_reference_and_risk_budget(self):
         row = trade(entry=100, stop=90, adv_shares=0.5)
         result = simulate_long_only_portfolio(
