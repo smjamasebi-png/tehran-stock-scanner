@@ -67,7 +67,7 @@ def chronological_holdout_validation(
             },
         }
 
-    split_index = int(math.floor(len(dates) * (1.0 - float(test_fraction))))
+    split_index = int(math.floor(len(dates) * (1.0 - float(test_fraction)))
     split_index = min(max(split_index, 1), len(dates) - 1)
     test_start = int(dates[split_index])
     before = data[data["signal_date"] < test_start].copy()
@@ -116,6 +116,9 @@ def chronological_holdout_validation(
                     "win_rate_pct": round(float((values > 0).mean() * 100), 2),
                 })
 
+    train_max_exit = int(train["exit_date"].max()) if not train.empty else None
+    test_min_signal = int(test["signal_date"].min()) if not test.empty else None
+    embargo_violations = int((train["exit_date"] >= test_start).sum())
     return {
         "status": "completed" if not train.empty and not test.empty else "incomplete_partition",
         "summary": summary_rows,
@@ -129,6 +132,14 @@ def chronological_holdout_validation(
             "train_rows_after_exit_embargo": int(len(train)),
             "test_rows": int(len(test)),
             "purged_training_rows": int(len(purged)),
+            "max_train_exit_date": train_max_exit,
+            "min_test_signal_date": test_min_signal,
+            "train_exit_embargo_violations": embargo_violations,
+            "embargo_verified": bool(
+                not train.empty and not test.empty
+                and train_max_exit < test_min_signal
+                and embargo_violations == 0
+            ),
             "embargo_rule": "training exit_date must be strictly earlier than first test signal_date",
             "overlapping_holding_periods_note": "Trades within each partition may still overlap across symbols and dates; this is not a portfolio simulation.",
             "universe_note": "Input comes from the current scanner shortlist and is subject to shortlist and survivorship selection bias.",
