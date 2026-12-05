@@ -116,6 +116,7 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
             result = build_candidate_lists(pd.DataFrame(rows), directory)
         top = result["lists"]["top_20_stocks"]
         self.assertEqual(top[0]["symbol"], "TECHNICAL_HIGH")
+        self.assertEqual(top[0]["composite_score"], 55)
         self.assertEqual(result["lists"]["ready_for_entry_review_10"], [])
         self.assertFalse(result["score_governance"]["entry_review_enabled"])
 
