@@ -1,6 +1,7 @@
 
 import requests
 import pandas as pd
+import math
 import time
 
 import json
@@ -312,11 +313,13 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
     return df
 
 
-def get_trade_history(ins_code, date, mode="false"):
+def get_trade_history(ins_code, date, mode="false", *, timeout=(8, 20), retries=3):
     """Fetch raw TSETMC trade details for one instrument and trading date.
 
     The endpoint mode is explicit because true/false produce different row
     granularities. Callers must reconcile the returned rows before using them.
+    Timeout and retry count are configurable so bounded diagnostic samples can
+    use a shorter request budget without weakening the main audit defaults.
     """
     normalized_mode = str(mode).strip().lower()
     if normalized_mode not in {"true", "false"}:
@@ -324,6 +327,13 @@ def get_trade_history(ins_code, date, mode="false"):
     date_text = str(date).strip()
     if not date_text.isdigit():
         raise ValueError("date must contain only digits (YYYYMMDD)")
+    if not isinstance(retries, int) or retries < 0 or retries > 5:
+        raise ValueError("retries must be an integer between 0 and 5")
+    if (
+        not isinstance(timeout, (tuple, list)) or len(timeout) != 2
+        or any(not math.isfinite(float(value)) or float(value) <= 0 for value in timeout)
+    ):
+        raise ValueError("timeout must contain positive connect and read timeouts")
     url = (
         f"{BASE_URL}/Trade/GetTradeHistory/"
         f"{ins_code}/{date_text}/{normalized_mode}"
@@ -332,17 +342,17 @@ def get_trade_history(ins_code, date, mode="false"):
     # Retry only transient transport/server failures; never hide client errors.
     transient_statuses = {429, 500, 502, 503, 504}
     response = None
-    for attempt in range(4):
+    for attempt in range(retries + 1):
         try:
-            response = _http_get(url, timeout=(8, 20), endpoint="trade_history", instrument=ins_code)
-            if response.status_code in transient_statuses and attempt < 3:
+            response = _http_get(url, timeout=tuple(timeout), endpoint="trade_history", instrument=ins_code)
+            if response.status_code in transient_statuses and attempt < retries:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
             response.raise_for_status()
             break
         except requests.RequestException as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
-            if status not in transient_statuses or attempt >= 3:
+            if status not in transient_statuses or attempt >= retries:
                 raise
             time.sleep(0.5 * (2 ** attempt))
     if response is None:

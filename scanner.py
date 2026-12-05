@@ -54,10 +54,13 @@ TOP_N = 20
 # composite shortlist is less likely to contain unaudited names. The cap keeps
 # per-instrument TSETMC calls bounded; override with SCANNER_VOLUME_AUDIT_TOP_N.
 VOLUME_AUDIT_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_VOLUME_AUDIT_TOP_N", "100"))))
-# Sample the three prior sessions for the initial top-20 candidates in addition
-# to the latest-session audit. Set to 0 to disable the historical sample.
+# Bound the historical sample to keep the live scan within its runtime budget.
+# The latest-session audit still covers the full configured top-100 shortlist.
+HISTORICAL_VOLUME_AUDIT_TOP_N = max(
+    1, min(20, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_TOP_N", "10")))
+)
 HISTORICAL_VOLUME_AUDIT_SESSIONS = max(
-    0, min(5, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_SESSIONS", "3")))
+    0, min(3, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_SESSIONS", "2")))
 )
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
@@ -599,7 +602,8 @@ def validate_trade_volume(result: dict, historical_session_count: int = 0) -> di
                 session_volume = float(session["volume"])
                 try:
                     session_rows = get_trade_history(
-                        result["ins_code"], session_date, mode="false"
+                        result["ins_code"], session_date, mode="false",
+                        timeout=(4, 10), retries=1,
                     )
                     historical_inputs.append({
                         "date": session_date,
@@ -1470,13 +1474,16 @@ def main():
         ["score", "available_points"], ascending=[False, False]
     )
     shortlist_indices = initial_scored.head(VOLUME_AUDIT_TOP_N).index.tolist()
-    historical_audit_indices = set(initial_scored.head(TOP_N).index.tolist())
+    historical_audit_indices = set(
+        initial_scored.head(HISTORICAL_VOLUME_AUDIT_TOP_N).index.tolist()
+    )
 
     print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using one bounded worker...", flush=True)
     if HISTORICAL_VOLUME_AUDIT_SESSIONS and historical_audit_indices:
         print(
             f"HISTORICAL_VOLUME_AUDIT: sampling {HISTORICAL_VOLUME_AUDIT_SESSIONS} prior sessions "
-            f"for {len(historical_audit_indices)} highest-ranked initial candidates",
+            f"for {len(historical_audit_indices)} highest-ranked initial candidates "
+            f"(bounded request timeout 4s connect / 10s read, one retry)",
             flush=True,
         )
     if shortlist_indices:
