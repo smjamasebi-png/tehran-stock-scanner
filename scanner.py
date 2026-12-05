@@ -18,7 +18,7 @@ import pandas as pd
 
 from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
 from data.market3_metadata import enrich_market3_metadata
-from data.trade_data import audit_trade_history
+from data.trade_data import audit_trade_history, audit_trade_sessions
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
 from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics, market_breadth, relative_strength, classify_market_regime
@@ -54,6 +54,11 @@ TOP_N = 20
 # composite shortlist is less likely to contain unaudited names. The cap keeps
 # per-instrument TSETMC calls bounded; override with SCANNER_VOLUME_AUDIT_TOP_N.
 VOLUME_AUDIT_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_VOLUME_AUDIT_TOP_N", "100"))))
+# Sample the three prior sessions for the initial top-20 candidates in addition
+# to the latest-session audit. Set to 0 to disable the historical sample.
+HISTORICAL_VOLUME_AUDIT_SESSIONS = max(
+    0, min(5, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_SESSIONS", "3")))
+)
 COMMON_STOCK_YVAL = 300
 RIGHTS_YVAL = 301
 FACILITY_RIGHT_YVAL = 302
@@ -551,17 +556,19 @@ def apply_unverified_volume_policy(results: list[dict], audited_indices: list[in
         }
 
 
-def validate_trade_volume(result: dict) -> dict:
-    """Verify shortlist volume using raw per-instrument TSETMC trade rows.
+def validate_trade_volume(result: dict, historical_session_count: int = 0) -> dict:
+    """Verify latest volume and optionally sample recent prior trade sessions.
 
     Only explicitly valid, non-duplicate rows are counted. Canceled and
     unknown-status rows remain separately visible. Block instruments are
-    never inferred or merged into the regular instrument's volume.
+    never inferred or merged into regular-symbol volume.
     """
     indicators = result.get("_indicators")
     if indicators is None or indicators.empty:
         result["volume_audit_status"] = "unavailable"
         result["volume_rule_included"] = False
+        result["historical_volume_audit_status"] = "unavailable"
+        result["historical_volume_audit"] = {"status": "unavailable", "reason": "history_missing"}
         return result
 
     latest = indicators.iloc[-1]
@@ -569,13 +576,8 @@ def validate_trade_volume(result: dict) -> dict:
     daily_volume = float(latest["volume"])
     try:
         rows = get_trade_history(result["ins_code"], date, mode="false")
-        enriched, audit = audit_trade_history(rows, daily_volume=daily_volume)
+        _, audit = audit_trade_history(rows, daily_volume=daily_volume)
         valid_volume = float(audit["valid_volume_after_dedup_and_cancellation"])
-        # Canceled rows are excluded from valid volume and must not by
-        # themselves block a symbol. If the remaining explicitly-valid,
-        # deduplicated volume reconciles exactly to the official daily total,
-        # differing nTran payloads are recorded for audit but do not invalidate
-        # the volume gate. Unknown statuses and invalid volumes remain blockers.
         volume_matches_daily = (
             abs(valid_volume - daily_volume) <= max(1.0, abs(daily_volume) * 1e-6)
         )
@@ -583,8 +585,47 @@ def validate_trade_volume(result: dict) -> dict:
             audit["unknown_status_rows"] == 0
             and audit["invalid_volume_rows"] == 0
         )
-        matches = bool(row_statuses_complete and volume_matches_daily)
-        trusted = bool(matches)
+        latest_trusted = bool(row_statuses_complete and volume_matches_daily)
+
+        historical_inputs = []
+        if historical_session_count > 0:
+            history_dates = pd.to_numeric(indicators["date"], errors="coerce")
+            history_volumes = pd.to_numeric(indicators["volume"], errors="coerce")
+            previous = indicators.loc[
+                history_dates.lt(date) & history_dates.gt(0) & history_volumes.gt(0)
+            ].tail(historical_session_count)
+            for _, session in previous.iterrows():
+                session_date = int(session["date"])
+                session_volume = float(session["volume"])
+                try:
+                    session_rows = get_trade_history(
+                        result["ins_code"], session_date, mode="false"
+                    )
+                    historical_inputs.append({
+                        "date": session_date,
+                        "daily_volume": session_volume,
+                        "rows": session_rows,
+                    })
+                except Exception as session_exc:
+                    historical_inputs.append({
+                        "date": session_date,
+                        "daily_volume": session_volume,
+                        "error": f"{type(session_exc).__name__}: {session_exc}",
+                    })
+                time.sleep(0.10)
+            historical_audit = audit_trade_sessions(historical_inputs)
+            if len(historical_inputs) < historical_session_count:
+                historical_audit["status"] = "partial"
+                historical_audit["reason"] = "insufficient_prior_sessions_for_requested_sample"
+        else:
+            historical_audit = audit_trade_sessions([])
+
+        historical_status = historical_audit.get("status", "unavailable")
+        historical_trusted = historical_status in {"verified", "not_requested"}
+        trusted = bool(latest_trusted and historical_trusted)
+
+        result["historical_volume_audit"] = historical_audit
+        result["historical_volume_audit_status"] = historical_status
         result["volume_audit"] = {
             "date": date,
             "source_rows": audit["source_rows"],
@@ -605,11 +646,22 @@ def validate_trade_volume(result: dict) -> dict:
             "ntran_collisions_resolved_by_daily_volume": bool(
                 audit["ntran_collision_groups"] > 0 and volume_matches_daily and row_statuses_complete
             ),
+            "historical_session_audit": historical_audit,
+            "trusted": trusted,
         }
         result["volume_audit_status"] = "verified" if trusted else "unverified"
+        if not latest_trusted:
+            result["volume_audit"]["volume_gate_reason"] = "latest_session_not_reconciled"
+        elif not historical_trusted:
+            result["volume_audit"]["volume_gate_reason"] = "recent_historical_sessions_not_reconciled"
     except Exception as exc:
         trusted = False
         result["volume_audit_status"] = "unavailable"
+        result["historical_volume_audit_status"] = "unavailable"
+        result["historical_volume_audit"] = {
+            "status": "unavailable",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
         result["volume_audit"] = {
             "date": date,
             "error": f"{type(exc).__name__}: {exc}",
@@ -955,6 +1007,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "trade_plan_by_horizon": row.get("trade_plan_by_horizon") if isinstance(row.get("trade_plan_by_horizon"), dict) else {},
             "volume_audit_status": row.get("volume_audit_status", "not_checked"),
             "volume_audit": row.get("volume_audit"),
+            "historical_volume_audit_status": row.get("historical_volume_audit_status", "not_requested"),
+            "historical_volume_audit": row.get("historical_volume_audit"),
             "volume_rule_included": row.get("volume_rule_included"),
             "block_trade_status": row.get("block_trade_status", "not_assessed"),
             "composite_score": row.get("composite_score"),
@@ -1416,12 +1470,23 @@ def main():
         ["score", "available_points"], ascending=[False, False]
     )
     shortlist_indices = initial_scored.head(VOLUME_AUDIT_TOP_N).index.tolist()
+    historical_audit_indices = set(initial_scored.head(TOP_N).index.tolist())
 
     print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using one bounded worker...", flush=True)
+    if HISTORICAL_VOLUME_AUDIT_SESSIONS and historical_audit_indices:
+        print(
+            f"HISTORICAL_VOLUME_AUDIT: sampling {HISTORICAL_VOLUME_AUDIT_SESSIONS} prior sessions "
+            f"for {len(historical_audit_indices)} highest-ranked initial candidates",
+            flush=True,
+        )
     if shortlist_indices:
         with ThreadPoolExecutor(max_workers=1) as audit_executor:
             audit_futures = {
-                audit_executor.submit(validate_trade_volume, results[index]): index
+                audit_executor.submit(
+                    validate_trade_volume,
+                    results[index],
+                    HISTORICAL_VOLUME_AUDIT_SESSIONS if index in historical_audit_indices else 0,
+                ): index
                 for index in shortlist_indices
             }
             audited = 0
