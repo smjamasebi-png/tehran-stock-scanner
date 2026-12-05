@@ -409,10 +409,73 @@ def run_walk_forward_backtest(history: pd.DataFrame, instrument_type: str = "sto
 
 
 
+
+
+def historical_relative_strength_for_prefix(
+    stock_prefix: pd.DataFrame,
+    benchmark_history: dict | None = None,
+    windows=(20, 60),
+) -> dict:
+    """Calculate same-date stock excess returns using benchmark data available by the prefix.
+
+    Future benchmark rows are harmless: only dates present in the stock prefix
+    are joined. This mirrors the live composite-score relative-strength pillar
+    without leaking future index observations into historical signal dates.
+    """
+    benchmarks = {}
+    if stock_prefix is None or stock_prefix.empty or not {"date", "close"}.issubset(stock_prefix.columns):
+        return {"status": "benchmark_unavailable", "benchmarks": benchmarks}
+
+    stock = stock_prefix[["date", "close"]].copy()
+    stock["date"] = pd.to_numeric(stock["date"], errors="coerce")
+    stock["close"] = pd.to_numeric(stock["close"], errors="coerce")
+    stock = stock.dropna(subset=["date", "close"])
+    stock = stock[(stock["date"] > 0) & (stock["close"] > 0)]
+    stock = stock.drop_duplicates("date", keep="last").sort_values("date")
+    if stock.empty:
+        return {"status": "benchmark_unavailable", "benchmarks": benchmarks}
+
+    for name, raw in (benchmark_history or {}).items():
+        if raw is None or raw.empty or not {"date", "close"}.issubset(raw.columns):
+            continue
+        market = raw[["date", "close"]].copy()
+        market["date"] = pd.to_numeric(market["date"], errors="coerce")
+        market["close"] = pd.to_numeric(market["close"], errors="coerce")
+        market = market.dropna(subset=["date", "close"])
+        market = market[(market["date"] > 0) & (market["close"] > 0)]
+        market = market.drop_duplicates("date", keep="last").sort_values("date")
+        joined = stock.merge(
+            market, on="date", how="inner", suffixes=("_stock", "_benchmark")
+        ).sort_values("date").reset_index(drop=True)
+        metrics = {}
+        for window in windows:
+            period = int(window)
+            if period <= 0 or len(joined) <= period:
+                continue
+            stock_return = float(joined["close_stock"].iloc[-1] / joined["close_stock"].iloc[-1-period] - 1.0)
+            benchmark_return = float(joined["close_benchmark"].iloc[-1] / joined["close_benchmark"].iloc[-1-period] - 1.0)
+            metrics[str(period)] = {
+                "excess_return_pct": round((stock_return - benchmark_return) * 100.0, 4),
+                "stock_return_pct": round(stock_return * 100.0, 4),
+                "benchmark_return_pct": round(benchmark_return * 100.0, 4),
+                "observations": int(len(joined)),
+                "as_of_date": int(joined["date"].iloc[-1]),
+            }
+        if metrics:
+            benchmarks[str(name)] = {"windows": metrics}
+
+    return {
+        "status": "ok" if benchmarks else "benchmark_unavailable",
+        "benchmarks": benchmarks,
+        "method": "same_date_joined_prefix_only_excess_return",
+    }
+
+
 def run_composite_score_walk_forward(history: pd.DataFrame, *,
                                     round_trip_cost_bps: float = 0.0,
                                     horizons=DEFAULT_HORIZONS,
-                                    min_history: int = 120) -> dict:
+                                    min_history: int = 120,
+                                    benchmark_history: dict | None = None) -> dict:
     """Evaluate daily composite scores using prefix-only data and next-open entries.
 
     This single-instrument study cannot reconstruct historical breadth, client flow,
@@ -468,7 +531,7 @@ def run_composite_score_walk_forward(history: pd.DataFrame, *,
                     "multi_timeframe":multi_timeframe_trend(prefix),
                     "volume_profile":volume_profile(prefix),
                     "risk":risk_diagnostics(prefix),
-                    "relative_strength":{"status":"benchmark_unavailable","benchmarks":{}},
+                    "relative_strength":historical_relative_strength_for_prefix(prefix, benchmark_history),
                 },
                 "fundamental_analysis":{"status":"unavailable","score":None},
                 "money_flow":{"status":"unavailable"},
@@ -508,6 +571,7 @@ def run_composite_score_walk_forward(history: pd.DataFrame, *,
                 "composite_score":float(score),
                 "evidence_coverage_pct":float(coverage),
                 "technical_score":float(technical["score"]),
+                "relative_strength":item["advanced_analysis"]["relative_strength"],
                 "gross_return_pct":round(gross,4),
                 "round_trip_cost_bps":float(round_trip_cost_bps),
                 "net_return_pct":round(net,4),
