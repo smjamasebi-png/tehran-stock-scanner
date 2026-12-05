@@ -876,7 +876,7 @@ Verified directly against GitHub and the downloaded artifacts:
   1,501 seconds (about 25 minutes).
 - Backtest artifact `tehran-stock-backtest-reports`, ID
   `15950912641`, size 51,449,694 bytes, expires 2026-12-19:
-  https://github.com/github-actions-artifacts/15950912641
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47559731132/artifacts/15950912641
   (GitHub Actions run artifact; use run #134 artifact page if direct link changes.)
 - Artifact was downloaded and inspected. It contains 120 files, including
   baseline, staged-exit, liquidity/cost sensitivity, portfolio, temporal
