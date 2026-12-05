@@ -55,4 +55,4 @@ jobs:
         run: python -m compileall -q .
       - name: Run complete deterministic test suite
         # test_data.py is a legacy manual inspection script containing live CDN requests.
-        run: python -m pytest -q --ignore=test_data.py
+        run: python -m pytest -q --import-mode=importlib --ignore=test_data.py
