@@ -703,10 +703,10 @@ Verified directly against GitHub and the downloaded artifacts:
 
 
 ### Final PR #74 handoff update — 2026-12-05 18:59 UTC
-- Latest PR head: `f0721afd6006689e3db2ac3afcc5a3c52b2d8521`.
-- Latest PR regression workflow run #207 passed:
-  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47556797722
-  Result: **283 passed in 14.59 seconds**; Python compile step also passed.
+- Latest PR head: `6f529bc8ad2d14cf355cab598ba80e5b53530067`.
+- Latest PR regression workflow run #208 passed:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47556890284
+  Result: **283 passed in 20.83 seconds**; Python compile step also passed.
 - CI uses `pytest --import-mode=importlib --ignore=test_data.py`: importlib mode resolves duplicate root/package test basenames; `test_data.py` is excluded because it is a legacy manual inspection script containing live CDN calls. The deterministic `test_market_data_unit.py` tests, including the new daily-history timeout retry, are included.
 - Additional guardrail: investor Markdown, PDF and trade-plan CSV now explicitly mark entry review disabled. PDF displays this status at report level and on each card.
 - Legacy test expectations were corrected where they contradicted actual implementation (monthly history length, sector advancer count, entry-date matching for ADV, and technical research ranking). No production market-regime or execution logic was changed for those test-only corrections.
