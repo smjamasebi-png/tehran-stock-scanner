@@ -713,3 +713,81 @@ Verified directly against GitHub and the downloaded artifacts:
 - Current PR #74 remains **open, draft, mergeable, and unmerged**. Main remains at `3a554422a172bbbc660127eba7616e2fb3c2e620`; no experimental remediation was pushed directly to main.
 - Do not merge until the user explicitly approves. After approval and merge, the next operational task is a full scanner/backtest run to verify the daily-history retry and inspect `reports/composite_score_governance.json`. The current PR regression pass is not a substitute for that live-data run.
 - Even if research-ranking governance later passes, entry review remains manually disabled; a ranking association test does not prove a profitable strategy. Full-market point-in-time testing, broader historical cancellation reconciliation, and price-limit queue simulation remain open requirements.
+
+
+## Continuity checkpoint — 2026-12-05 (run 134; scan succeeded, backtest pending)
+
+### Verified repository and merge state
+- PR #74, "Gate candidate promotion on chronological score validation", was
+  squash-merged into `main`.
+- Merge commit: `f4605e10e76f70ce037bf751e5496b5f576075ef`.
+- The merge triggered full workflow run #134:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47559731132
+
+### Full scanner run 134 — scan job succeeded
+- Run ID: `47559731132`; scan job ID: `145797988675`.
+- Commit tested: `f4605e10e76f70ce037bf751e5496b5f576075ef`.
+- Scan job conclusion: **success**. Scanner stage duration: 1,059 seconds.
+- TSETMC connection probe returned HTTP 403 (1,275 bytes). The scanner
+  nevertheless completed using its configured data paths; do not describe the
+  probe itself as successful.
+- Scanner summary: 367 regular common-stock instruments; 362 scored; 234
+  strong; 115 watch; 5 insufficient-history; 0 scanner errors.
+- Instrument classification audit: 654 common-stock-related instruments
+  classified as 367 regular, 286 special-market variants (281 compensation
+  variants and 5 odd-lot variants), and 1 confirmed TAL. No unresolved
+  suffix-3/special variants. Special variants are classified separately,
+  not mixed into regular-stock ranking.
+- Rights universe: 59 instruments; 0 scored because all 59 had insufficient
+  history. Rights remain diagnostic-only and execution-blocked.
+- Funds: 15 scanned and scored; 13 strong, 2 watch; 0 errors. All 15 fund
+  charts generated.
+- Top-20 stock charts: 20 expected, 20 validated.
+- Critical report validation: PASS; 20 candidate records; Persian investor
+  PDF and archive published.
+- Scanner artifact: `tehran-stock-screener-reports`, ID
+  `15949809694`, size 30,498,994 bytes, expires 2027-03-05.
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47559731132/artifacts/15949809694
+- Immutable release:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/releases/tag/scan-134-47559731132
+
+### Output governance and data limitations
+- `score_governance.status=not_approved_for_entry_review`;
+  `entry_review_enabled=false`. Ready-for-entry-review list is empty (0).
+  Watchlist contains 5 and no-entry list contains 10. Preserve the fail-closed
+  gate; do not turn the technical ranks into buy signals.
+- Top-20 live-quote check: 20/20 status-valid, but all 20 were
+  `daily_history_session`; **0 were current-session intraday quotes**.
+  Thus these are validated latest daily-history snapshots, not live intraday
+  prices.
+- The initial TSETMC market-watch probe's HTTP 403 remains a connectivity
+  concern and requires investigation even though the scan succeeded.
+- Top-20 CSV audit: 19 volume audits verified, 1 unverified; block-trade
+  status was `not_assessed` for all 20. Corporate-action adjustments remain
+  unverified and fundamentals/Codal remain unavailable.
+- The report states trade-row reconciliation is limited to the expanded
+  shortlist; it must not be interpreted as whole-market cancellation
+  verification. No inference about canceled trades outside audited symbols.
+- Signal-quality values (including `high_heuristic`) are heuristic strength/
+  coverage/confluence metrics, not probabilities of profit.
+- The generated investor report explicitly lists corporate-action,
+  fundamentals, trade-row scope, block-trade, and execution limitations.
+
+### Backtest status at checkpoint
+- Backtest job ID: `145803457361`.
+- Setup, checkout, dependency installation, and download of scanner reports
+  completed successfully.
+- Walk-forward backtest step was still `in_progress` at last verification;
+  no conclusion or backtest artifact was available yet.
+- Do not report run #134 as fully complete until the backtest job and overall
+  workflow reach a terminal conclusion and its reports are inspected.
+
+### Next actions
+1. Poll run #134 until the backtest job completes or reaches its 60-minute
+   timeout; inspect logs, metrics, and backtest artifact.
+2. Investigate why the market-watch probe returns HTTP 403 and add a reliable
+   observable fallback/status path without masking source failure.
+3. Preserve intraday-vs-daily quote distinction in all user-facing reports.
+4. Keep entry-review disabled until a genuinely independent chronological
+   score validation passes.
+5. Update this checkpoint with final backtest conclusion and artifact IDs.
