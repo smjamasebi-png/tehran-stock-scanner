@@ -240,6 +240,7 @@ def build_trade_horizon_rankings(
                 "volume_contribution_applied_to_rank": False,
                 "annualized_volatility_pct": metrics.get("annualized_volatility_pct"),
                 "technical_score": _finite(candidate.get("score")),
+                "available_points": _finite(candidate.get("available_points")),
                 "composite_score": _finite(candidate.get("composite_score")),
                 "signal_quality_score": _finite(candidate.get("signal_quality_score")),
                 "close": _finite(candidate.get("close")),
@@ -251,8 +252,8 @@ def build_trade_horizon_rankings(
         if not ranked.empty:
             ranked = ranked[ranked["horizon_score"].notna()].copy()
             ranked = ranked.sort_values(
-                ["horizon_score", "score_coverage_pct", "technical_score"],
-                ascending=[False, False, False],
+                ["horizon_score", "score_coverage_pct", "technical_score", "available_points"],
+                ascending=[False, False, False, False],
                 kind="stable",
                 na_position="last",
             ).reset_index(drop=True)
