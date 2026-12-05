@@ -72,7 +72,7 @@ class ScoreGovernanceTests(unittest.TestCase):
 
     def test_unverified_embargo_fails_closed(self):
         summary, buckets = passing_inputs()
-        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
+        result = evaluate_score_governance(summary, buckets)
         self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("holdout_embargo_not_verified", result["failure_reasons"])
 
