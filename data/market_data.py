@@ -241,18 +241,41 @@ def get_instrument_search(query):
     return rows
 
 
-def get_daily_history(ins_code, pause=0.2, preserve_invalid=False):
+def get_daily_history(ins_code, pause=0.2, preserve_invalid=False, retries=1):
     """دریافت و پاک‌سازی سابقه قیمت روزانه یک نماد"""
+
+    if not isinstance(retries, int) or retries < 0 or retries > 3:
+        raise ValueError("retries must be an integer between 0 and 3")
 
     url = (
         f"{BASE_URL}/ClosingPrice/"
         f"GetClosingPriceDailyList/{ins_code}/0"
     )
 
-    # Bound connection/read time so a single slow symbol cannot stall the
-    # complete market scan for an excessive period.
-    response = _http_get(url, timeout=(5, 15), endpoint="daily_history", instrument=ins_code)
-    response.raise_for_status()
+    # Bound each attempt and retry only transient connection/read timeouts.
+    # This recovers occasional CDN stalls without retrying malformed payloads
+    # or client-side HTTP errors and keeps the total request budget bounded.
+    response = None
+    for attempt in range(retries + 1):
+        try:
+            response = _http_get(
+                url, timeout=(5, 15), endpoint="daily_history",
+                instrument=ins_code,
+            )
+            response.raise_for_status()
+            break
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if attempt >= retries:
+                raise
+            delay = 0.5 * (2 ** attempt)
+            print("HTTP_RETRY: " + json.dumps({
+                "endpoint": "daily_history",
+                "instrument": str(ins_code),
+                "attempt": attempt + 1,
+                "next_delay_seconds": delay,
+                "error": f"{type(exc).__name__}: {exc}",
+            }, ensure_ascii=False), flush=True)
+            time.sleep(delay)
 
     data = response.json()
     rows = data.get("closingPriceDaily", [])

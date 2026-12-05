@@ -645,3 +645,71 @@ making another code change.
   step is in progress. Logs are not yet available from the GitHub log endpoint.
 - Test success verifies the split helper and regression cases only. It does
   not yet verify a full-market run or resolve the prior native crash.
+
+
+## Follow-up verification — 2026-12-05 (score/backtest audit)
+
+Verified directly against GitHub and the downloaded artifacts:
+
+### Current default-branch state
+- Default branch HEAD: `3a554422a172bbbc660127eba7616e2fb3c2e620`
+  (`Expand walk-forward research universe`).
+- Full scanner workflow run #133:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47528253550
+  completed successfully on that SHA.
+- Scanner stage: 935 seconds; backtest stage: 869 seconds.
+- Backtest processed 90 instruments (75 stock shortlist + 15 funds), 120,843 trades, 7,005 summary rows, and recorded 3 daily-history CDN read timeouts (ومدير، بسويچ، كاوه).
+- Twenty final live quotes were valid; 27 stock charts, 15 fund charts, and 20 investor charts were generated; the 20-card Persian PDF passed report validation.
+- Artifacts are run-scoped GitHub Actions artifacts, not dependent on ChatGPT conversation memory.
+
+### Backtest findings — interpret as shortlist diagnostics only
+- Portfolio backtest (starting capital 3,000,000,000 IRR = 300,000,000 toman):
+  - 5 sessions: -2.8505% total return; -29.0252% max drawdown.
+  - 10 sessions: +51.2894%; -16.1872% max drawdown.
+  - 20 sessions: +48.1221%; -30.1786% max drawdown.
+- Same-period benchmark totals: TEDPIX +363.7337%; equal-weighted index +323.9666%.
+- The portfolio simulation uses the current scanner shortlist, so current-selection/survivorship bias remains. It also does not model actual price-limit queue priority; staged partial fills are not fully cash-flowed in interim portfolio marks. Do not treat these results as a full-market strategy test.
+- Liquidity-adjusted staged-exit means at the configured 100 bps round-trip stress cost:
+  - Stocks: 5/10/20 sessions = -0.7057% / -0.2865% / +0.0539%; win rates 37.51% / 37.54% / 36.19%; incomplete-fill observations 57.91% / 54.64% / 50.52%.
+  - Funds: 5/10/20 sessions = -0.3051% / +0.2557% / +0.7469%; win rates 37.60% / 39.98% / 40.23%; incomplete-fill observations 55.90% / 55.47% / 53.29%.
+- Chronological holdout split: 2026-06-22; training exit embargo was verified in the artifact. Same-date cross-sectional test diagnostics (91 test dates per horizon) were negative:
+  - 5 sessions: composite mean daily Spearman -0.0318; technical -0.0409; top-minus-bottom composite quintile spread -0.4009 percentage points.
+  - 10 sessions: composite -0.0692; technical -0.0763; spread -0.8055 percentage points.
+  - 20 sessions: composite -0.0438; technical -0.0487; spread -0.1315 percentage points.
+- The holdout universe is drawn from the current shortlist and is not point-in-time full-market data. These statistics are diagnostic, not probabilities or proof of a universal inverse relationship.
+
+### Experimental remediation PR #74
+- Draft PR: https://github.com/smjamasebi-png/tehran-stock-scanner/pull/74
+- Branch: `fix/score-governance-backtest`
+- Current head at this handoff: `ddb72ff0688ec6008c68d88ab196aeeaba7f91ea`.
+- Changes in this PR:
+  - Candidate lists use technical score only as a transparent research display sort; composite score values are preserved and not overwritten.
+  - Ready-for-entry-review list is fail-closed and remains disabled while score validation is not approved.
+  - Holdout diagnostics now calculate same-date cross-sectional correlations, positive-day consistency, and top-vs-bottom score-quintile spread.
+  - A score-governance report requires all horizons to pass, a verified exit embargo, and zero backtest data-fetch errors. It does not fit replacement weights, calibrate probabilities, or approve profitability.
+  - Daily-history fetch retries one transient connection/read timeout with bounded backoff.
+  - PR regression workflow now runs all discovered root and package tests, not only `test_scanner.py tests/`.
+- Earlier PR regression run #187 passed 161 tests, but it predates the expanded all-root test command and the final data-error/embargo gate.
+- Latest full-suite run #194 was started on the current head and must be checked before this PR is considered ready.
+- PR #74 remains draft and unmerged. Do not merge without explicit user approval after all tests and review pass.
+- Existing PR #1 remains open and unmerged; do not change its state. Other pre-existing open PRs are not part of this remediation.
+
+### Next actions
+1. Inspect PR #74 run #194 and fix any failures.
+2. Confirm all root and package tests pass on the final PR head.
+3. Keep PR #74 draft until user approval; do not push experimental changes directly to `main`.
+4. After approval/merge, run the full scanner and backtest again. Verify whether the new bounded daily-history retry recovers the three previous CDN timeouts, then inspect the newly generated `composite_score_governance.json`.
+5. Do not enable entry review or treat scores as actionable until the new independent evidence supports them. A ranking-gate pass alone does not establish strategy profitability.
+
+
+### Final PR #74 handoff update — 2026-12-05 18:59 UTC
+- Latest PR head: use the live head SHA shown on PR #74; this handoff note intentionally does not pin a commit hash.
+- Latest PR regression workflow run #209 passed:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47556994669
+  Result: **283 passed in 12.78 seconds**; Python compile step also passed.
+- CI uses `pytest --import-mode=importlib --ignore=test_data.py`: importlib mode resolves duplicate root/package test basenames; `test_data.py` is excluded because it is a legacy manual inspection script containing live CDN calls. The deterministic `test_market_data_unit.py` tests, including the new daily-history timeout retry, are included.
+- Additional guardrail: investor Markdown, PDF and trade-plan CSV now explicitly mark entry review disabled. PDF displays this status at report level and on each card.
+- Legacy test expectations were corrected where they contradicted actual implementation (monthly history length, sector advancer count, entry-date matching for ADV, and technical research ranking). No production market-regime or execution logic was changed for those test-only corrections.
+- Current PR #74 remains **open, draft, mergeable, and unmerged**. Main remains at `3a554422a172bbbc660127eba7616e2fb3c2e620`; no experimental remediation was pushed directly to main.
+- Do not merge until the user explicitly approves. After approval and merge, the next operational task is a full scanner/backtest run to verify the daily-history retry and inspect `reports/composite_score_governance.json`. The current PR regression pass is not a substitute for that live-data run.
+- Even if research-ranking governance later passes, entry review remains manually disabled; a ranking association test does not prove a profitable strategy. Full-market point-in-time testing, broader historical cancellation reconciliation, and price-limit queue simulation remain open requirements.

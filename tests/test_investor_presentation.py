@@ -40,6 +40,11 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertLess(report_text.index("COMPOSITE_FIRST"), report_text.index("COMPOSITE_SECOND"))
             self.assertEqual(result["charts_missing"], 2)
             self.assertEqual(result["charts_generated"], 0)
+            self.assertIn("هشدار اعتبارسنجی", report_text)
+            report = __import__("json").loads((Path(directory) / "investor_report.json").read_text(encoding="utf-8"))
+            self.assertFalse(report["score_governance"]["entry_review_enabled"])
+            plans = pd.read_csv(result["trade_plans_file"])
+            self.assertFalse(bool(plans.iloc[0]["entry_review_eligible"]))
 
     def test_investor_report_discloses_horizon_plans_third_targets_and_canceled_rows(self):
         base = {

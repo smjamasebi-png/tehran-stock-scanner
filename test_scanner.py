@@ -404,7 +404,7 @@ def test_volume_audit_recalculates_signal_quality_after_excluding_volume():
 
 
 
-def test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n():
+def test_live_quote_shortlist_uses_technical_research_ranking_and_limits_to_top_n():
     rows = [
         {"symbol": "TECHNICAL_1", "score": 99, "composite_score": 60,
          "composite_coverage_pct": 90, "available_points": 90,
@@ -420,8 +420,8 @@ def test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n()
          "median_turnover_20d": 9999, "volume_audit_status": "not_checked"},
     ]
     selected = scanner.select_final_live_quote_indices(rows, limit=2)
-    assert selected == [1, 2]
-    assert [rows[index]["symbol"] for index in selected] == ["FINAL_1", "FINAL_2"]
+    assert selected == [0, 2]
+    assert [rows[index]["symbol"] for index in selected] == ["TECHNICAL_1", "FINAL_2"]
 
 
 if __name__ == "__main__":
@@ -438,5 +438,5 @@ if __name__ == "__main__":
     test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match()
     test_volume_audit_excludes_volume_rule_when_status_is_unknown()
     test_volume_audit_recalculates_signal_quality_after_excluding_volume()
-    test_live_quote_shortlist_uses_final_composite_ranking_and_limits_to_top_n()
+    test_live_quote_shortlist_uses_technical_research_ranking_and_limits_to_top_n()
     print("All scanner pipeline tests passed.")

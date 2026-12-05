@@ -16,6 +16,7 @@ import pandas as pd
 
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.backtest_validation import chronological_holdout_validation
+from data.score_governance import evaluate_score_governance
 from data.market_data import get_daily_history, get_index_history, get_corporate_action_events
 from data.historical_analysis import apply_inferred_price_adjustments
 from execution_model import apply_liquidity_execution_audit
@@ -454,6 +455,22 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     pd.DataFrame(temporal_validation.get("score_buckets", [])).to_csv(
         temporal_buckets_path, index=False, encoding="utf-8-sig"
     )
+    score_governance = evaluate_score_governance(
+        temporal_validation.get("summary", []),
+        temporal_validation.get("score_buckets", []),
+        validation_audit=temporal_validation.get("audit", {}),
+        data_errors=len(errors),
+    )
+    score_governance_path = REPORT_DIR / "composite_score_governance.json"
+    score_governance_path.write_text(
+        json.dumps(_json_safe(score_governance), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print(
+        "SCORE_GOVERNANCE: "
+        + json.dumps(_json_safe(score_governance), ensure_ascii=False),
+        flush=True,
+    )
 
     report = {
         "status": "completed",
@@ -526,6 +543,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "temporal_validation_audit": temporal_validation.get("audit", {}),
             "temporal_validation_summary_csv": str(temporal_summary_path),
             "temporal_validation_buckets_csv": str(temporal_buckets_path),
+            "score_governance": score_governance,
+            "score_governance_json": str(score_governance_path),
         },
         "audits": audits,
         "errors": errors,
@@ -539,6 +558,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "Staged exits include a normalized 1%-of-ADV position and 1%-of-daily-volume participation audit; unfilled quantity receives zero credited P&L, but actual order-book queue priority and price-limit fills are not observable from daily OHLCV.",
             "Elliott detections are heuristic candidates, not definitive wave counts.",
             "The long-only portfolio simulation excludes bearish signals; it is a shortlist-based research approximation, not a full-market or order-book-accurate result.",
+            "Composite and technical scores are not approved for entry promotion unless the fail-closed chronological holdout score-governance report explicitly passes all horizons.",
             "Benchmark comparisons use point-in-time as-of daily closes; any unavailable benchmark is explicitly reported as unavailable.",
         ],
         "files": {
@@ -552,6 +572,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "pooled_score_calibration_csv": str(calibration_path),
             "temporal_validation_summary_csv": str(temporal_summary_path),
             "temporal_validation_buckets_csv": str(temporal_buckets_path),
+            "score_governance_json": str(score_governance_path),
             "portfolio_summary_csv": str(portfolio_summary_path),
             "portfolio_equity_curve_csv": str(portfolio_equity_path),
             "portfolio_trades_csv": str(portfolio_trades_path),

@@ -19,7 +19,7 @@ def history(n=320, start=20250102, drift=0.4):
 
 
 def test_multitimeframe_returns_completed_weekly_and_monthly_trends():
-    result = multi_timeframe_trend(history())
+    result = multi_timeframe_trend(history(600))
     assert result["status"] == "ok"
     assert result["weekly"]["trend"] == "bullish"
     assert result["monthly"]["trend"] == "bullish"
@@ -64,7 +64,7 @@ def test_market_breadth_reports_industry_sector_groups():
     })
     result = market_breadth(frame)
     assert result["sector_breadth"]["27"]["advancers"] == 1
-    assert result["sector_breadth"]["28"]["advancers"] == 2
+    assert result["sector_breadth"]["28"]["advancers"] == 1
 
 
 

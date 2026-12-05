@@ -95,6 +95,31 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         self.assertFalse(_valid_trade_plan(no_headroom, 20))
 
 
+    def test_candidate_order_uses_technical_score_and_entry_review_is_disabled(self):
+        rows = [
+            {
+                "symbol": "COMPOSITE_HIGH", "ins_code": "1", "score": 61,
+                "composite_score": 99, "composite_coverage_pct": 100,
+                "available_points": 100, "rating": "strong",
+                "volume_audit_status": "verified", "history_quality_status": "verified",
+                "history_records": 250,
+            },
+            {
+                "symbol": "TECHNICAL_HIGH", "ins_code": "2", "score": 88,
+                "composite_score": 55, "composite_coverage_pct": 80,
+                "available_points": 90, "rating": "strong",
+                "volume_audit_status": "verified", "history_quality_status": "verified",
+                "history_records": 250,
+            },
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            result = build_candidate_lists(pd.DataFrame(rows), directory)
+        top = result["lists"]["top_20_stocks"]
+        self.assertEqual(top[0]["symbol"], "TECHNICAL_HIGH")
+        self.assertEqual(top[0]["composite_score"], 55)
+        self.assertEqual(result["lists"]["ready_for_entry_review_10"], [])
+        self.assertFalse(result["score_governance"]["entry_review_enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import requests
 import time
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 
 def test_trade_history_transient_retry():
@@ -26,16 +26,18 @@ def test_trade_history_transient_retry():
         def json(self):
             return self._payload
 
+    fake_session = type("FakeSession", (), {})()
+    fake_session.get = Mock(side_effect=[
+        FakeResponse(502),
+        FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
+    ])
     with patch(
-        "data.market_data.requests.get",
-        side_effect=[
-            FakeResponse(502),
-            FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
-        ],
-    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        "data.market_data._get_http_session",
+        return_value=fake_session,
+    ), patch("data.market_data.time.sleep") as mocked_sleep:
         rows = get_trade_history("12345", "20261129", mode="false")
 
-    if len(mocked_get.call_args_list) != 2:
+    if fake_session.get.call_count != 2:
         raise AssertionError("Transient 502 response was not retried exactly once.")
     if rows != [{"nTran": 1}]:
         raise AssertionError(f"Unexpected trade-history retry result: {rows!r}")

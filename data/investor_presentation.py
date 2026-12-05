@@ -796,6 +796,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         )
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
+            "entry_review_eligible": False,
+            "entry_review_status": "غیرفعال؛ مدل امتیازدهی هنوز اعتبارسنجی مستقل را نگذرانده است",
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
             "entry_low": short_plan.get("breakout_retest_zone_low"), "entry_high": short_plan.get("breakout_retest_zone_high"),
             "breakout_trigger": short_plan.get("breakout_trigger"), "stop_loss": short_plan.get("breakout_stop_loss"),
@@ -865,11 +867,17 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         report_sections.append(section)
     (root / "investor_stock_paragraphs.md").write_text(
         "# گزارش تحلیلی نمادهای منتخب بورس تهران\n\n"
+        "**هشدار اعتبارسنجی:** فهرست آماده بررسی ورود در این نسخه غیرفعال است؛ امتیازهای تکنیکال و ترکیبی صرفاً ابزار پژوهشی و رتبه‌بندی تشخیصی‌اند و مجوز خرید یا احتمال سود محسوب نمی‌شوند.\n\n"
         "تاریخ داده مطابق آخرین تاریخ هر نماد در خروجی اسکنر است. امتیازها تشخیصی‌اند و احتمال موفقیت نیستند. بازه‌های ۱ هفته تا ۲۰ سال، پنجره بررسی نمودارند و افق سرمایه‌گذاری محسوب نمی‌شوند. نمودار هر نماد بلافاصله پس از تحلیل آن درج شده است.\n\n"
         + ( "\n\n---\n\n" ).join(report_sections),
         encoding="utf-8",
     )
     payload = {
+        "score_governance": {
+            "status": "not_approved_for_entry_review",
+            "entry_review_enabled": False,
+            "reason": "Same-date chronological holdout has not validated the technical/composite scores as predictive ranking signals.",
+        },
         "candidate_count": len(candidates),
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": "investor_charts/",

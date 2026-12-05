@@ -15,6 +15,7 @@ def trade_rows():
                 "horizon_sessions": 5,
                 "net_return_pct": float(day) / 10 + offset,
                 "composite_score": 40 + day * 3,
+                "technical_score": 80 - day * 2,
                 "symbol": symbol,
             })
     return pd.DataFrame(rows)
@@ -63,6 +64,7 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
         self.assertEqual(test_rows[0]["symbols"], 2)
         self.assertIn("equal_weight_symbol_mean_net_return_pct", test_rows[0])
         self.assertIn("score_return_spearman", test_rows[0])
+        self.assertIn("technical_score_return_spearman", test_rows[0])
 
     def test_missing_columns_are_reported_without_exception(self):
         result = chronological_holdout_validation(pd.DataFrame([{"symbol": "AAA"}]))
@@ -76,6 +78,28 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
     def test_rejects_invalid_test_fraction(self):
         with self.assertRaises(ValueError):
             chronological_holdout_validation(trade_rows(), test_fraction=0.8)
+
+
+    def test_reports_same_date_cross_sectional_rank_metrics(self):
+        rows = []
+        for day in range(1, 21):
+            for rank in range(10):
+                rows.append({
+                    "signal_date": 20260000 + day,
+                    "entry_date": 20260000 + day + 1,
+                    "exit_date": 20260000 + day + 6,
+                    "horizon_sessions": 5,
+                    "net_return_pct": float(rank),
+                    "composite_score": float(rank * 10),
+                    "technical_score": float(rank * 8),
+                    "symbol": f"S{rank:02d}",
+                })
+        result = chronological_holdout_validation(pd.DataFrame(rows), test_fraction=0.30)
+        test_row = next(row for row in result["summary"] if row["partition"] == "test")
+        self.assertGreater(test_row["cross_sectional_dates"], 0)
+        self.assertGreater(test_row["cross_sectional_composite_spearman_mean"], 0.9)
+        self.assertGreater(test_row["cross_sectional_technical_spearman_mean"], 0.9)
+        self.assertGreater(test_row["cross_sectional_top_bottom_return_spread_pct"], 0)
 
 
 if __name__ == "__main__":

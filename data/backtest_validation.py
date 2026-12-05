@@ -42,8 +42,9 @@ def chronological_holdout_validation(
 
     data = trades.copy()
     for column in ("signal_date", "entry_date", "exit_date", "horizon_sessions",
-                   "net_return_pct", "composite_score"):
-        data[column] = pd.to_numeric(data[column], errors="coerce")
+                   "net_return_pct", "composite_score", "technical_score"):
+        if column in data.columns:
+            data[column] = pd.to_numeric(data[column], errors="coerce")
     data["symbol"] = data["symbol"].astype("string").str.strip()
     data = data.dropna(subset=[
         "signal_date", "entry_date", "exit_date", "horizon_sessions",
@@ -84,6 +85,40 @@ def chronological_holdout_validation(
             returns = group["net_return_pct"]
             per_symbol = group.groupby("symbol")["net_return_pct"].mean()
             corr = group[["composite_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+            technical_corr = None
+            if "technical_score" in group.columns and group["technical_score"].notna().sum() >= 3:
+                technical_corr = group[["technical_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+
+            # Candidate ranking is cross-sectional: compare symbols on the same
+            # signal date so broad market regimes do not dominate the statistic.
+            daily_composite_corrs = []
+            daily_technical_corrs = []
+            daily_top_bottom_spreads = []
+            for _, date_group in group.groupby("signal_date", sort=True):
+                daily = date_group.dropna(subset=["composite_score", "net_return_pct"]).copy()
+                if daily["symbol"].nunique() < 10:
+                    continue
+                daily_corr = daily[["composite_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+                if pd.notna(daily_corr):
+                    daily_composite_corrs.append(float(daily_corr))
+                if "technical_score" in daily.columns:
+                    tech_daily = daily.dropna(subset=["technical_score"])
+                    if tech_daily["symbol"].nunique() >= 10:
+                        tech_corr = tech_daily[["technical_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+                        if pd.notna(tech_corr):
+                            daily_technical_corrs.append(float(tech_corr))
+                # Five equal-count, same-date score groups; top-minus-bottom
+                # is a ranking spread, not a probability or strategy return.
+                daily["_score_quintile"] = pd.qcut(
+                    daily["composite_score"].rank(method="first"),
+                    q=5,
+                    labels=False,
+                )
+                top_return = daily.loc[daily["_score_quintile"] == 4, "net_return_pct"].mean()
+                bottom_return = daily.loc[daily["_score_quintile"] == 0, "net_return_pct"].mean()
+                if pd.notna(top_return) and pd.notna(bottom_return):
+                    daily_top_bottom_spreads.append(float(top_return - bottom_return))
+
             summary_rows.append({
                 "partition": partition,
                 "horizon_sessions": int(horizon),
@@ -95,6 +130,14 @@ def chronological_holdout_validation(
                 "equal_weight_symbol_mean_net_return_pct": round(float(per_symbol.mean()), 4),
                 "median_symbol_mean_net_return_pct": round(float(per_symbol.median()), 4),
                 "score_return_spearman": round(float(corr), 4) if pd.notna(corr) else None,
+                "technical_score_return_spearman": round(float(technical_corr), 4) if technical_corr is not None and pd.notna(technical_corr) else None,
+                "cross_sectional_dates": int(len(daily_composite_corrs)),
+                "cross_sectional_composite_spearman_mean": round(float(pd.Series(daily_composite_corrs).mean()), 4) if daily_composite_corrs else None,
+                "cross_sectional_composite_spearman_median": round(float(pd.Series(daily_composite_corrs).median()), 4) if daily_composite_corrs else None,
+                "cross_sectional_composite_positive_day_fraction": round(float((pd.Series(daily_composite_corrs) > 0).mean()), 4) if daily_composite_corrs else None,
+                "cross_sectional_technical_spearman_mean": round(float(pd.Series(daily_technical_corrs).mean()), 4) if daily_technical_corrs else None,
+                "cross_sectional_technical_positive_day_fraction": round(float((pd.Series(daily_technical_corrs) > 0).mean()), 4) if daily_technical_corrs else None,
+                "cross_sectional_top_bottom_return_spread_pct": round(float(pd.Series(daily_top_bottom_spreads).mean()), 4) if daily_top_bottom_spreads else None,
             })
             group = group.copy()
             group["score_bucket"] = pd.cut(

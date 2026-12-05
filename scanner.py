@@ -207,7 +207,7 @@ def validate_live_quote_snapshot(
 
 
 def select_final_live_quote_indices(results: list[dict], limit: int = TOP_N) -> list[int]:
-    """Select quote requests from the same final composite ranking used in reports."""
+    """Select quote requests from the fail-closed technical research ranking."""
     frame = pd.DataFrame(results)
     if frame.empty or "score" not in frame or "volume_audit_status" not in frame:
         return []
@@ -220,13 +220,13 @@ def select_final_live_quote_indices(results: list[dict], limit: int = TOP_N) -> 
     ].copy()
     if frame.empty:
         return []
-    for column in ("composite_score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
+    for column in ("score", "composite_coverage_pct", "available_points", "median_turnover_20d"):
         if column not in frame.columns:
             frame[column] = np.nan
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
-    frame["_ranking_score"] = frame["composite_score"].fillna(
-        pd.to_numeric(frame["score"], errors="coerce")
-    )
+    # Composite and technical scores are not validated predictors yet. Keep a
+    # transparent technical-score display order while entry approval is gated.
+    frame["_ranking_score"] = frame["score"]
     return frame.sort_values(
         ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"],
         ascending=[False, False, False, False], kind="stable",
@@ -985,7 +985,9 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             if column not in summary_display.columns:
                 summary_display[column] = np.nan
             summary_display[column] = pd.to_numeric(summary_display[column], errors="coerce")
-        summary_display["_ranking_score"] = summary_display["composite_score"].fillna(summary_display["score"])
+        # Research-only display sort; composite score failed chronological
+        # holdout validation and must not control the live candidate order.
+        summary_display["_ranking_score"] = summary_display["score"]
         sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"]
         summary_display = summary_display.sort_values(
             sort_columns, ascending=[False] * len(sort_columns), kind="stable"
@@ -1738,8 +1740,8 @@ def main():
             }
         },
         "non_valid": int(len(live_quote_rows) - quote_status_counts.get("valid", 0)),
-        "scope": "final composite-ranked top 20 after volume-policy adjustments",
-        "ranking": "composite_score, composite_coverage_pct, available_points, median_turnover_20d",
+        "scope": "final technical-score research-ranked top 20 after volume-policy adjustments",
+        "ranking": "technical_score, composite_coverage_pct, available_points, median_turnover_20d; research-only, not an approved entry signal",
     }
     (REPORT_DIR / "live_quote_summary.json").write_text(
         json.dumps(live_quote_summary, ensure_ascii=False, indent=2), encoding="utf-8"
