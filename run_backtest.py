@@ -128,6 +128,17 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         raise ValueError("max_daily_participation must be in (0, 1]")
     if not 0 < float(position_adv_fraction) <= 1:
         raise ValueError("position_adv_fraction must be in (0, 1]")
+    if not math.isfinite(float(portfolio_starting_capital)) or portfolio_starting_capital <= 0:
+        raise ValueError("portfolio_starting_capital must be finite and positive")
+    if not isinstance(portfolio_max_positions, int) or portfolio_max_positions < 1:
+        raise ValueError("portfolio_max_positions must be a positive integer")
+    for name, value in (
+        ("portfolio_max_position_pct", portfolio_max_position_pct),
+        ("portfolio_risk_per_trade_pct", portfolio_risk_per_trade_pct),
+        ("portfolio_sector_cap_pct", portfolio_sector_cap_pct),
+    ):
+        if not math.isfinite(float(value)) or not 0 < float(value) <= 1:
+            raise ValueError(f"{name} must be in (0, 1]")
 
     universes = {
         "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
