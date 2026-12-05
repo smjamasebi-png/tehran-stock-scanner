@@ -531,6 +531,14 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     plan = _obj(candidate.get("trade_plan"))
     horizon_plans = _obj(candidate.get("trade_plan_by_horizon"))
     volume_audit = _obj(candidate.get("volume_audit"))
+    historical_volume_audit = _obj(
+        candidate.get("historical_volume_audit")
+        or volume_audit.get("historical_session_audit")
+    )
+    historical_volume_audit_status = candidate.get(
+        "historical_volume_audit_status",
+        historical_volume_audit.get("status", "not_requested"),
+    )
     indicator_snapshot = _obj(candidate.get("indicator_snapshot"))
     elliott = patterns.get("elliott") or []
     classical = patterns.get("classical") or []
@@ -684,7 +692,11 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
             f"گروه‌های تعارض شناسه معامله {volume_audit.get('ntran_collision_groups',0)}؛ "
             f"اختلاف حجم {_fmt(volume_audit.get('difference'),0)}؛ "
             f"تطبیق حجم دقیق {volume_audit.get('valid_volume_matches_daily',False)}؛ "
-            f"ممیزی کامل {volume_audit.get('volume_complete',False)}"
+            f"ممیزی کامل {volume_audit.get('volume_complete',False)}؛ "
+            f"نمونه جلسات اخیر {historical_volume_audit_status}، "
+            f"جلسات تطبیق‌یافته {historical_volume_audit.get('verified_sessions',0)}/"
+            f"{historical_volume_audit.get('sessions_requested',0)}، "
+            f"ابطالی‌های نمونه {historical_volume_audit.get('canceled_rows_total',0)}"
         )
     else:
         volume_audit_text = f"ممیزی معاملات {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف‌ها موجود نیست"
@@ -778,6 +790,10 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         short_plan = short_plan if isinstance(short_plan, dict) else {}
         medium_plan = medium_plan if isinstance(medium_plan, dict) else {}
         volume_audit = _obj(candidate.get("volume_audit"))
+        historical_volume_audit = _obj(
+            candidate.get("historical_volume_audit")
+            or volume_audit.get("historical_session_audit")
+        )
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
@@ -813,6 +829,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "atr14": short_plan.get("atr_14"), "entry_status": short_plan.get("pullback_entry_status"),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
             "volume_audit_status": candidate.get("volume_audit_status"),
+            "historical_volume_audit_status": candidate.get("historical_volume_audit_status", "not_requested"),
+            "historical_volume_sessions_checked": historical_volume_audit.get("sessions_checked"),
+            "historical_volume_sessions_requested": historical_volume_audit.get("sessions_requested"),
+            "historical_canceled_rows": historical_volume_audit.get("canceled_rows_total"),
+            "historical_volume_mismatch_sessions": historical_volume_audit.get("mismatch_sessions"),
          })
         if isinstance(history, pd.DataFrame) and not history.empty:
             chart_path = root / "investor_charts" / f"{code}.png"
