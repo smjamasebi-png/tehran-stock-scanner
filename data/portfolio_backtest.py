@@ -156,6 +156,8 @@ def simulate_long_only_portfolio(
 
     summary_rows, curve_rows, closed_rows = [], [], []
     audit = {
+        "currency_unit": "IRR (rial); 10 rial = 1 toman",
+        "starting_capital": float(starting_capital),
         "input_rows": int(len(trades)),
         "eligible_bullish_stock_rows_before_dedup": int(len(data[
             data["instrument_type"].eq("stock") & data["direction"].eq("bullish")
