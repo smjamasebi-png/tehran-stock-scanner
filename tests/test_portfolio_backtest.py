@@ -70,7 +70,7 @@ class LongOnlyPortfolioBacktestTests(unittest.TestCase):
         )
         row = result["summary"][0]
         self.assertEqual(row["closed_positions"], 1)
-        self.assertAlmostEqual(row["final_equity_marked"], 1004.0, places=2)
+        self.assertAlmostEqual(row["final_equity_marked"], 1008.0, places=2)
         self.assertAlmostEqual(result["trades"][0]["net_return_pct"], 4.0, places=4)
 
     def test_sector_exposure_cap_blocks_excess_same_sector_positions(self):
@@ -112,8 +112,9 @@ class LongOnlyPortfolioBacktestTests(unittest.TestCase):
             pd.DataFrame([row]), {"1": history("1")}, {"1": "10"},
             starting_capital=1000,
         )
-        self.assertEqual(result["summary"][0]["closed_positions"], 0)
-        self.assertGreater(result["summary"][0]["skipped_candidates"], 0)
+        self.assertEqual(result["summary"][0]["closed_positions"], 1)
+        self.assertAlmostEqual(result["trades"][0]["shares"], 0.5, places=6)
+        self.assertAlmostEqual(result["trades"][0]["notional"], 50.0, places=2)
 
 
 if __name__ == "__main__":
