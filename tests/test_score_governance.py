@@ -34,7 +34,7 @@ def passing_inputs():
 class ScoreGovernanceTests(unittest.TestCase):
     def test_approves_only_when_all_horizons_and_buckets_pass(self):
         summary, buckets = passing_inputs()
-        result = evaluate_score_governance(summary, buckets)
+        result = evaluate_score_governance(summary, buckets, validation_audit={"embargo_verified": True})
         self.assertEqual(result["status"], "approved_for_research_ranking")
         self.assertFalse(result["entry_review_enabled"])
         self.assertTrue(result["research_ranking_gate_passed"])
@@ -68,6 +68,23 @@ class ScoreGovernanceTests(unittest.TestCase):
         result = evaluate_score_governance(summary, buckets)
         self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("h5_observations_sufficient", result["failure_reasons"])
+
+
+    def test_unverified_embargo_fails_closed(self):
+        summary, buckets = passing_inputs()
+        result = evaluate_score_governance(summary, buckets)
+        self.assertFalse(result["research_ranking_gate_passed"])
+        self.assertIn("holdout_embargo_not_verified", result["failure_reasons"])
+
+    def test_any_backtest_data_error_fails_closed(self):
+        summary, buckets = passing_inputs()
+        result = evaluate_score_governance(
+            summary, buckets,
+            validation_audit={"embargo_verified": True},
+            data_errors=1,
+        )
+        self.assertFalse(result["research_ranking_gate_passed"])
+        self.assertIn("backtest_data_errors_1", result["failure_reasons"])
 
 
 if __name__ == "__main__":
