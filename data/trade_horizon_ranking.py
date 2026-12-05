@@ -190,7 +190,15 @@ def build_trade_horizon_rankings(
             code = str(candidate.get("ins_code", "") or "").strip()
             history = history_cache.get(code) if isinstance(history_cache, dict) else None
             verified_volume = str(candidate.get("volume_audit_status", "")).strip().lower() == "verified"
-            metrics = score_horizon(history, spec, include_volume=verified_volume)
+            # Rank all candidates on the same price/trend/momentum basis used
+            # by the pre-audit selector. Verified volume is reported separately
+            # and remains an execution/data gate; it must not reorder the list
+            # after audit selection (which would create a circular shortlist).
+            metrics = score_horizon(history, spec, include_volume=False)
+            volume_metrics = (
+                score_horizon(history, spec, include_volume=True)
+                if verified_volume else None
+            )
             horizon_plans = candidate.get("trade_plan_by_horizon")
             horizon_plan = (
                 horizon_plans.get(spec["key"])
@@ -215,11 +223,24 @@ def build_trade_horizon_rankings(
                 "momentum_return_pct": metrics.get("momentum_return_pct"),
                 "trend_score": metrics.get("trend_score"),
                 "momentum_score": metrics.get("momentum_score"),
-                "volume_score": metrics.get("volume_score"),
-                "volume_ratio": metrics.get("volume_ratio"),
-                "volume_evidence_status": metrics.get("volume_evidence_status", "excluded_unverified_or_unavailable"),
+                "volume_score": (
+                    volume_metrics.get("volume_score")
+                    if isinstance(volume_metrics, dict) else None
+                ),
+                "volume_ratio": (
+                    volume_metrics.get("volume_ratio")
+                    if isinstance(volume_metrics, dict) else None
+                ),
+                "volume_evidence_status": (
+                    "included_verified"
+                    if isinstance(volume_metrics, dict)
+                    and volume_metrics.get("volume_score") is not None
+                    else "excluded_unverified_or_unavailable"
+                ),
+                "volume_contribution_applied_to_rank": False,
                 "annualized_volatility_pct": metrics.get("annualized_volatility_pct"),
                 "technical_score": _finite(candidate.get("score")),
+                "available_points": _finite(candidate.get("available_points")),
                 "composite_score": _finite(candidate.get("composite_score")),
                 "signal_quality_score": _finite(candidate.get("signal_quality_score")),
                 "close": _finite(candidate.get("close")),
@@ -231,8 +252,8 @@ def build_trade_horizon_rankings(
         if not ranked.empty:
             ranked = ranked[ranked["horizon_score"].notna()].copy()
             ranked = ranked.sort_values(
-                ["horizon_score", "score_coverage_pct", "technical_score"],
-                ascending=[False, False, False],
+                ["horizon_score", "score_coverage_pct", "technical_score", "available_points"],
+                ascending=[False, False, False, False],
                 kind="stable",
                 na_position="last",
             ).reset_index(drop=True)
