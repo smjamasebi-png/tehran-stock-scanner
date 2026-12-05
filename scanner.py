@@ -49,6 +49,10 @@ from data.trade_decision import apply_trade_decisions
 MIN_HISTORY = 60
 SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation fault under concurrency.
 TOP_N = 20
+# The backtest gets a wider research universe than the investor-facing top-20
+# report, while keeping the Actions runtime bounded.
+BACKTEST_STOCK_TOP_N = max(TOP_N, min(150, int(os.getenv("SCANNER_BACKTEST_STOCK_TOP_N", "75"))))
+BACKTEST_FUND_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_BACKTEST_FUND_TOP_N", "25"))))
 # Audit up to 100 highest-ranked technical candidates so the post-audit
 # composite shortlist is less likely to contain unaudited names. The cap keeps
 # per-instrument TSETMC calls bounded; override with SCANNER_VOLUME_AUDIT_TOP_N.
@@ -806,6 +810,17 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
     if not scored.empty:
         scored = scored.sort_values(["score", "median_turnover_20d"], ascending=[False, False])
     display = scored.head(TOP_N).copy()
+    backtest_display = scored.head(BACKTEST_FUND_TOP_N).copy()
+    backtest_columns = [
+        column for column in (
+            "symbol", "ins_code", "industry_code", "score", "rating", "date",
+            "close", "median_turnover_20d", "history_quality_status",
+        ) if column in backtest_display.columns
+    ]
+    backtest_csv_path = REPORT_DIR / "fund_backtest_candidates.csv"
+    backtest_display[backtest_columns].drop_duplicates("ins_code").to_csv(
+        backtest_csv_path, index=False, encoding="utf-8-sig"
+    )
     csv_path = REPORT_DIR / "fund_candidates.csv"
     display.to_csv(csv_path, index=False, encoding="utf-8-sig")
     horizon_csv_path = REPORT_DIR / "fund_multi_horizon_diagnostics.csv"
@@ -821,6 +836,8 @@ def _write_fund_reports(frame: pd.DataFrame) -> dict:
         "insufficient_data": int((frame["rating"] == "insufficient_data").sum()) if not frame.empty else 0,
         "errors": int(frame["error"].notna().sum()) if not frame.empty else 0,
         "top_n": int(len(display)),
+        "backtest_universe_candidates": int(len(backtest_display)),
+        "backtest_candidates_csv": str(backtest_csv_path),
         "nav_status": "not_included_no_verified_nav_feed",
         "multi_horizon_diagnostics_csv": str(horizon_csv_path),
         "notes": [
@@ -970,8 +987,28 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         sort_columns = ["_ranking_score", "composite_coverage_pct", "available_points", "median_turnover_20d"]
         summary_display = summary_display.sort_values(
             sort_columns, ascending=[False] * len(sort_columns), kind="stable"
-        ).head(TOP_N).copy()
+        ).copy()
+        backtest_display = summary_display.head(BACKTEST_STOCK_TOP_N).copy()
+        backtest_columns = [
+            column for column in (
+                "symbol", "ins_code", "industry_code", "score", "composite_score",
+                "composite_coverage_pct", "rating", "date", "close",
+                "volume_audit_status", "history_quality_status",
+                "historical_volume_audit_status", "corporate_actions_status",
+            ) if column in backtest_display.columns
+        ]
+        backtest_csv_path = REPORT_DIR / "backtest_candidates.csv"
+        backtest_display[backtest_columns].drop_duplicates("ins_code").to_csv(
+            backtest_csv_path, index=False, encoding="utf-8-sig"
+        )
+        summary_display = summary_display.head(TOP_N).copy()
         summary_display.insert(0, "rank", range(1, len(summary_display) + 1))
+    else:
+        backtest_display = summary_display.copy()
+        backtest_csv_path = REPORT_DIR / "backtest_candidates.csv"
+        pd.DataFrame(columns=["symbol", "ins_code", "industry_code"]).to_csv(
+            backtest_csv_path, index=False, encoding="utf-8-sig"
+        )
     display = summary_display.drop(columns=["_horizon_history", "_score_without_volume"], errors="ignore").copy()
 
     if not display.empty:
@@ -1005,6 +1042,8 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
         "insufficient_history": int((frame["rating"] == "insufficient_history").sum()),
         "errors": int((frame["rating"] == "error").sum()),
         "top_n": int(min(TOP_N, len(display))),
+        "backtest_universe_candidates": int(len(backtest_display)),
+        "backtest_candidates_csv": str(backtest_csv_path),
         "multi_horizon_diagnostics_csv": str(horizon_csv_path),
         "candidates": [],
         "market_context": market_context or {"status": "not_available"},
@@ -1018,6 +1057,7 @@ def _write_reports(frame: pd.DataFrame, scored: pd.DataFrame, universe_counts: d
             "Market breadth is calculated on common stocks only; funds, rights and derivatives are excluded from that breadth snapshot.",
             "Codal lookup is limited to the top technical shortlist and may be unavailable due to Codal rate limits or network restrictions.",
             "Technical ranking currently runs only on yVal=300 common stocks.",
+            "The separate backtest_candidates.csv expands the research shortlist beyond the investor-facing top 20; it remains a current-snapshot shortlist, not a point-in-time full-market universe.",
             "Fund units (yVal=303) and rights (yVal=301) are retained as separate universes for dedicated scoring; they are not discarded.",
         ],
     }
