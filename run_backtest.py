@@ -141,9 +141,16 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         if not math.isfinite(float(value)) or not 0 < float(value) <= 1:
             raise ValueError(f"{name} must be in (0, 1]")
 
+    stock_candidate_path = REPORT_DIR / "backtest_candidates.csv"
+    if not stock_candidate_path.exists():
+        stock_candidate_path = REPORT_DIR / "top_candidates.csv"
+    fund_candidate_path = REPORT_DIR / "fund_backtest_candidates.csv"
+    if not fund_candidate_path.exists():
+        fund_candidate_path = REPORT_DIR / "fund_candidates.csv"
+
     universes = {
-        "stock": _select_universe(REPORT_DIR / "top_candidates.csv", max_per_universe),
-        "fund": _select_universe(REPORT_DIR / "fund_candidates.csv", max_per_universe),
+        "stock": _select_universe(stock_candidate_path, max_per_universe),
+        "fund": _select_universe(fund_candidate_path, max_per_universe),
     }
     all_trades, all_summaries, all_composite_trades, all_composite_summaries, all_composite_buckets, audits, errors = [], [], [], [], [], [], []
     price_history_by_ins_code = {}
@@ -452,9 +459,11 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "status": "completed",
         "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
         "selection": {
-            "source": "latest scanner shortlist artifacts",
+            "source": "latest scanner research-candidate artifacts",
+            "stock_candidate_file": stock_candidate_path.name,
+            "fund_candidate_file": fund_candidate_path.name,
             "max_per_universe": max_per_universe,
-            "universe_scope": "all rows in current stock/fund shortlist" if max_per_universe == 0 else "top N rows per shortlist",
+            "universe_scope": "all rows in current stock/fund research candidate lists" if max_per_universe == 0 else "top N rows per research candidate list",
             "stock_instruments": len(universes["stock"]),
             "fund_instruments": len(universes["fund"]),
             "lookback_sessions": lookback,
@@ -521,7 +530,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
         "audits": audits,
         "errors": errors,
         "interpretation_warnings": [
-            "This run tests every row in the latest technical-stock and fund shortlists, not the full market universe.",
+            "This run tests the wider current-snapshot research candidate lists, not a point-in-time full-market universe.",
             "Shortlist selection introduces selection bias; these results must not be presented as an unbiased market-wide strategy backtest.",
             "TSETMC historical daily bars do not independently prove that all canceled trades were removed from every historical session.",
             "Block trades are not merged into regular-session volume; historical block/cancellation reconciliation remains a separate data-quality task.",
