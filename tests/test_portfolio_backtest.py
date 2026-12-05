@@ -23,6 +23,7 @@ def trade(
         "instrument_type": "stock",
         "direction": direction,
         "entry_date": entry_date,
+        "exit_date": exit_date,
         "staged_exit_date": exit_date,
         "entry_open": entry,
         "staged_exit_status": "completed",
