@@ -42,8 +42,9 @@ def chronological_holdout_validation(
 
     data = trades.copy()
     for column in ("signal_date", "entry_date", "exit_date", "horizon_sessions",
-                   "net_return_pct", "composite_score"):
-        data[column] = pd.to_numeric(data[column], errors="coerce")
+                   "net_return_pct", "composite_score", "technical_score"):
+        if column in data.columns:
+            data[column] = pd.to_numeric(data[column], errors="coerce")
     data["symbol"] = data["symbol"].astype("string").str.strip()
     data = data.dropna(subset=[
         "signal_date", "entry_date", "exit_date", "horizon_sessions",
@@ -84,6 +85,9 @@ def chronological_holdout_validation(
             returns = group["net_return_pct"]
             per_symbol = group.groupby("symbol")["net_return_pct"].mean()
             corr = group[["composite_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+            technical_corr = None
+            if "technical_score" in group.columns and group["technical_score"].notna().sum() >= 3:
+                technical_corr = group[["technical_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
             summary_rows.append({
                 "partition": partition,
                 "horizon_sessions": int(horizon),
@@ -95,6 +99,7 @@ def chronological_holdout_validation(
                 "equal_weight_symbol_mean_net_return_pct": round(float(per_symbol.mean()), 4),
                 "median_symbol_mean_net_return_pct": round(float(per_symbol.median()), 4),
                 "score_return_spearman": round(float(corr), 4) if pd.notna(corr) else None,
+                "technical_score_return_spearman": round(float(technical_corr), 4) if technical_corr is not None and pd.notna(technical_corr) else None,
             })
             group = group.copy()
             group["score_bucket"] = pd.cut(
