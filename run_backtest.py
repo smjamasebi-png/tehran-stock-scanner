@@ -16,7 +16,8 @@ import pandas as pd
 
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.backtest_validation import chronological_holdout_validation
-from data.market_data import get_daily_history
+from data.market_data import get_daily_history, get_corporate_action_events
+from data.historical_analysis import apply_inferred_price_adjustments
 from execution_model import apply_liquidity_execution_audit
 
 REPORT_DIR = Path("reports")
@@ -120,6 +121,29 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     processed = 0
     started = time.perf_counter()
 
+    # Use the same provider-event/reference-price adjustment policy as the
+    # scanner. The source is not exchange-certified, so every adjustment stays
+    # explicitly unverified in the backtest audit.
+    try:
+        corporate_action_snapshot = get_corporate_action_events()
+    except Exception as exc:
+        corporate_action_snapshot = {
+            "status": "unavailable",
+            "source_counts": {},
+            "instrument_count": 0,
+            "errors": [f"{type(exc).__name__}: {exc}"],
+            "events_by_ins_code": {},
+        }
+    corporate_action_index = corporate_action_snapshot.get("events_by_ins_code", {})
+    print(
+        "BACKTEST_CORPORATE_ACTION_FEED: "
+        + json.dumps({
+            key: value for key, value in corporate_action_snapshot.items()
+            if key != "events_by_ins_code"
+        }, ensure_ascii=False),
+        flush=True,
+    )
+
     for instrument_type, items in universes.items():
         print(f"Backtesting {instrument_type} shortlist: {len(items)} instruments", flush=True)
         for item in items:
@@ -132,13 +156,33 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             )
             try:
                 history = get_daily_history(item["ins_code"], pause=0, preserve_invalid=True)
+                if not history.empty:
+                    history = history.tail(lookback).reset_index(drop=True)
+                event_bundle = (
+                    corporate_action_index.get(str(item["ins_code"]).strip(), {})
+                    if isinstance(corporate_action_index, dict) else {}
+                )
+                try:
+                    history, adjustment_audit = apply_inferred_price_adjustments(
+                        history, event_bundle
+                    )
+                except Exception as adjustment_exc:
+                    adjustment_audit = {
+                        "status": "unavailable",
+                        "adjustment_verification_status": "unverified",
+                        "error": f"{type(adjustment_exc).__name__}: {adjustment_exc}",
+                    }
+                    print(
+                        f"BACKTEST_ADJUSTMENT_ERROR: {item['symbol']} | "
+                        f"{adjustment_audit['error']}",
+                        flush=True,
+                    )
                 if history.empty:
                     result = {
                         "status": "missing_history", "trades": [], "summary": [],
                         "audit": {"input_rows": 0, "usable_rows": 0},
                     }
                 else:
-                    history = history.tail(lookback).reset_index(drop=True)
                     result = run_walk_forward_backtest(
                         history,
                         instrument_type=instrument_type,
@@ -158,7 +202,14 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         all_composite_summaries.extend(composite_result.get("summary", []))
                         for bucket in composite_result.get("score_buckets", []):
                             all_composite_buckets.append({**bucket, "symbol": item["symbol"], "ins_code": item["ins_code"]})
-                        result["composite_score_walk_forward"] = composite_result.get("audit", {})
+                        result["composite_score_walk_forward"] = {
+                            **composite_result.get("audit", {}),
+                            "corporate_action_adjustment": adjustment_audit,
+                        }
+                result.setdefault("audit", {})["corporate_action_adjustment"] = adjustment_audit
+                result["audit"]["corporate_action_feed_status"] = corporate_action_snapshot.get(
+                    "status", "unavailable"
+                )
                 for trade in result.get("trades", []):
                     trade.update(apply_liquidity_execution_audit(
                         trade, history,
@@ -309,6 +360,10 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "stock_instruments": len(universes["stock"]),
             "fund_instruments": len(universes["fund"]),
             "lookback_sessions": lookback,
+            "corporate_action_adjustment_policy": (
+                "TSETMC price/share-change events plus priceYesterday reference-break fallback; "
+                "retrospective adjustments are applied to OHLC prices but remain unverified"
+            ),
             "round_trip_cost_bps": float(round_trip_cost_bps),
             "cost_assumption_note": "Configurable research stress assumption; verify actual broker/exchange fees and slippage separately.",
             "horizons_sessions": [5, 10, 20],
@@ -322,6 +377,10 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                 "maximum_daily_volume_participation": float(max_daily_participation),
                 "unfilled_quantity_pnl_credit": 0.0,
             },
+        },
+        "corporate_action_feed": {
+            key: value for key, value in corporate_action_snapshot.items()
+            if key != "events_by_ins_code"
         },
         "processed_instruments": processed,
         "error_count": len(errors),
@@ -349,7 +408,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "Shortlist selection introduces selection bias; these results must not be presented as an unbiased market-wide strategy backtest.",
             "TSETMC historical daily bars do not independently prove that all canceled trades were removed from every historical session.",
             "Block trades are not merged into regular-session volume; historical block/cancellation reconciliation remains a separate data-quality task.",
-            "Corporate-action adjustment status is not yet verified; returns around splits, capital increases and dividends may be distorted.",
+            "Historical OHLC prices are adjusted using TSETMC provider events plus priceYesterday fallback; all adjustments remain unverified and are not an exchange-certified total-return series.",
             "The configured round-trip cost is a research stress assumption, not a verified fee schedule; run multiple cost/slippage scenarios before interpreting net returns.",
             "Staged exits include a normalized 1%-of-ADV position and 1%-of-daily-volume participation audit; unfilled quantity receives zero credited P&L, but actual order-book queue priority and price-limit fills are not observable from daily OHLCV.",
             "Elliott detections are heuristic candidates, not definitive wave counts.",
