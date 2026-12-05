@@ -9,8 +9,12 @@ def passing_inputs():
             "partition": "test",
             "horizon_sessions": horizon,
             "observations": 500,
-            "score_return_spearman": 0.12,
-            "technical_score_return_spearman": 0.10,
+            "cross_sectional_dates": 60,
+            "cross_sectional_composite_spearman_mean": 0.12,
+            "cross_sectional_composite_positive_day_fraction": 0.60,
+            "cross_sectional_technical_spearman_mean": 0.10,
+            "cross_sectional_technical_positive_day_fraction": 0.58,
+            "cross_sectional_top_bottom_return_spread_pct": 0.8,
         }
         for horizon in (5, 10, 20)
     ]
@@ -32,36 +36,37 @@ class ScoreGovernanceTests(unittest.TestCase):
         summary, buckets = passing_inputs()
         result = evaluate_score_governance(summary, buckets)
         self.assertEqual(result["status"], "approved_for_research_ranking")
-        self.assertTrue(result["entry_review_enabled"])
+        self.assertFalse(result["entry_review_enabled"])
+        self.assertTrue(result["research_ranking_gate_passed"])
         self.assertFalse(result["strategy_profitability_approval"])
 
     def test_negative_holdout_association_fails_closed(self):
         summary, buckets = passing_inputs()
-        summary[2]["technical_score_return_spearman"] = -0.10
+        summary[2]["cross_sectional_technical_spearman_mean"] = -0.10
         result = evaluate_score_governance(summary, buckets)
         self.assertEqual(result["status"], "not_approved")
         self.assertFalse(result["entry_review_enabled"])
-        self.assertIn("h20_technical_association_positive", result["failure_reasons"])
+        self.assertIn("h20_technical_cross_sectional_association_positive", result["failure_reasons"])
 
     def test_non_monotonic_buckets_fail_closed(self):
         summary, buckets = passing_inputs()
-        buckets[-1]["mean_net_return_pct"] = -1.0
+        summary[-1]["cross_sectional_top_bottom_return_spread_pct"] = -1.0
         result = evaluate_score_governance(summary, buckets)
-        self.assertFalse(result["entry_review_enabled"])
-        self.assertIn("h20_composite_bucket_returns_monotonic", result["failure_reasons"])
+        self.assertFalse(result["research_ranking_gate_passed"])
+        self.assertIn("h20_composite_top_bottom_spread_positive", result["failure_reasons"])
 
     def test_missing_horizon_fails_closed(self):
         summary, buckets = passing_inputs()
         summary = [row for row in summary if row["horizon_sessions"] != 10]
         result = evaluate_score_governance(summary, buckets)
-        self.assertFalse(result["entry_review_enabled"])
+        self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("missing_test_horizon_10", result["failure_reasons"])
 
     def test_insufficient_observations_fails_closed(self):
         summary, buckets = passing_inputs()
         summary[0]["observations"] = 20
         result = evaluate_score_governance(summary, buckets)
-        self.assertFalse(result["entry_review_enabled"])
+        self.assertFalse(result["research_ranking_gate_passed"])
         self.assertIn("h5_observations_sufficient", result["failure_reasons"])
 
 
