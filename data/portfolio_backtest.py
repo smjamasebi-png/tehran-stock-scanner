@@ -336,8 +336,9 @@ def simulate_long_only_portfolio(
 
         realized = [row for row in closed if row["status"] == "closed"]
         returns = [row["net_return_pct"] for row in realized]
-        gains = sum(value for value in returns if value > 0)
-        losses = abs(sum(value for value in returns if value < 0))
+        pnls = [float(row["net_pnl"]) for row in realized]
+        gains = sum(value for value in pnls if value > 0)
+        losses = abs(sum(value for value in pnls if value < 0))
         avg_equity = float(curve_frame["equity"].mean()) if not curve_frame.empty else starting_capital
         summary_rows.append({
             "horizon_sessions": int(horizon),
@@ -348,7 +349,8 @@ def simulate_long_only_portfolio(
             "max_drawdown_pct": round(max_drawdown, 4) if max_drawdown is not None else None,
             "closed_positions": len(realized),
             "open_at_end": sum(row["status"] == "open_at_end" for row in closed),
-            "win_rate_pct": round(sum(value > 0 for value in returns) / len(returns) * 100, 2) if returns else None,
+            "win_rate_pct": round(sum(value > 0 for value in pnls) / len(pnls) * 100, 2) if pnls else None,
+            "mean_trade_net_return_pct": round(sum(returns) / len(returns), 4) if returns else None,
             "profit_factor": round(gains / losses, 4) if losses > 0 else (None if not gains else "inf"),
             "turnover_pct_of_average_equity": round(turnover_notional / avg_equity * 100, 4) if avg_equity > 0 else None,
             "average_gross_exposure_pct": round(avg_exposure, 4) if avg_exposure is not None else None,
