@@ -34,6 +34,7 @@ from data.scoring import add_volume_average, score_latest_signal
 from data.fund_scoring import score_fund_history
 from data.fund_universe import build_target_fund_universe
 from data.trade_horizon_ranking import build_trade_horizon_rankings
+from data.volume_audit_selection import select_volume_audit_indices
 from data.market_classification import classify_market3_instruments
 from data.codal_data import enrich_shortlist_with_codal
 from data.candidate_lists import build_candidate_lists
@@ -52,6 +53,8 @@ TOP_N = 20
 # composite shortlist is less likely to contain unaudited names. The cap keeps
 # per-instrument TSETMC calls bounded; override with SCANNER_VOLUME_AUDIT_TOP_N.
 VOLUME_AUDIT_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_VOLUME_AUDIT_TOP_N", "100"))))
+HORIZON_VOLUME_AUDIT_TOP_N = max(0, min(25, int(os.getenv("SCANNER_HORIZON_VOLUME_AUDIT_TOP_N", "25"))))
+VOLUME_AUDIT_MAX_TOTAL = VOLUME_AUDIT_TOP_N + 2 * HORIZON_VOLUME_AUDIT_TOP_N
 # Bound the historical sample to keep the live scan within its runtime budget.
 # The latest-session audit still covers the full configured top-100 shortlist.
 HISTORICAL_VOLUME_AUDIT_TOP_N = max(
@@ -1516,18 +1519,25 @@ def main():
             item["money_flow"] = {"status": "unavailable", "reason": "Bulk client-type feed unavailable."}
     print("INVESTOR FLOW SNAPSHOT:", json.dumps(investor_flow_status, ensure_ascii=False), flush=True)
 
-    # Audit a bounded initial technical shortlist. Un-audited symbols remain
-    # visible in diagnostic rankings, but cannot pass the entry-review volume gate.
-    initial_frame = pd.DataFrame(results)
-    initial_scored = initial_frame[initial_frame["score"].notna()].sort_values(
-        ["score", "available_points"], ascending=[False, False]
+    # Audit a bounded union of technical and horizon leaders. Un-audited symbols
+    # remain visible in diagnostic rankings but cannot pass the volume evidence gate.
+    audit_selection = select_volume_audit_indices(
+        results,
+        technical_limit=VOLUME_AUDIT_TOP_N,
+        horizon_limit=HORIZON_VOLUME_AUDIT_TOP_N,
+        max_total=VOLUME_AUDIT_MAX_TOTAL,
     )
-    shortlist_indices = initial_scored.head(VOLUME_AUDIT_TOP_N).index.tolist()
+    shortlist_indices = audit_selection["indices"]
     historical_audit_indices = set(
-        initial_scored.head(HISTORICAL_VOLUME_AUDIT_TOP_N).index.tolist()
+        audit_selection["technical_indices"][:HISTORICAL_VOLUME_AUDIT_TOP_N]
     )
 
-    print(f"Trade-detail volume audit for initial top {len(shortlist_indices)} stock candidates using one bounded worker...", flush=True)
+    print(
+        f"Trade-detail volume audit: {len(audit_selection['technical_indices'])} technical + "
+        f"{audit_selection['horizon_added']} additional horizon-ranked candidates "
+        f"({len(shortlist_indices)} total; cap={VOLUME_AUDIT_MAX_TOTAL}) using one bounded worker...",
+        flush=True,
+    )
     if HISTORICAL_VOLUME_AUDIT_SESSIONS and historical_audit_indices:
         print(
             f"HISTORICAL_VOLUME_AUDIT: sampling {HISTORICAL_VOLUME_AUDIT_SESSIONS} prior sessions "
@@ -1570,7 +1580,7 @@ def main():
     apply_unverified_volume_policy(results, shortlist_indices)
     apply_trade_decisions(results)
     print(
-        "VOLUME_POLICY: raw trade-detail audit for top-N only; "
+        "VOLUME_POLICY: raw trade-detail audit for bounded technical + horizon shortlist; "
         "volume-expansion evidence excluded from all non-audited symbols",
         flush=True,
     )
