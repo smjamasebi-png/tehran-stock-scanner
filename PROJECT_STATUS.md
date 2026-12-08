@@ -1108,3 +1108,19 @@ Verified directly against GitHub and the downloaded artifacts:
 - The latest-session scanner gate currently uses a narrower `row_statuses_complete` check (zero unknown-status rows and zero invalid-volume rows) plus exact reconciliation to the daily volume. It intentionally allows a collision group to be considered resolved for the *aggregate volume gate* when the retained valid-row sum matches the official daily volume, while recording `ntran_collisions_resolved_by_daily_volume`.
 - This is not equivalent to resolving the row-level identity conflict. A matching aggregate can be coincidental; the collision remains a manual/forensic ambiguity. Do not silently call the row-level audit complete. Review whether the investor-facing signal gate should remain permissive in this case, or whether collisions should force `unverified` until a documented TSETMC transaction-ID semantic or independent count/reference resolves them. Add a regression test for the chosen policy before changing it.
 - Run #145 backtest's `backtest_audit.json` explicitly warns that its historical daily OHLCV rows do not independently prove cancellation removal, and block trades are not merged. It is not a substitute for the live transaction-detail audit.
+
+
+### Run #146 scan-stage result — first cache population (2026-12-08 17:36 UTC)
+- Run #146 (`48116219635`) scan job `147654607083` completed successfully on PR #83 merge SHA `217ee8c82465cd4a90c56d0d9dccea075acae5c1`. Scanner elapsed time: 1,044.6 seconds (17m 24.6s). The full workflow is not yet complete: the dependent backtest job `147667928265` is still running.
+- Scan artifact `tehran-stock-screener-reports`, ID `16193563983`, size 30,212,439 bytes, was downloaded and inspected.
+- Exact cache audit from `market3_metadata_enrichment_audit.json`: `cache_records_loaded=0`, `cache_hits=0`, `cache_misses=262`, `cache_expired_records=0`, `cache_records_saved=262`, `cache_ttl_days=14`; all 262 live requests returned exact instrument-code matches and usable F3/G3 codes. The cache JSON contains 262 records, schema version 1, keyed by exact `insCode`. This is a verified first population, not yet proof of cache reuse. Run #147 must show hits and reduced live lookup attempts.
+- Scan counts: 366 regular common stocks, 361 scored, 278 strong, 70 watch, 5 insufficient history, 0 scan errors. The fixed 15-fund universe returned 15 scored funds (13 strong, 1 watch, 0 insufficient, 0 errors).
+- Top-20 quote audit: 20/20 valid, but all 20 used `daily_history_session`; none were current-session intraday. Treat as valid same-session daily-history quote references, not intraday/live streaming quotes.
+- Top-20 latest volume audit remained unverified for all 20; `volume_rule_included=false` for all 20. Prior-session historical audit was verified for most but partial/not-requested for some. This run predates PR #84 and therefore does not test the new `GetTrade` route.
+- MarketWatch snapshot classification: 366 regular stocks, 262 compensation variants, 2 odd-lot variants, 0 block variants observed in this snapshot. No inference that block trades do not exist.
+- Run #146 cache artifact demonstrates the cache file was saved in the scan reports. The Actions cache-save step also completed successfully; next run must prove restore from this saved cache.
+
+### Immediate run state after #146 scan stage
+- Run #146 backtest job `147667928265` is still running; wait for its conclusion and artifact before recording end-to-end success.
+- Run #147 (`48118305270`) remains pending on main SHA `765c7315a10a36cbac818a2db4dd6ab5faeb5c47` (PR #84 code). It should begin after run #146 completes because full scans are serialized.
+- Do not interpret the successful #146 scan as verification of PR #84; its source SHA predates that merge.
