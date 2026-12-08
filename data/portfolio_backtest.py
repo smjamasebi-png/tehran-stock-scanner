@@ -228,37 +228,36 @@ def simulate_long_only_portfolio(
             # to the portfolio's actual share count (not the reference size).
             for code, position in list(positions.items()):
                 schedule = position.get("staged_fill_schedule")
-                if schedule is None:
-                    continue
-                for fill in schedule:
-                    if _date_int(fill.get("date")) != date:
-                        continue
-                    price = _positive(fill.get("price"))
-                    if price is None:
-                        continue
-                    capacity_key = (code, date)
-                    if capacity_key not in daily_capacity_remaining:
-                        daily_capacity_remaining[capacity_key] = max(
-                            0.0, float(fill.get("daily_capacity_shares", 0.0) or 0.0)
+                if schedule is not None:
+                    for fill in schedule:
+                        if _date_int(fill.get("date")) != date:
+                            continue
+                        price = _positive(fill.get("price"))
+                        if price is None:
+                            continue
+                        capacity_key = (code, date)
+                        if capacity_key not in daily_capacity_remaining:
+                            daily_capacity_remaining[capacity_key] = max(
+                                0.0, float(fill.get("daily_capacity_shares", 0.0) or 0.0)
+                            )
+                        planned_weight = max(
+                            0.0, float(fill.get("planned_weight", 0.0) or 0.0)
                         )
-                    planned_weight = max(
-                        0.0, float(fill.get("planned_weight", 0.0) or 0.0)
-                    )
-                    planned_shares = position["shares"] * planned_weight
-                    filled_shares = min(
-                        planned_shares,
-                        daily_capacity_remaining[capacity_key],
-                        position["remaining_shares"],
-                    )
-                    if filled_shares <= 0:
-                        continue
-                    proceeds = filled_shares * price
-                    cash += proceeds
-                    position["remaining_shares"] -= filled_shares
-                    position["realized_exit_proceeds"] += proceeds
-                    position["filled_exit_shares"] += filled_shares
-                    daily_capacity_remaining[capacity_key] -= filled_shares
-                    turnover_notional += proceeds
+                        planned_shares = position["shares"] * planned_weight
+                        filled_shares = min(
+                            planned_shares,
+                            daily_capacity_remaining[capacity_key],
+                            position["remaining_shares"],
+                        )
+                        if filled_shares <= 0:
+                            continue
+                        proceeds = filled_shares * price
+                        cash += proceeds
+                        position["remaining_shares"] -= filled_shares
+                        position["realized_exit_proceeds"] += proceeds
+                        position["filled_exit_shares"] += filled_shares
+                        daily_capacity_remaining[capacity_key] -= filled_shares
+                        turnover_notional += proceeds
 
                 if int(position["exit_date"]) != date:
                     continue
