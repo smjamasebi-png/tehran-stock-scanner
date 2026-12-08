@@ -1100,3 +1100,11 @@ Verified directly against GitHub and the downloaded artifacts:
 5. Continue the 33-case historical trade audit and separate block trades. Preserve raw payload fixtures and conflicting `nTran` groups; do not deduplicate conflicting rows without evidence.
 6. Continue point-in-time universe and corporate-action source validation. Preserve the score gate as fail-closed because the current walk-forward ranking is not predictive.
 7. Update this file after each verified run/PR with exact SHA, run IDs, artifact IDs/expiry, results, limitations, and the next action. This file is the canonical cross-chat project handoff; do not rely solely on chat history.
+
+
+### Additional source-code audit — transaction collision policy (2026-12-08 17:36 UTC)
+- Inspected `data/trade_data.py` and the live latest-session gate in `scanner.py`.
+- `audit_trade_history` conservatively marks `volume_complete=false` whenever the same `nTran` has differing source payloads; it retains conflicting rows rather than deduplicating them. Exact full-row duplicates are excluded after the first copy. Missing/unrecognized cancellation flags remain `unknown`, not valid.
+- The latest-session scanner gate currently uses a narrower `row_statuses_complete` check (zero unknown-status rows and zero invalid-volume rows) plus exact reconciliation to the daily volume. It intentionally allows a collision group to be considered resolved for the *aggregate volume gate* when the retained valid-row sum matches the official daily volume, while recording `ntran_collisions_resolved_by_daily_volume`.
+- This is not equivalent to resolving the row-level identity conflict. A matching aggregate can be coincidental; the collision remains a manual/forensic ambiguity. Do not silently call the row-level audit complete. Review whether the investor-facing signal gate should remain permissive in this case, or whether collisions should force `unverified` until a documented TSETMC transaction-ID semantic or independent count/reference resolves them. Add a regression test for the chosen policy before changing it.
+- Run #145 backtest's `backtest_audit.json` explicitly warns that its historical daily OHLCV rows do not independently prove cancellation removal, and block trades are not merged. It is not a substitute for the live transaction-detail audit.
