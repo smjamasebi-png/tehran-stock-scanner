@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_index_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
+from data.market_data import get_market_watch, get_daily_history, get_index_history, get_trade_history, get_current_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
 from data.benchmark import BENCHMARK_INSTRUMENTS
 from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history, audit_trade_sessions
@@ -618,6 +618,51 @@ def apply_unverified_volume_policy(results: list[dict], audited_indices: list[in
         }
 
 
+def get_latest_trade_rows(ins_code: str, date: int | str, current_session_date: int | str | None = None):
+    """Fetch current-session trades from GetTrade; use dated history otherwise.
+
+    GetTrade is the current/last-session endpoint. Its rows are accepted only
+    when every row carries the exact requested dEven. Empty, stale, or
+    date-unverifiable responses fall back to the explicit-date history endpoint.
+    """
+    date_text = str(date).strip()
+    if not date_text.isdigit():
+        raise ValueError("date must contain only digits (YYYYMMDD)")
+    if current_session_date is None:
+        current_session_date = datetime.now(ZoneInfo("Asia/Tehran")).strftime("%Y%m%d")
+    current_date_text = str(current_session_date).strip()
+    current_error = None
+
+    if date_text == current_date_text:
+        try:
+            current_rows = get_current_trade_history(ins_code)
+            if current_rows:
+                row_dates = []
+                missing_dates = 0
+                for row in current_rows:
+                    value = row.get("dEven")
+                    if value is None or not str(value).strip().isdigit():
+                        missing_dates += 1
+                    else:
+                        row_dates.append(str(value).strip())
+                if not missing_dates and set(row_dates) == {date_text}:
+                    return current_rows, "current_trade", None
+                if missing_dates:
+                    current_error = "current_trade_rows_missing_session_date"
+                else:
+                    current_error = (
+                        "current_trade_session_date_mismatch:"
+                        + ",".join(sorted(set(row_dates)))
+                    )
+            else:
+                current_error = "current_trade_endpoint_empty"
+        except Exception as exc:
+            current_error = f"{type(exc).__name__}: {exc}"
+
+    rows = get_trade_history(ins_code, date_text, mode="false")
+    return rows, "trade_history", current_error
+
+
 def validate_trade_volume(result: dict, historical_session_count: int = 0) -> dict:
     """Verify latest volume and optionally sample recent prior trade sessions.
 
@@ -637,7 +682,9 @@ def validate_trade_volume(result: dict, historical_session_count: int = 0) -> di
     date = int(latest["date"])
     daily_volume = float(latest["volume"])
     try:
-        rows = get_trade_history(result["ins_code"], date, mode="false")
+        rows, latest_trade_source, current_trade_endpoint_error = get_latest_trade_rows(
+            result["ins_code"], date
+        )
         _, audit = audit_trade_history(rows, daily_volume=daily_volume)
         valid_volume = float(audit["valid_volume_after_dedup_and_cancellation"])
         volume_matches_daily = (
@@ -691,6 +738,8 @@ def validate_trade_volume(result: dict, historical_session_count: int = 0) -> di
         result["historical_volume_audit_status"] = historical_status
         result["volume_audit"] = {
             "date": date,
+            "source": latest_trade_source,
+            "current_trade_endpoint_error": current_trade_endpoint_error,
             "source_rows": audit["source_rows"],
             "valid_rows": audit["valid_rows"],
             "canceled_rows": audit["canceled_rows"],
