@@ -1,9 +1,31 @@
 import unittest
+from unittest.mock import Mock, patch
 
 from data.benchmark import BENCHMARK_INSTRUMENTS, normalize_index_history
+from data.market_data import get_index_history
 
 
 class BenchmarkIndexHistoryTests(unittest.TestCase):
+
+
+    @patch("data.market_data._http_get")
+    def test_fetches_index_history_from_index_specific_endpoint(self, mock_http_get):
+        code = BENCHMARK_INSTRUMENTS["tedpix"]
+        response = Mock()
+        response.json.return_value = {
+            "indexB2": [{
+                "insCode": code,
+                "dEven": 20260102,
+                "xNivInuClMresIbs": 100.0,
+            }]
+        }
+        mock_http_get.return_value = response
+
+        frame = get_index_history(code)
+
+        requested_url = mock_http_get.call_args.args[0]
+        self.assertIn(f"/Index/GetIndexB2History/{code}", requested_url)
+        self.assertEqual(frame.to_dict("records"), [{"date": 20260102, "close": 100.0}])
 
     def test_tedpix_uses_current_published_instrument_code(self):
         self.assertEqual(BENCHMARK_INSTRUMENTS["tedpix"], "32097828799138957")
