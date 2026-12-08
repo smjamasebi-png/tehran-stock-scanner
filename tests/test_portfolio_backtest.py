@@ -145,6 +145,39 @@ class LongOnlyPortfolioBacktestTests(unittest.TestCase):
         self.assertAlmostEqual(closed["net_return_pct"], 14.0, places=4)
         self.assertEqual(closed["filled_exit_shares"], 2.0)
 
+    def test_unfilled_staged_residual_returns_principal_without_profit_credit(self):
+        row = trade(gross=10.0, cost_bps=100.0)
+        row["liquidity_adjusted_staged_fills"] = [
+            {
+                "date": 20260103,
+                "kind": "target_2R",
+                "planned_weight": 0.8,
+                "filled_weight": 0.0005,
+                "daily_capacity_shares": 0.5,
+                "price": 110.0,
+            },
+            {
+                "date": 20260104,
+                "kind": "target_3R",
+                "planned_weight": 0.2,
+                "filled_weight": 0.0004,
+                "daily_capacity_shares": 0.5,
+                "price": 120.0,
+            },
+        ]
+        result = simulate_long_only_portfolio(
+            pd.DataFrame([row]),
+            {"1": history("1")},
+            {"1": "10"},
+            starting_capital=1000,
+        )
+        closed = result["trades"][0]
+        self.assertAlmostEqual(closed["filled_exit_shares"], 0.9, places=6)
+        self.assertAlmostEqual(closed["exit_value"], 213.0, places=2)
+        self.assertAlmostEqual(closed["net_pnl"], 11.0, places=2)
+        self.assertAlmostEqual(closed["net_return_pct"], 5.5, places=4)
+        self.assertAlmostEqual(result["summary"][0]["final_equity_marked"], 1011.0, places=2)
+
     def test_sector_exposure_cap_blocks_excess_same_sector_positions(self):
         rows = [
             trade("AAA", "1", confidence=0.9, stop=95),
