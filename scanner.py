@@ -690,10 +690,13 @@ def validate_trade_volume(result: dict, historical_session_count: int = 0) -> di
         volume_matches_daily = (
             abs(valid_volume - daily_volume) <= max(1.0, abs(daily_volume) * 1e-6)
         )
-        # Reuse the trade-data auditor's strict completeness flag. It also
-        # rejects nTran collision groups whose distinct payloads cannot be
-        # unambiguously reconciled, even when their summed volume happens to match.
-        row_statuses_complete = bool(audit.get("volume_complete", False))
+        # A latest-session aggregate that exactly reconciles to the official
+        # daily volume can resolve nTran collisions for the volume check. The
+        # collision remains explicitly reported for row-level/manual review.
+        row_statuses_complete = (
+            audit["unknown_status_rows"] == 0
+            and audit["invalid_volume_rows"] == 0
+        )
         latest_trusted = bool(row_statuses_complete and volume_matches_daily)
 
         historical_inputs = []
