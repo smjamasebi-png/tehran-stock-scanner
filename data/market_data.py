@@ -238,13 +238,42 @@ def get_market_watch(instrument_types=(300,)):
 
 
 
+def _http_get_with_read_timeout_retry(url, *, timeout, endpoint, instrument=None, params=None):
+    """Retry one transient read timeout without retrying DNS or HTTP failures."""
+    for attempt in range(2):
+        try:
+            return _http_get(
+                url, timeout=timeout, endpoint=endpoint,
+                instrument=instrument, params=params,
+            )
+        except requests.RequestException as exc:
+            is_read_timeout = (
+                isinstance(exc, requests.ReadTimeout)
+                or "readtimeout" in str(exc).lower()
+                or "read timed out" in str(exc).lower()
+            )
+            if attempt != 0 or not is_read_timeout:
+                raise
+            delay = 1.0
+            print("HTTP_RETRY: " + json.dumps({
+                "endpoint": endpoint,
+                "instrument": str(instrument) if instrument is not None else None,
+                "attempt": 1,
+                "next_delay_seconds": delay,
+                "reason": "transient_read_timeout",
+            }, ensure_ascii=False), flush=True)
+            time.sleep(delay)
+
+
 def get_instrument_info(ins_code):
-    """Fetch metadata for one exact TSETMC instrument code."""
+    """Fetch exact instrument metadata, retrying one transient read timeout."""
     code = str(ins_code).strip()
     if not code.isdigit():
         raise ValueError("ins_code must contain only digits")
     url = f"{BASE_URL}/Instrument/GetInstrumentInfo/{code}"
-    response = _http_get(url, timeout=(4, 8), endpoint="instrument_info", instrument=code)
+    response = _http_get_with_read_timeout_retry(
+        url, timeout=(4, 8), endpoint="instrument_info", instrument=code
+    )
     response.raise_for_status()
     payload = response.json()
     info = payload.get("instrumentInfo") if isinstance(payload, dict) else None

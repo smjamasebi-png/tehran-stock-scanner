@@ -454,6 +454,46 @@ def test_sar_reference_and_invariants():
 
 
 
+def test_instrument_info_retries_one_transient_read_timeout():
+    """Recover one transient InstrumentInfo read timeout without weakening identity checks."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"instrumentInfo": {"insCode": "12345", "cgrValCot": "F3"}}
+
+    transient = requests.ConnectionError(
+        "HTTPSConnectionPool: ReadTimeoutError: HTTPSConnection read timed out"
+    )
+    with patch("data.market_data._http_get", side_effect=[transient, FakeResponse()]) as mocked_get, \
+         patch("data.market_data.time.sleep") as mocked_sleep:
+        from data.market_data import get_instrument_info
+        result = get_instrument_info("12345")
+
+    assert result["insCode"] == "12345"
+    assert result["cgrValCot"] == "F3"
+    assert mocked_get.call_count == 2
+    assert mocked_get.call_args_list[0].args[0] == mocked_get.call_args_list[1].args[0]
+    mocked_sleep.assert_called_once_with(1.0)
+
+
+def test_instrument_info_does_not_retry_non_read_timeout():
+    """DNS/other connection failures must fail promptly rather than multiplying load."""
+    from data.market_data import get_instrument_info
+    with patch(
+        "data.market_data._http_get",
+        side_effect=requests.ConnectionError("Name or service not known"),
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        try:
+            get_instrument_info("12345")
+        except requests.ConnectionError:
+            pass
+        else:
+            raise AssertionError("Non-read-timeout connection failure was not propagated.")
+    assert mocked_get.call_count == 1
+    mocked_sleep.assert_not_called()
+
+
 def test_market_watch_retries_one_transient_read_timeout_before_failover():
     """Retry one stalled large MarketWatch response on the same CDN."""
     class FakeResponse:
