@@ -1040,7 +1040,7 @@ Verified directly against GitHub and the downloaded artifacts:
 - PR #82, “Retry transient TSETMC InstrumentInfo read timeouts”, merged after run #144 completed:
   https://github.com/smjamasebi-png/tehran-stock-scanner/pull/82
 - Merge commit: `faf999ecb2b45a2f27ccf2b53921b7ee4d2cedd7`.
-- PR regression run #? completed successfully: compile passed and 292 deterministic tests passed. The change retries exactly once for a wrapped/read-timeout signature, waits one second, and does not retry DNS/other connection errors. No score weights or entry gates changed.
+- PR regression workflow run ID `48103217055` completed successfully: compile passed and 292 deterministic tests passed. The change retries exactly once for a wrapped/read-timeout signature, waits one second, and does not retry DNS/other connection errors. No score weights or entry gates changed.
 - A fresh main-branch regression/full workflow after the merge still needs verification.
 
 ### Corrected PR #81 diagnosis and next work
