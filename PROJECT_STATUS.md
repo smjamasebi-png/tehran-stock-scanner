@@ -1056,3 +1056,47 @@ Verified directly against GitHub and the downloaded artifacts:
 ### Post-PR #82 integration check — 2026-12-08 16:36 UTC
 - Merge commit `faf999ecb2b45a2f27ccf2b53921b7ee4d2cedd7` triggered PR Regression Tests run #240 (`48107546515`), which completed successfully; compile and full deterministic test steps passed.
 - The full main workflow run #145 (`48107546520`) is underway on the merge commit. At the latest check, the dual-CDN probe completed and the full market scan step was running. Wait for its report artifact before assessing whether the one-time InstrumentInfo read-timeout retry improves quote coverage.
+
+
+## Continuity checkpoint — 2026-12-08 17:35 UTC (PR #83/#84 merged; runs #146/#147 queued)
+
+### Verified main branch and pull requests
+- Main HEAD: `765c7315a10a36cbac818a2db4dd6ab5faeb5c47`.
+- PR #83, "Persist verified market-variant metadata by exact TSETMC instrument code", is closed and merged. Merge commit: `217ee8c82465cd4a90c56d0d9dccea075acae5c1`.
+- PR #84, "Use current-session TSETMC trades for same-day volume reconciliation", is closed and merged. Merge commit: `765c7315a10a36cbac818a2db4dd6ab5faeb5c47`.
+- PR #84 regression run #251 (`48118077551`) completed successfully. Main regression run #252 (`48118305279`) also completed successfully on the merged commit. These are deterministic regression checks, not proof that the live GetTrade endpoint has returned valid current-session rows in a full scan.
+- Keep the repository public/free, preserve manual and scheduled runs, and do not add paid dependencies.
+
+### PR #83 — persistent exact-insCode market-variant cache
+- Cache implementation is in `data/market3_metadata.py`; scanner uses `reports/market3_metadata_cache.json`.
+- Records are keyed by exact TSETMC `insCode`, validate the embedded returned ID, require usable F3/G3 classification fields, and use a 14-day TTL.
+- GitHub Actions `.github/workflows/main.yml` restores the most recent cache using the `market3-metadata-v1-` prefix and saves each run under a unique run-ID key. This avoids overwriting immutable cache keys and lets later scheduled/manual runs restore the latest snapshot.
+- Run #146 (`48116219635`) started on the PR #83 merge commit. Its cache-restore step completed successfully; its scanner step was still reported in progress at the last check. No run artifact was listed yet. The workflow job log endpoint returned BlobNotFound, so cache hit counts, cache record count, cache save, and end-to-end scan completion are not yet verified.
+- Run #147 (`48118305270`) was created on the PR #84 merge commit and was pending behind the active full scan because the workflow concurrency group intentionally serializes full scans. No jobs had started at the last check.
+- Do not claim the cache is operationally proven until a completed run reports cache restore/hit/save counters and a subsequent run demonstrates reuse.
+
+### PR #84 — same-day transaction detail route
+- Adds `get_current_trade_history(ins_code)` using `Trade/GetTrade/{insCode}`.
+- `get_latest_trade_rows` tries this route only when the latest daily-bar date equals the current Tehran calendar date. It accepts rows only when every row has a parseable exact `dEven` matching that date; returned `insCode`, when present, must match the requested ID. Empty, stale, date-unverifiable, or failed current-route responses fall back to dated `GetTradeHistory`.
+- The audit records the selected source and any fallback reason. Existing cancellation, unknown-status, duplicate, and daily-volume reconciliation rules remain in place.
+- Tests cover endpoint payload/identity, current-session routing, date-mismatch fallback, and prior-session historical routing. PR and main regression workflows passed.
+- Important: mocked/deterministic tests do not prove the live TSETMC route works or that its `dEven`/identity fields are present for all real symbols. Run #147 is the first full scan on this code; inspect its live volume-audit outputs before declaring the 16/20 issue resolved.
+
+### Run #145 — completed full scan and backtest (pre-PR #83/#84)
+- Full workflow run #145 (`48107546520`) completed successfully on SHA `faf999ecb2b45a2f27ccf2b53921b7ee4d2cedd7`; both scan and backtest jobs succeeded.
+- Scan artifact `tehran-stock-screener-reports`, ID `16188403973`, size 30,400,204 bytes. Backtest artifact `tehran-stock-backtest-reports`, ID `16193935249`, size 74,973,690 bytes; both were unexpired at the checkpoint.
+- Backtest audit: 165 instruments (150 stocks + 15 funds), 234,021 trade rows, 13,359 summary rows, zero instrument-level errors; 500-session lookback; next-session-open entries; 5/10/20-session horizons; assumed 100 bps round-trip cost.
+- Score governance remained `not_approved`, `entry_review_enabled=false`, probability calibration `not_performed`, and strategy profitability approval false. Holdout embargo was verified and data error count was zero, but all 5/10/20-session directional ranking checks failed. Keep the entry gate closed; do not tune weights on this same holdout.
+- Scan report: 366 regular common stocks, 361 scored, 0 scan errors; 15 requested funds matched the fixed exact-ID list (8 equity, 5 leveraged, 2 saffron). The top-20 live quote audit was 20/20 valid (4 current-session intraday, 16 daily-history-session).
+- Market-variant enrichment in this pre-cache run attempted 262 exact InstrumentInfo lookups and recovered 262 exact ID/code matches; classification titles were unavailable for all 262. This validates exact ID/code retrieval for that run, not persistent cache reuse.
+- The 264 special variants were classified as 262 compensation-market variants and 2 odd-lot variants; no block-trade variants were identified in that MarketWatch snapshot. This does not establish that block trades never occur.
+- Backtest artifact was downloaded and inspected. It contains the full audit, trade/summary CSVs, score governance, and portfolio reports. Treat its 234,021 rows as current-shortlist research, not point-in-time full-market evidence. Historical cancellation coverage, block-trade separation, corporate-action certification, and order-book queue simulation remain limitations.
+
+### Current next actions — do not skip
+1. Poll full scanner run #146 (`48116219635`) to terminal state. If it exceeds the 30-minute scanner step timeout or 40-minute job timeout, inspect the final step/log and preserve the failure evidence; do not cancel it merely to start #147.
+2. Once #146 completes, inspect its artifact and cache telemetry: cache restored, cache records/hits, exact-ID validation, live lookup count, unresolved rows, cache save. Then allow #147 to start.
+3. In run #147, specifically verify real `GetTrade` route usage, per-symbol source/fallback reason, exact `dEven`, row status completeness, canceled/unknown counts, and reconciliation to daily reference volume. Compare the same 20-symbol cohort against run #145/146. Never infer cancellation from a volume mismatch.
+4. If the current route fails live, retain the safe dated-history fallback and mark those audits unverified; investigate official response shape/route before another code change.
+5. Continue the 33-case historical trade audit and separate block trades. Preserve raw payload fixtures and conflicting `nTran` groups; do not deduplicate conflicting rows without evidence.
+6. Continue point-in-time universe and corporate-action source validation. Preserve the score gate as fail-closed because the current walk-forward ranking is not predictive.
+7. Update this file after each verified run/PR with exact SHA, run IDs, artifact IDs/expiry, results, limitations, and the next action. This file is the canonical cross-chat project handoff; do not rely solely on chat history.
