@@ -1051,3 +1051,8 @@ Verified directly against GitHub and the downloaded artifacts:
   3. Investigate portfolio benchmark underperformance and high turnover; retain current score gate disabled.
   4. Improve point-in-time universe and historical cancellation/block-trade/corporate-action verification before any profitability claims.
   5. Keep scheduled and manual execution, public/free repository, and no paid data dependencies.
+
+
+### Post-PR #82 integration check — 2026-12-08 16:36 UTC
+- Merge commit `faf999ecb2b45a2f27ccf2b53921b7ee4d2cedd7` triggered PR Regression Tests run #240 (`48107546515`), which completed successfully; compile and full deterministic test steps passed.
+- The full main workflow run #145 (`48107546520`) is underway on the merge commit. At the latest check, the dual-CDN probe completed and the full market scan step was running. Wait for its report artifact before assessing whether the one-time InstrumentInfo read-timeout retry improves quote coverage.
