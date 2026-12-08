@@ -1155,3 +1155,13 @@ Verified directly against GitHub and the downloaded artifacts:
 - Run #148 (`48121585598`) remains pending with no jobs started because the workflow-level concurrency group serializes the entire scan-plus-backtest workflow. Do not start a duplicate full scan or cancel #146. Once #146 ends, verify #148 begins on SHA `698e85a9f821ae3aa96ed943a09a5d8535d1bb4c`.
 - Architectural improvement candidate (defer until #148 is safely running/completed): narrow concurrency serialization to the scan job only, so a long historical backtest does not block the next scheduled live scan. Before changing this, ensure no queued workflow created under the old workflow-level concurrency can overlap a new job-level-concurrency run. Preserve non-canceling behavior for scans. Evaluate backtest runner/minute limits before enabling parallel backtests.
 - No changes were made to the workflow concurrency in this checkpoint.
+
+
+### User-directed reliability follow-through — latest verification 2026-12-08 17:52 UTC
+- Re-polled live GitHub Actions state after the previous checkpoint.
+- Main HEAD is `dd3c14342856fb9fff5654526387c06616300d21`; main regression run #260 (`48123041816`) on that exact SHA completed successfully.
+- Full scan run #146 (`48116219635`): scan job succeeded; backtest job `147667928265` remains in progress. Its scan artifact `16193563983` remains available (30,212,439 bytes). No backtest artifact exists yet.
+- Full scan run #148 (`48121585598`) remains pending with no jobs started. The existing workflow-level concurrency group is confirmed to serialize the scan and backtest together. The scan workflow currently has a 40-minute job timeout, a 30-minute scanner-step timeout, and the backtest workflow has a 60-minute job timeout / 50-minute backtest-step timeout.
+- No active run was canceled, no concurrency setting was changed, and no new full scan was launched. This is deliberate to avoid overlapping runs or losing the queued #148 validation before a safe migration plan exists.
+- Required next validation remains unchanged: #148 must demonstrate a nonzero cache restore/hit count from #146's 262-record cache and live current-session `GetTrade` behavior with exact date/insCode checks, transparent fallbacks, cancellation/unknown-status accounting, and daily-volume reconciliation.
+- Architecture decision: split scan serialization from backtest scheduling only after #146/#148 have reached terminal states, or after a migration that explicitly drains/safely supersedes the old workflow-level queue. Do not introduce a second concurrency group while old pending runs remain.
