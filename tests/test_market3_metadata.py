@@ -1,4 +1,9 @@
+import json
+import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
 import pandas as pd
 
 from data.market3_metadata import enrich_market3_metadata
@@ -104,6 +109,84 @@ class Market3MetadataTests(unittest.TestCase):
         )
         self.assertEqual(audit["no_exact_match"], 1)
         self.assertEqual(audit["metadata_records_recovered"], 0)
+
+
+    def test_exact_ins_code_cache_avoids_repeated_network_lookup(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "market3_metadata_cache.json"
+            first, first_audit = enrich_market3_metadata(
+                frame,
+                lambda code: {
+                    "insCode": code, "cgrValCot": "F3",
+                    "cgrValCotTitle": "-'", "flow": 2,
+                },
+                cache_path=cache,
+            )
+            self.assertEqual(first.loc[0, "cgrValCot"], "F3")
+            self.assertEqual(first_audit["cache_records_saved"], 1)
+
+            def unexpected_lookup(code):
+                raise AssertionError("valid cache hit must not call the network")
+
+            second, second_audit = enrich_market3_metadata(
+                frame, unexpected_lookup, cache_path=cache,
+            )
+            self.assertEqual(second.loc[0, "cgrValCot"], "F3")
+            self.assertEqual(second_audit["cache_hits"], 1)
+            self.assertEqual(second_audit["attempted"], 0)
+            self.assertEqual(second_audit["status"], "complete")
+
+    def test_expired_cache_record_is_not_used(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "market3_metadata_cache.json"
+            old = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+            cache.write_text(json.dumps({
+                "schema_version": 1,
+                "records": {
+                    "123": {
+                        "cached_at_utc": old,
+                        "metadata": {"insCode": "123", "cgrValCot": "F3"},
+                    }
+                },
+            }), encoding="utf-8")
+            calls = []
+            enriched, audit = enrich_market3_metadata(
+                frame,
+                lambda code: calls.append(code) or {
+                    "insCode": code, "cgrValCot": "G3",
+                },
+                cache_path=cache,
+                cache_ttl_days=14,
+            )
+            self.assertEqual(calls, ["123"])
+            self.assertEqual(enriched.loc[0, "cgrValCot"], "G3")
+            self.assertEqual(audit["cache_expired_records"], 1)
+            self.assertEqual(audit["cache_hits"], 0)
+
+    def test_cache_identity_mismatch_is_rejected(self):
+        frame = pd.DataFrame([{"symbol": "نماد3", "ins_code": "123"}])
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "market3_metadata_cache.json"
+            cache.write_text(json.dumps({
+                "schema_version": 1,
+                "records": {
+                    "123": {
+                        "cached_at_utc": datetime.now(timezone.utc).isoformat(),
+                        "metadata": {"insCode": "999", "cgrValCot": "F3"},
+                    }
+                },
+            }), encoding="utf-8")
+            calls = []
+            _, audit = enrich_market3_metadata(
+                frame,
+                lambda code: calls.append(code) or {"insCode": code, "cgrValCot": "G3"},
+                cache_path=cache,
+            )
+            self.assertEqual(calls, ["123"])
+            self.assertEqual(audit["cache_hits"], 0)
+            self.assertEqual(audit["metadata_codes_recovered"], 1)
 
 
 if __name__ == "__main__":
