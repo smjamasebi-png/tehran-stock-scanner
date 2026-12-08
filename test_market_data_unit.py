@@ -453,6 +453,35 @@ def test_sar_reference_and_invariants():
 
 
 
+
+def test_market_watch_retries_one_transient_read_timeout_before_failover():
+    """Retry one stalled large MarketWatch response on the same CDN."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "9001", "lva": "نماد_آزمایشی", "lvc": "نماد آزمایشی",
+                "pcl": 1000, "pf": 1000, "py": 990,
+                "pmn": 980, "pmx": 1010, "qtj": 10000,
+                "qtc": 10000000, "vc": 100, "yVal": 300,
+            }]}
+
+    transient = requests.ConnectionError(
+        "HTTPSConnectionPool: ReadTimeoutError: HTTPSConnection read timed out"
+    )
+    with patch("data.market_data._http_get", side_effect=[transient, FakeResponse()]) as mocked_get, \
+         patch("data.market_data.time.sleep") as mocked_sleep:
+        result = get_market_watch()
+
+    assert len(result) == 1
+    assert result.iloc[0]["ins_code"] == "9001"
+    assert result.iloc[0]["marketwatch_source"] == "cdn.tsetmc.com"
+    assert mocked_get.call_count == 2
+    assert mocked_get.call_args_list[0].args[0] == mocked_get.call_args_list[1].args[0]
+    mocked_sleep.assert_called_once_with(1.0)
+
+
 def test_market_watch_filters_common_stocks_only():
     """Only TSETMC yVal=300 common stocks enter the stock screener."""
     class FakeResponse:
