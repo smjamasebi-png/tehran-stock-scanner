@@ -51,7 +51,9 @@ SCAN_WORKERS = 1  # Serial symbol/fund processing after native segmentation faul
 TOP_N = 20
 # The backtest gets a wider research universe than the investor-facing top-20
 # report, while keeping the Actions runtime bounded.
-BACKTEST_STOCK_TOP_N = max(TOP_N, min(150, int(os.getenv("SCANNER_BACKTEST_STOCK_TOP_N", "75"))))
+# Backtest a wider technical shortlist by default to reduce (not eliminate)
+# selection bias while staying within the bounded Actions runtime.
+BACKTEST_STOCK_TOP_N = max(TOP_N, min(150, int(os.getenv("SCANNER_BACKTEST_STOCK_TOP_N", "150"))))
 BACKTEST_FUND_TOP_N = max(TOP_N, min(100, int(os.getenv("SCANNER_BACKTEST_FUND_TOP_N", "25"))))
 # Audit up to 100 highest-ranked technical candidates so the post-audit
 # composite shortlist is less likely to contain unaudited names. The cap keeps
