@@ -90,6 +90,9 @@ def get_market_watch(instrument_types=(300,)):
 
     # Try the primary CDN first, then its documented mirror. A mirror is
     # accepted only when it returns a non-empty, structurally valid MarketWatch.
+    # A successful lightweight health probe does not guarantee that this larger
+    # payload will finish downloading. Retry one stalled/read-timeout response
+    # on the same host before failing over, with a strict attempt bound.
     rows = None
     marketwatch_source = None
     last_error = None
@@ -98,24 +101,48 @@ def get_market_watch(instrument_types=(300,)):
         ("cdn10.tsetmc.com", MIRROR_BASE_URL),
     ):
         url = f"{base_url}/ClosingPrice/GetMarketWatch"
-        try:
-            response = _http_get(
-                url, params=params, timeout=(12, 25),
-                endpoint=f"market_watch_{source_name}",
-            )
-            response.raise_for_status()
-            payload = response.json()
-            candidate_rows = payload.get("marketwatch", []) if isinstance(payload, dict) else []
-            if not candidate_rows:
-                raise ValueError(f"{source_name} returned an empty MarketWatch.")
-            rows = candidate_rows
-            marketwatch_source = source_name
+        source_error = None
+        for attempt in range(2):
+            try:
+                response = _http_get(
+                    url, params=params, timeout=(12, 25),
+                    endpoint=f"market_watch_{source_name}",
+                )
+                response.raise_for_status()
+                payload = response.json()
+                candidate_rows = payload.get("marketwatch", []) if isinstance(payload, dict) else []
+                if not candidate_rows:
+                    raise ValueError(f"{source_name} returned an empty MarketWatch.")
+                rows = candidate_rows
+                marketwatch_source = source_name
+                break
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                source_error = exc
+                is_read_timeout = (
+                    isinstance(exc, requests.Timeout)
+                    or "readtimeout" in str(exc).lower()
+                    or "read timed out" in str(exc).lower()
+                )
+                if attempt == 0 and is_read_timeout:
+                    print(
+                        "MARKETWATCH_RETRY: "
+                        + json.dumps({
+                            "source": source_name,
+                            "reason": "transient_read_timeout",
+                            "next_attempt": 2,
+                        }, ensure_ascii=False),
+                        flush=True,
+                    )
+                    time.sleep(1.0)
+                    continue
+                break
+        if rows:
             break
-        except (requests.RequestException, ValueError, TypeError) as exc:
-            last_error = exc
+        if source_error is not None:
+            last_error = source_error
             print(
                 "MARKETWATCH_SOURCE_FAILED: "
-                + json.dumps({"source": source_name, "error": f"{type(exc).__name__}: {exc}"},
+                + json.dumps({"source": source_name, "error": f"{type(source_error).__name__}: {source_error}"},
                              ensure_ascii=False),
                 flush=True,
             )
