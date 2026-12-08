@@ -52,16 +52,23 @@ def apply_liquidity_execution_audit(
     filled_weight = 0.0
     adjusted_return = 0.0
     capacity_by_date = {}
+    daily_capacity_shares_by_date = {}
     adjusted_fills = []
     for fill in fills:
         date = int(fill.get("date"))
         if date not in capacity_by_date:
             rows = data.index[data["date"].eq(date)].tolist()
             if not rows:
-                capacity_by_date[date] = 0.0
+                daily_capacity_shares_by_date[date] = 0.0
             else:
                 daily_volume = float(data.loc[rows[-1], "volume"] or 0)
-                capacity_by_date[date] = max(0.0, daily_volume * max_daily_participation / position_shares)
+                daily_capacity_shares_by_date[date] = max(
+                    0.0, daily_volume * max_daily_participation
+                )
+            capacity_by_date[date] = (
+                daily_capacity_shares_by_date[date] / position_shares
+            )
+        daily_capacity_shares = daily_capacity_shares_by_date[date]
         available_weight = capacity_by_date[date]
         planned_weight = max(0.0, float(fill.get("weight", 0)))
         actual_weight = min(planned_weight, available_weight)
@@ -75,6 +82,7 @@ def apply_liquidity_execution_audit(
             "kind": str(fill.get("kind") or "staged_exit"),
             "planned_weight": round(planned_weight, 8),
             "filled_weight": round(actual_weight if price > 0 else 0.0, 8),
+            "daily_capacity_shares": round(daily_capacity_shares, 8),
             "price": price if price > 0 else None,
         })
     return {
