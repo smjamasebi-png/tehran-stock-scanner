@@ -10,6 +10,13 @@ from data.scoring import score_latest_signal
 from scanner import build_trade_plan, prepare_valid_history, _write_reports, count_instrument_universes
 
 
+
+
+def test_historical_trade_audit_default_covers_full_top20_shortlist():
+    """Historical cancellation sampling covers every investor-facing top-20 name."""
+    assert scanner.HISTORICAL_VOLUME_AUDIT_TOP_N == 20
+    assert scanner.HISTORICAL_VOLUME_AUDIT_SESSIONS == 2
+
 def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
     raw = pd.DataFrame([
         {"date": 20260101, "close": 100, "last": 100, "high": 105, "low": 95, "volume": 1000},
