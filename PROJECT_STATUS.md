@@ -1124,3 +1124,9 @@ Verified directly against GitHub and the downloaded artifacts:
 - Run #146 backtest job `147667928265` is still running; wait for its conclusion and artifact before recording end-to-end success.
 - Run #147 (`48118305270`) remains pending on main SHA `765c7315a10a36cbac818a2db4dd6ab5faeb5c47` (PR #84 code). It should begin after run #146 completes because full scans are serialized.
 - Do not interpret the successful #146 scan as verification of PR #84; its source SHA predates that merge.
+
+
+### Preservation check — legacy experimental pull requests
+- Rechecked PR #1: still open, draft, unmerged; head `fix/trade-history-deduplication` at `59dd6c5e2992a92e526ca6365ff43f27b5711e27`. Preserve this state.
+- Rechecked PR #4: still open, unmerged; head `feature/validated-trade-volume-ranking` at `642a8b2e4d63e0d53be31190fd512891374cbfc0`. Preserve this state too.
+- Neither experimental PR was merged or modified during this session.
