@@ -409,6 +409,36 @@ def get_index_history(ins_code):
     return normalize_index_history(payload, code)
 
 
+def get_current_trade_history(ins_code, *, timeout=(5, 15)):
+    """Fetch the last-session trade rows from TSETMC Trade/GetTrade/{insCode}.
+
+    This endpoint is distinct from GetTradeHistory, which requires an explicit
+    historical date. The caller must still verify each row's dEven against the
+    intended session and reconcile canceled/unknown rows against daily volume.
+    """
+    code = str(ins_code).strip()
+    if not code.isdigit():
+        raise ValueError("ins_code must contain only digits")
+    url = f"{BASE_URL}/Trade/GetTrade/{code}"
+    response = _http_get_with_read_timeout_retry(
+        url, timeout=timeout, endpoint="current_trade", instrument=code
+    )
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("trade", []) if isinstance(payload, dict) else []
+    if not isinstance(rows, list):
+        raise ValueError("TSETMC trade payload is not a list")
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("TSETMC current trade row is not an object")
+        returned_code = row.get("insCode")
+        if returned_code is not None and str(returned_code).strip() != code:
+            raise ValueError(
+                f"TSETMC current trade identity mismatch: requested={code}, returned={returned_code}"
+            )
+    return rows
+
+
 def get_trade_history(ins_code, date, mode="false", *, timeout=(8, 20), retries=3):
     """Fetch raw TSETMC trade details for one instrument and trading date.
 

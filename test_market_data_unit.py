@@ -1,4 +1,4 @@
-from data.market_data import get_market_watch, get_daily_history, get_trade_history
+from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_current_trade_history
 from data.trade_history import reconcile_trade_history, prepare_valid_trade_history
 from data.data_quality import check_history, prepare_history
 from data.indicators import calculate_indicators
@@ -44,6 +44,53 @@ def test_trade_history_transient_retry():
     if not mocked_sleep.called:
         raise AssertionError("Retry backoff was not applied.")
     print("Trade-history transient HTTP retry: PASSED")
+
+
+
+def test_current_trade_endpoint_returns_identity_checked_rows():
+    """Fetch current-session trade rows from the dedicated GetTrade endpoint."""
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"trade": [{
+                "insCode": "12345", "dEven": 20261208,
+                "nTran": 1, "qTitTran": 100, "canceled": False,
+            }]}
+
+    fake_session = type("FakeSession", (), {})()
+    fake_session.get = Mock(return_value=FakeResponse())
+    with patch("data.market_data._get_http_session", return_value=fake_session):
+        rows = get_current_trade_history("12345")
+
+    assert len(rows) == 1
+    assert rows[0]["dEven"] == 20261208
+    assert "/Trade/GetTrade/12345" in fake_session.get.call_args.args[0]
+
+
+def test_current_trade_endpoint_rejects_identity_mismatch():
+    """Never accept current trade rows for a different instrument code."""
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"trade": [{"insCode": "99999", "dEven": 20261208}]}
+
+    fake_session = type("FakeSession", (), {})()
+    fake_session.get = Mock(return_value=FakeResponse())
+    with patch("data.market_data._get_http_session", return_value=fake_session):
+        try:
+            get_current_trade_history("12345")
+        except ValueError as exc:
+            assert "identity mismatch" in str(exc)
+        else:
+            raise AssertionError("Mismatched current-trade instrument identity was accepted")
 
 
 def test_data_quality_audit():

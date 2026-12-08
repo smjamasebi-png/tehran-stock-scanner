@@ -12,6 +12,59 @@ from scanner import build_trade_plan, prepare_valid_history, _write_reports, cou
 
 
 
+def test_latest_trade_rows_use_current_endpoint_for_current_session():
+    rows = [{
+        "insCode": "123", "dEven": 20261208,
+        "nTran": 1, "qTitTran": 100, "canceled": False,
+    }]
+    with patch("scanner.get_current_trade_history", return_value=rows) as current, patch(
+        "scanner.get_trade_history"
+    ) as historical:
+        actual, source, error = scanner.get_latest_trade_rows(
+            "123", 20261208, current_session_date=20261208
+        )
+    assert actual == rows
+    assert source == "current_trade"
+    assert error is None
+    current.assert_called_once_with("123")
+    historical.assert_not_called()
+
+
+def test_latest_trade_rows_fall_back_when_current_endpoint_date_mismatches():
+    current_rows = [{
+        "insCode": "123", "dEven": 20261207,
+        "nTran": 1, "qTitTran": 100, "canceled": False,
+    }]
+    historical_rows = [{
+        "nTran": 2, "qTitTran": 200, "canceled": False,
+    }]
+    with patch("scanner.get_current_trade_history", return_value=current_rows), patch(
+        "scanner.get_trade_history", return_value=historical_rows
+    ) as historical:
+        actual, source, error = scanner.get_latest_trade_rows(
+            "123", 20261208, current_session_date=20261208
+        )
+    assert actual == historical_rows
+    assert source == "trade_history"
+    assert "date_mismatch" in error
+    historical.assert_called_once_with("123", "20261208", mode="false")
+
+
+def test_latest_trade_rows_keep_historical_route_for_prior_session():
+    historical_rows = [{"nTran": 1, "qTitTran": 100, "canceled": False}]
+    with patch("scanner.get_current_trade_history") as current, patch(
+        "scanner.get_trade_history", return_value=historical_rows
+    ) as historical:
+        actual, source, error = scanner.get_latest_trade_rows(
+            "123", 20261207, current_session_date=20261208
+        )
+    assert actual == historical_rows
+    assert source == "trade_history"
+    assert error is None
+    current.assert_not_called()
+    historical.assert_called_once_with("123", "20261207", mode="false")
+
+
 def test_historical_trade_audit_default_covers_full_top20_shortlist():
     """Historical cancellation sampling covers every investor-facing top-20 name."""
     assert scanner.HISTORICAL_VOLUME_AUDIT_TOP_N == 20
