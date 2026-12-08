@@ -1130,3 +1130,19 @@ Verified directly against GitHub and the downloaded artifacts:
 - Rechecked PR #1: still open, draft, unmerged; head `fix/trade-history-deduplication` at `59dd6c5e2992a92e526ca6365ff43f27b5711e27`. Preserve this state.
 - Rechecked PR #4: still open, unmerged; head `feature/validated-trade-volume-ranking` at `642a8b2e4d63e0d53be31190fd512891374cbfc0`. Preserve this state too.
 - Neither experimental PR was merged or modified during this session.
+
+
+### Cache hardening PR #85 merged — 2026-12-08 17:43 UTC
+- PR #85 (`fix/reject-future-market-cache-timestamps`) merged by squash as commit `698e85a9f821ae3aa96ed943a09a5d8535d1bb4c`.
+- Changes: `data/market3_metadata.py` now rejects cache records whose `cached_at_utc` is later than the current UTC validation time. Existing 14-day TTL and exact embedded `insCode` matching are unchanged.
+- New `test_market3_metadata.py` covers future timestamp rejection, acceptance of a fresh exact-ID record, rejection of mismatched identity, and expiration after 14 days.
+- PR workflow run #257 (`48121423768`) completed successfully; complete deterministic test suite and compile step passed. Main push regression run #258 (`48121585647`) was in progress at checkpoint.
+- Independent inspection of run #146's actual `market3_metadata_cache.json`: 262 records, exact IDs, 141 F3 and 121 G3 group codes. Titles were placeholders, but usable market-group codes were present for all 262.
+
+### Full-run queue transition after PR #85
+- Run #146 (`48116219635`) scan succeeded; its backtest job `147667928265` remained in progress at checkpoint. Its scan artifact is `16193563983`.
+- Run #147 (`48118305270`) was canceled by GitHub concurrency at 17:42:56 UTC while still pending. This is queue supersession, not a scan/test failure.
+- The replacement run #148 (`48121585598`) is queued on main SHA `698e85a9f821ae3aa96ed943a09a5d8535d1bb4c`, which includes both PR #84 current-session `GetTrade` handling and PR #85 cache timestamp hardening.
+- Run #148 is now the required live end-to-end validation: it should restore run #146's saved 262-record cache (prove nonzero cache hits and fewer live lookups) and exercise the current-session trade endpoint. Inspect row dates, fallback reasons, cancellation/unknown statuses, and daily-volume reconciliation before treating the trade-volume issue as fixed.
+- Run #146 predates PR #84; its top-20 volume audits were all unverified and its 20 quote references were daily-history-session, not intraday. Do not use its technical shortlist as executable trade recommendations.
+- The 500-session backtest in run #146 remains active; do not infer completion from the successful scan stage. Preserve its outcome and artifact once available.
