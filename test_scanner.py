@@ -65,6 +65,33 @@ def test_latest_trade_rows_keep_historical_route_for_prior_session():
     historical.assert_called_once_with("123", "20261207", mode="false")
 
 
+def test_trade_volume_gate_rejects_ntran_collisions_even_if_volume_matches():
+    rows = [
+        {"nTran": 5, "hEven": 90000, "pTran": 100, "qTitTran": 100, "canceled": False},
+        {"nTran": 5, "hEven": 90100, "pTran": 100, "qTitTran": 50, "canceled": False},
+    ]
+    indicators = pd.DataFrame([{"date": 20261208, "volume": 150}])
+    fallback_signal = {
+        "score": 50.0, "signal_quality_score": 50.0,
+        "signal_quality_label": "uncalibrated",
+        "signal_quality_calibration": "uncalibrated",
+        "signal_quality_method": "test", "breakout_status": "unavailable",
+        "rating": "watch", "points": 1, "available_points": 2,
+        "family_scores": {}, "components": {}, "reasons": [],
+        "unavailable": [], "ready": True,
+    }
+    result = {"ins_code": "123", "_indicators": indicators}
+    with patch("scanner.get_latest_trade_rows", return_value=(rows, "trade_history", None)), patch(
+        "scanner.score_latest_signal", return_value=fallback_signal
+    ):
+        audited = scanner.validate_trade_volume(result, historical_session_count=0)
+    assert audited["volume_audit"]["ntran_collision_groups"] == 1
+    assert audited["volume_audit"]["valid_volume_matches_daily"] is True
+    assert audited["volume_audit"]["volume_complete"] is False
+    assert audited["volume_audit_status"] == "unverified"
+    assert audited["volume_rule_included"] is False
+
+
 def test_historical_trade_audit_default_covers_full_top20_shortlist():
     """Historical cancellation sampling covers every investor-facing top-20 name."""
     assert scanner.HISTORICAL_VOLUME_AUDIT_TOP_N == 20
