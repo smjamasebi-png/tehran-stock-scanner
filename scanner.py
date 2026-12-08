@@ -1330,7 +1330,10 @@ def main():
         pd.to_numeric(all_instruments["yVal"], errors="coerce") == COMMON_STOCK_YVAL
     ].copy().reset_index(drop=True)
     common_stock_universe, market3_metadata_audit = enrich_market3_metadata(
-        common_stock_universe, get_instrument_info
+        common_stock_universe,
+        get_instrument_info,
+        cache_path=REPORT_DIR / "market3_metadata_cache.json",
+        cache_ttl_days=14,
     )
     for metadata_column in ("cgrValCotTitle", "cgrValCot", "flowTitle", "flow"):
         metadata_by_code = common_stock_universe.set_index("ins_code")[metadata_column].to_dict()
