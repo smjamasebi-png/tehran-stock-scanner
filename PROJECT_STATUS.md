@@ -1002,3 +1002,52 @@ Verified directly against GitHub and the downloaded artifacts:
 - The new cash-flow accounting is technically tested, but its full historical output remains pending until run #139's backtest completes.
 - Historical transaction cancellation reconciliation, block-trade treatment, corporate-action certification, point-in-time universe construction and order-book queue simulation remain limitations.
 - Keep the repository public/free and preserve scheduled plus manual execution. Do not introduce paid APIs or services.
+
+
+## Continuity checkpoint — 2026-12-08 16:40 UTC (run #144 completed; PR #82 merged)
+
+### Run #144 — full scanner and 150-stock/15-fund backtest
+- Workflow run #144 completed successfully on main revision `25f517d65b0c23ead460c1ae19611428b65c646c`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/48094247510
+- Scan job `147582274307` and backtest job `147600198491` both completed successfully. The backtest report artifact is ID `16188791670`, name `tehran-stock-backtest-reports`, 74,577,157 bytes, expires 2026-12-22. Scan artifact ID `16187040657`, 30,219,400 bytes, expires 2027-03-08.
+- Backtest generated at `2026-12-08T16:32:26Z`: 165 instruments (150 stocks + 15 funds), 233,001 trade rows, 13,359 summary rows, zero instrument-level errors, 1,739.58 seconds elapsed. All 165 instrument audits completed.
+- Lookback 500 sessions; next-session open entry; 5/10/20-session horizons; 100 bps assumed round-trip cost. The stock/fund selection is from the current research candidate lists, not a point-in-time full-market universe. Corporate-action adjustments remain source-unverified; block trades and actual queue priority are not modeled.
+- Main scan results: 366 regular common stocks, 361 scored; 271 strong, 81 watch, 5 insufficient history; 0 scan errors. Top-20 quote audit: 18 valid current-session intraday, 2 unavailable (میدکو and سهرمز); no stale/date mismatch among validated quotes. Top-20 latest volume audit 19/20 verified; one unverified (غزر). Historical volume audit across two prior sessions 19 verified, one partial. These are run-date-specific, not current prices.
+- The primary MarketWatch CDN passed its health check; the mirror DNS failure remains unresolved. Do not describe the mirror as available.
+- Metadata diagnosis confirmed that current MarketWatch does not provide usable group codes for these suffix-3 rows: 262 exact InstrumentInfo requests were attempted; 261 exact instrument-code matches recovered F3/G3 codes (140 F3, 121 G3), one read timeout remained for وساخت3. The report CSVs reconcile: 261 unique compensation rows with valid exact IDs/codes; the special-variants CSV has 264 rows including 2 odd-lot variants and 1 suffix-3 subtype-unverified row. The 261-row mapping is suitable as a candidate seed only after a versioned exact-ID cache with TTL and strict code validation is implemented; do not cache وساخت3 or infer by symbol alone.
+- Data quality across 165 instruments: 81,233 raw daily rows; 14,338 rows excluded for missing/nonpositive OHLC (14,301 zero-volume/non-trading rows); no high-below-low rows. Corporate-action feed/adjustment audit counted 2,845 events (2,374 price adjustments, 385 share changes, 14 inferred reference breaks); all remain retrospectively unverified.
+  
+### Run #144 score governance — still failed closed
+- `composite_score_governance.json`: `not_approved`; `entry_review_enabled=false`; probability calibration `not_performed`; strategy profitability approval false. Holdout embargo verified and backtest data error count zero.
+- Holdout: 12,470 observations, 147 symbols, 92 cross-sectional dates at each horizon.
+  - 5 sessions: composite Spearman -0.0431, positive-date fraction 41.30%; technical Spearman -0.0461, positive-date fraction 41.30%; top-minus-bottom composite quintile spread -0.6423 percentage points.
+  - 10 sessions: composite -0.0813, positive-date fraction 25.00%; technical -0.0826, positive-date fraction 27.17%; spread -1.5707 pp.
+  - 20 sessions: composite -0.0668, positive-date fraction 39.13%; technical -0.0561, positive-date fraction 38.04%; spread -1.5859 pp.
+- All three horizons failed every directional score-governance check. Do not tune weights on this holdout, promote candidates to entry review, or express score as win probability.
+- Pooled descriptive buckets also do not show monotonicity: at 5 sessions the 80–100 score bucket win rate was 49.83% vs 52.78% for 60–69.9; at 20 sessions 59.78% vs 63.56%. These are descriptive pooled outcomes, not calibrated probabilities.
+
+### Run #144 portfolio and execution diagnostics
+- Starting capital 3,000,000,000 IRR (300,000,000 toman); five maximum simultaneous positions, 20% max position, 1% risk budget per trade, 40% sector cap. Dated staged cash flows were replayed when absolute daily share-capacity data existed; round-trip costs reserved at entry; unfilled residual receives entry principal only at terminal exit.
+- Portfolio results:
+  - 5 sessions: final marked equity 4.063B IRR (406.27M toman), return +35.4245%, max drawdown -21.5289%, 516 closed positions, win rate 48.84%, profit factor 1.2319.
+  - 10 sessions: 4.004B IRR (400.44M toman), +33.4804%, max drawdown -20.5688%, 280 closed, win 43.21%, profit factor 1.3048.
+  - 20 sessions: 4.147B IRR (414.69M toman), +38.2314%, max drawdown -12.3524%, 166 closed, win 42.17%, profit factor 1.5184.
+- The same-period benchmark rows show TEDPIX +368.6549% and equal-weighted +335.7558%; the modeled portfolio materially underperformed both. High turnover was 13,668.9%, 6,973.3%, and 4,266.0% of average equity for 5/10/20 horizons. These figures are research diagnostics, not expected future returns.
+- Liquidity-adjusted staged exits at 100 bps: stocks mean net return -0.5707/-0.0476/+0.2013% for 5/10/20 sessions; funds -0.2596/+0.3234/+0.8189%. Mean fill ratios ~72.77–78.79% for stocks and ~68.77–73.24% for funds; incomplete fills ~49–56%. At 150 bps, stock results are negative at all horizons; at 200 bps, stock and fund results are negative at all horizons.
+- Limitations remain: no order-book queue/price-limit priority, no broker-level execution, historical trade cancellations are not reconciled for the full universe, block trades are not incorporated, and corporate-action source validity is not certified. Portfolio results should not be used as evidence of strategy profitability because of current-shortlist bias and severe benchmark underperformance.
+
+### PR #82 merged — bounded InstrumentInfo read-timeout retry
+- PR #82, “Retry transient TSETMC InstrumentInfo read timeouts”, merged after run #144 completed:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/82
+- Merge commit: `faf999ecb2b45a2f27ccf2b53921b7ee4d2cedd7`.
+- PR regression run #? completed successfully: compile passed and 292 deterministic tests passed. The change retries exactly once for a wrapped/read-timeout signature, waits one second, and does not retry DNS/other connection errors. No score weights or entry gates changed.
+- A fresh main-branch regression/full workflow after the merge still needs verification.
+
+### Corrected PR #81 diagnosis and next work
+- PR #81's skip-existing-metadata logic does not reduce requests in this live payload: `marketwatch_codes_sufficient=0`, `skipped_existing_metadata=0`; F3/G3 codes come from InstrumentInfo enrichment, not raw MarketWatch. Preserve this diagnosis and avoid claiming PR #81 solved the metadata-call cost.
+- Next priorities:
+  1. Verify the post-PR #82 main workflow and quote-audit recovery for transient InstrumentInfo timeouts.
+  2. Implement an exact-insCode versioned cache for F3/G3 metadata (7-day TTL candidate), with source timestamp, schema/code validation, exact-ID-only matching, stale/malformed fallback to live lookup, fail-closed unresolved classification, and audit counters/tests. Seed only the 261 reconciled exact-ID mappings; never infer from symbol alone.
+  3. Investigate portfolio benchmark underperformance and high turnover; retain current score gate disabled.
+  4. Improve point-in-time universe and historical cancellation/block-trade/corporate-action verification before any profitability claims.
+  5. Keep scheduled and manual execution, public/free repository, and no paid data dependencies.
