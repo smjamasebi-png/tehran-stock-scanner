@@ -948,3 +948,57 @@ Verified directly against GitHub and the downloaded artifacts:
 4. Prioritize a point-in-time universe and historical trade-status/cancellation
    data audit before describing results as market-wide.
 5. Update this status file with run #135's final verified outcome.
+
+
+## Continuity checkpoint — 2026-12-08 14:25 UTC (PR #76 merged; run #139 underway)
+
+### Current main revision and verified code changes
+- Main HEAD at this checkpoint: `476b738290f8b27e8fc723c1dcc10d71cd0aec16`.
+- PR #76, "Replay dated liquidity-capped staged exits in portfolio cash flows", is merged:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/76
+- The execution audit now records absolute daily share capacity for every staged fill in addition to date, type, price, planned weight and reference-size fill weight.
+- The portfolio simulator replays actual staged sale proceeds on their actual dates. Multiple stages for one symbol/session share one capacity budget; fill capacity is applied to the portfolio's actual sized share count.
+- The modeled round-trip cost is reserved once at entry. Unfilled residual shares are released at entry price on terminal exit, receiving zero credited P&L, preserving the previous conservative convention.
+- Legacy aggregate-return accounting remains as a fallback for records without the complete staged-fill capacity contract.
+- Important modeling limitation: the full modeled round-trip cost is reserved at entry as a timing approximation. This is not a broker-specific fee schedule. No order-book queue priority, price-limit queue, cancellations or broker-level partial fills are simulated.
+
+### Verification after PR #76
+- PR regression run #225:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/48080565997
+  completed successfully. `compileall` passed and the full deterministic suite reported **286 passed in 20.27s**.
+- Main push regression run #226:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/48080846709
+  completed successfully. `compileall` passed and the full deterministic suite reported **286 passed in 11.64s**.
+- PR #76 was not merged until the PR regression suite passed. The first integration run #223 had five failures; those were corrected, and runs #224 and #225 passed.
+
+### Run #135 — dual-CDN probe and backtest
+- Run #135:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/47563322704
+  completed successfully for both scan and backtest jobs.
+- The new health probe returned:
+  - Primary `https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch`: HTTP 200, 2,659,000 bytes, 3,947 MarketWatch rows, valid.
+  - Mirror `https://cdn10.tsetmc.com/api/ClosingPrice/GetMarketWatch`: DNS resolution failure; invalid/unavailable in this run.
+  - Overall probe result was PASS because the primary source was valid. Do not describe the mirror as verified.
+- Backtest processed 90 shortlist instruments, 127,274 trade rows and 7,111 summary rows, with zero data errors.
+- Score governance remained `not_approved`, `entry_review_enabled=false`, and probability calibration `not_performed`.
+- Chronological holdout remained failed at all horizons:
+  - 5 sessions: composite Spearman -0.0326; positive-day fraction 43.96%; technical Spearman -0.0369; technical positive-day fraction 40.66%; top-minus-bottom score-quintile spread -0.7599 pp.
+  - 10 sessions: composite Spearman -0.0409; positive-day fraction 37.36%; technical Spearman -0.0432; technical positive-day fraction 39.56%; spread -1.1668 pp.
+  - 20 sessions: composite Spearman -0.0015; positive-day fraction 49.45%; technical Spearman +0.0035; technical positive-day fraction 47.25%; spread +0.3936 pp.
+- These results are from the pre-PR #76 portfolio engine. Do not treat them as the new staged-cash-flow replay results.
+- Run #135 backtest artifact ID `15952491991`, name `tehran-stock-backtest-reports`, expires 2026-12-19. Scan artifact ID `15951611664`, name `tehran-stock-screener-reports`, expires 2027-03-05.
+
+### Current full end-to-end validation — run #139
+- Merge of PR #76 triggered main full workflow run #139:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/48080846657
+- It is running on main SHA `476b738290f8b27e8fc723c1dcc10d71cd0aec16`.
+- At this checkpoint, scan job `147528156690` has completed setup, dependency installation and the dual-CDN probe; the full scanner step is still running. The backtest job has not yet been reported as started.
+- The probe step's green conclusion is fail-soft; it does not by itself prove both CDNs were valid. Inspect the individual primary/mirror lines after logs are available.
+- Next: poll run #139 through scanner completion, report validation, and backtest completion. Inspect the new portfolio summary/equity curve/trade artifacts, especially cash flows, unfilled residuals, drawdown and benchmark alignment.
+
+### Governance and remaining work
+- Keep the score gate fail-closed. Do not promote candidates to entry review or claim a success probability above 80%; probability calibration has not been performed.
+- Do not tune scoring weights against the failed holdout. Use a later untouched chronological period or a point-in-time full-market universe for new validation.
+- The new cash-flow accounting is technically tested, but its full historical output remains pending until run #139's backtest completes.
+- Historical transaction cancellation reconciliation, block-trade treatment, corporate-action certification, point-in-time universe construction and order-book queue simulation remain limitations.
+- Keep the repository public/free and preserve scheduled plus manual execution. Do not introduce paid APIs or services.
