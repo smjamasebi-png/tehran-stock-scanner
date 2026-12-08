@@ -119,7 +119,7 @@ def get_market_watch(instrument_types=(300,)):
             except (requests.RequestException, ValueError, TypeError) as exc:
                 source_error = exc
                 is_read_timeout = (
-                    isinstance(exc, requests.Timeout)
+                    isinstance(exc, requests.ReadTimeout)
                     or "readtimeout" in str(exc).lower()
                     or "read timed out" in str(exc).lower()
                 )
