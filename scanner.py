@@ -61,8 +61,10 @@ HORIZON_VOLUME_AUDIT_TOP_N = max(0, min(25, int(os.getenv("SCANNER_HORIZON_VOLUM
 VOLUME_AUDIT_MAX_TOTAL = VOLUME_AUDIT_TOP_N + 2 * HORIZON_VOLUME_AUDIT_TOP_N
 # Bound the historical sample to keep the live scan within its runtime budget.
 # The latest-session audit still covers the full configured top-100 shortlist.
+# Historical trade-status reconciliation covers the entire investor-facing
+# top-20 shortlist by default, not only its first half.
 HISTORICAL_VOLUME_AUDIT_TOP_N = max(
-    1, min(20, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_TOP_N", "10")))
+    1, min(20, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_TOP_N", "20")))
 )
 HISTORICAL_VOLUME_AUDIT_SESSIONS = max(
     0, min(3, int(os.getenv("SCANNER_HISTORICAL_VOLUME_AUDIT_SESSIONS", "2")))
