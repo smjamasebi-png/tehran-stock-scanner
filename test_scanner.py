@@ -17,6 +17,12 @@ def test_historical_trade_audit_default_covers_full_top20_shortlist():
     assert scanner.HISTORICAL_VOLUME_AUDIT_TOP_N == 20
     assert scanner.HISTORICAL_VOLUME_AUDIT_SESSIONS == 2
 
+
+
+def test_backtest_stock_universe_default_is_150():
+    """Use the widest supported stock shortlist for research validation by default."""
+    assert scanner.BACKTEST_STOCK_TOP_N == 150
+
 def test_prepare_valid_history_deduplicates_and_excludes_bad_rows():
     raw = pd.DataFrame([
         {"date": 20260101, "close": 100, "last": 100, "high": 105, "low": 95, "volume": 1000},
