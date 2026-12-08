@@ -52,15 +52,23 @@ def apply_liquidity_execution_audit(
     filled_weight = 0.0
     adjusted_return = 0.0
     capacity_by_date = {}
+    daily_capacity_shares_by_date = {}
+    adjusted_fills = []
     for fill in fills:
         date = int(fill.get("date"))
         if date not in capacity_by_date:
             rows = data.index[data["date"].eq(date)].tolist()
             if not rows:
-                capacity_by_date[date] = 0.0
+                daily_capacity_shares_by_date[date] = 0.0
             else:
                 daily_volume = float(data.loc[rows[-1], "volume"] or 0)
-                capacity_by_date[date] = max(0.0, daily_volume * max_daily_participation / position_shares)
+                daily_capacity_shares_by_date[date] = max(
+                    0.0, daily_volume * max_daily_participation
+                )
+            capacity_by_date[date] = (
+                daily_capacity_shares_by_date[date] / position_shares
+            )
+        daily_capacity_shares = daily_capacity_shares_by_date[date]
         available_weight = capacity_by_date[date]
         planned_weight = max(0.0, float(fill.get("weight", 0)))
         actual_weight = min(planned_weight, available_weight)
@@ -69,6 +77,14 @@ def apply_liquidity_execution_audit(
         if price > 0 and actual_weight > 0:
             adjusted_return += actual_weight * sign * (price / entry_price - 1.0) * 100
             filled_weight += actual_weight
+        adjusted_fills.append({
+            "date": date,
+            "kind": str(fill.get("kind") or "staged_exit"),
+            "planned_weight": round(planned_weight, 8),
+            "filled_weight": round(actual_weight if price > 0 else 0.0, 8),
+            "daily_capacity_shares": round(daily_capacity_shares, 8),
+            "price": price if price > 0 else None,
+        })
     return {
         "liquidity_status": "audited",
         "liquidity_adv_shares_20d": round(adv, 2),
@@ -77,6 +93,7 @@ def apply_liquidity_execution_audit(
         "liquidity_position_pct_adv": round(position_adv_fraction * 100, 4),
         "liquidity_fill_ratio_pct": round(min(100.0, filled_weight * 100), 4),
         "liquidity_unfilled_weight_pct": round(max(0.0, 100.0 - filled_weight * 100), 4),
+        "liquidity_adjusted_staged_fills": adjusted_fills,
         "liquidity_adjusted_gross_return_pct": round(adjusted_return, 4),
         "liquidity_assumption": "reference position 1% of prior 20-session ADV; daily fill cap 1% of session volume; unfilled quantity receives zero credited P&L",
     }

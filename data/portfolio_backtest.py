@@ -47,7 +47,8 @@ def _equity(cash: float, positions: dict, date: int, close_by_code: dict) -> tup
         if close is not None and _positive(close):
             position["last_close"] = float(close)
         mark = _positive(position.get("last_close")) or position["entry_price"]
-        market_value += position["shares"] * mark
+        remaining_shares = position.get("remaining_shares", position["shares"])
+        market_value += remaining_shares * mark
     return cash + market_value, market_value
 
 
@@ -172,11 +173,12 @@ def simulate_long_only_portfolio(
         ])),
         "missing_sector_rows": int(eligible["sector"].eq("unknown").sum()),
         "execution_model": (
-            "bullish cash-equity signals only; next-session open entry; staged "
-            "OHLC stop/target exit date; liquidity-adjusted gross return less "
-            "round-trip costs; position capped at 1%-of-ADV reference; no intraday "
-            "queue or price-limit fill simulation; partial staged fills are not "
-            "separately cash-flowed in interim daily marks"
+            "bullish cash-equity signals only; next-session open entry; dated "
+            "liquidity-capped staged fills are replayed as cash flows when the "
+            "absolute daily share-capacity contract is present; full round-trip "
+            "cost reserve is charged at entry; unfilled residual receives entry "
+            "principal only at terminal exit; legacy aggregate-return fallback "
+            "is retained; no intraday queue or price-limit fill simulation"
         ),
         "universe_warning": (
             "Current shortlist only; subject to current-selection and survivorship bias."
@@ -191,6 +193,16 @@ def simulate_long_only_portfolio(
         dates = set(calendar)
         dates.update(candidates["entry_date"].astype(int).tolist())
         dates.update(candidates["staged_exit_date"].astype(int).tolist())
+        for schedule in candidates.get(
+            "liquidity_adjusted_staged_fills", pd.Series(dtype=object)
+        ):
+            if isinstance(schedule, list):
+                dates.update(
+                    fill_date for fill in schedule
+                    if isinstance(fill, dict)
+                    for fill_date in [_date_int(fill.get("date"))]
+                    if fill_date is not None
+                )
         dates = sorted(dates)
         by_entry = {
             int(date): group.to_dict("records")
@@ -205,25 +217,75 @@ def simulate_long_only_portfolio(
         max_open = 0
         turnover_notional = 0.0
         sector_exposure_peak = {}
+        daily_capacity_remaining = {}
 
         for date in dates:
             # Mark open positions using the adjusted daily close.
             _equity(cash, positions, date, close_by_code)
 
-            # Exit positions before accepting same-day new entries.
-            for code in list(positions):
-                position = positions[code]
+            # Replay actual staged fills on their own dates. Daily capacity is
+            # shared by all stages for the same symbol/session, and is applied
+            # to the portfolio's actual share count (not the reference size).
+            for code, position in list(positions.items()):
+                schedule = position.get("staged_fill_schedule")
+                if schedule is not None:
+                    for fill in schedule:
+                        if _date_int(fill.get("date")) != date:
+                            continue
+                        price = _positive(fill.get("price"))
+                        if price is None:
+                            continue
+                        capacity_key = (code, date)
+                        if capacity_key not in daily_capacity_remaining:
+                            daily_capacity_remaining[capacity_key] = max(
+                                0.0, float(fill.get("daily_capacity_shares", 0.0) or 0.0)
+                            )
+                        planned_weight = max(
+                            0.0, float(fill.get("planned_weight", 0.0) or 0.0)
+                        )
+                        planned_shares = position["shares"] * planned_weight
+                        filled_shares = min(
+                            planned_shares,
+                            daily_capacity_remaining[capacity_key],
+                            position["remaining_shares"],
+                        )
+                        if filled_shares <= 0:
+                            continue
+                        proceeds = filled_shares * price
+                        cash += proceeds
+                        position["remaining_shares"] -= filled_shares
+                        position["realized_exit_proceeds"] += proceeds
+                        position["filled_exit_shares"] += filled_shares
+                        daily_capacity_remaining[capacity_key] -= filled_shares
+                        turnover_notional += proceeds
+
                 if int(position["exit_date"]) != date:
                     continue
-                net_return = float(position["net_return_pct"])
-                exit_value = position["notional"] * (1.0 + net_return / 100.0)
-                cash += exit_value
-                turnover_notional += position["notional"] + exit_value
+                if schedule is not None:
+                    # Unfilled shares are conservatively released at entry price:
+                    # no profit or loss is credited for an unfilled exit order.
+                    residual_shares = max(0.0, position["remaining_shares"])
+                    residual_value = residual_shares * position["entry_price"]
+                    cash += residual_value
+                    position["remaining_shares"] = 0.0
+                    exit_value = position["realized_exit_proceeds"] + residual_value
+                    net_pnl = exit_value - position["notional"] - position["cost_reserve"]
+                    net_return = (
+                        net_pnl / position["notional"] * 100.0
+                        if position["notional"] > 0 else 0.0
+                    )
+                    turnover_notional += position["notional"]
+                else:
+                    net_return = float(position["net_return_pct"])
+                    exit_value = position["notional"] * (1.0 + net_return / 100.0)
+                    cash += exit_value
+                    net_pnl = exit_value - position["notional"]
+                    turnover_notional += position["notional"] + exit_value
                 row = {
                     **position,
                     "actual_exit_date": date,
                     "exit_value": round(exit_value, 2),
-                    "net_pnl": round(exit_value - position["notional"], 2),
+                    "net_pnl": round(net_pnl, 2),
                     "net_return_pct": round(net_return, 4),
                     "status": "closed",
                 }
@@ -249,10 +311,22 @@ def simulate_long_only_portfolio(
                 risk_budget = equity * risk_per_trade_pct
                 risk_shares = risk_budget / risk_per_share
                 position_cap_shares = equity * max_position_pct / entry
-                cash_shares = cash / entry
+                schedule = candidate.get("liquidity_adjusted_staged_fills")
+                has_staged_contract = (
+                    isinstance(schedule, list)
+                    and bool(schedule)
+                    and all(
+                        isinstance(fill, dict)
+                        and _date_int(fill.get("date")) is not None
+                        and "daily_capacity_shares" in fill
+                        for fill in schedule
+                    )
+                )
+                cost_rate = float(candidate["round_trip_cost_bps"]) / 10000.0
+                cash_shares = cash / (entry * (1.0 + cost_rate)) if has_staged_contract else cash / entry
                 sector = str(candidate.get("sector") or "unknown")
                 sector_value = sum(
-                    p["shares"] * (_positive(p.get("last_close")) or p["entry_price"])
+                    p.get("remaining_shares", p["shares"]) * (_positive(p.get("last_close")) or p["entry_price"])
                     for p in positions.values() if p["sector"] == sector
                 )
                 sector_capacity = max(0.0, equity * sector_cap_pct - sector_value) / entry
@@ -264,7 +338,8 @@ def simulate_long_only_portfolio(
                 if notional < 1:
                     skipped["position_too_small"] += 1
                     continue
-                cash -= notional
+                cost_reserve = notional * cost_rate if has_staged_contract else 0.0
+                cash -= notional + cost_reserve
                 raw_net_return = (
                     float(candidate["liquidity_adjusted_gross_return_pct"])
                     - float(candidate["round_trip_cost_bps"]) / 100.0
@@ -279,8 +354,13 @@ def simulate_long_only_portfolio(
                     "exit_date": int(candidate["staged_exit_date"]),
                     "entry_price": entry,
                     "shares": float(shares),
+                    "remaining_shares": float(shares),
                     "notional": float(notional),
                     "net_return_pct": net_return,
+                    "staged_fill_schedule": schedule if has_staged_contract else None,
+                    "cost_reserve": float(cost_reserve),
+                    "realized_exit_proceeds": 0.0,
+                    "filled_exit_shares": 0.0,
                     "net_return_floor_applied": bool(raw_net_return < -100.0),
                     "risk_per_share": float(risk_per_share),
                     "risk_budget": float(risk_budget),
@@ -294,7 +374,7 @@ def simulate_long_only_portfolio(
             sector_values = {}
             for position in positions.values():
                 sector_values[position["sector"]] = sector_values.get(position["sector"], 0.0) + (
-                    position["shares"] * (position.get("last_close") or position["entry_price"])
+                    position.get("remaining_shares", position["shares"]) * (position.get("last_close") or position["entry_price"])
                 )
             for sector, value in sector_values.items():
                 sector_exposure_peak[sector] = max(
@@ -445,9 +525,10 @@ def simulate_long_only_portfolio(
             ),
             "benchmark_metrics": benchmark_metrics,
             "limitations": (
-                "Close-to-close mark-to-market; staged final exit return applied on final exit date; "
-                "partial staged fills are not separately cash-flowed in interim marks; "
-                "no price-limit queue simulation; current-shortlist bias."
+                "Daily close mark-to-market; dated staged cash flows used only when "
+                "absolute daily share-capacity records are present; round-trip costs "
+                "reserved at entry; unfilled residual receives entry-price principal "
+                "at terminal exit; no price-limit queue simulation; current-shortlist bias."
             ),
         })
         if not curve_frame.empty:
