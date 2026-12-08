@@ -72,7 +72,7 @@ def _load_verified_cache(cache_path: Path | None, ttl_days: int, now: datetime):
     return valid, expired, len(records)
 
 
-def _save_verified_cache(cache_path: Path | None, records: dict, now: datetime) -> int:
+def _save_verified_cache(cache_path: Path | None, records: dict, now: datetime, ttl_days: int) -> int:
     """Atomically persist only exact-code records with usable classification metadata."""
     if cache_path is None:
         return 0
@@ -94,7 +94,7 @@ def _save_verified_cache(cache_path: Path | None, records: dict, now: datetime) 
     payload = {
         "schema_version": CACHE_VERSION,
         "updated_at_utc": now.isoformat(),
-        "cache_ttl_days": DEFAULT_CACHE_TTL_DAYS,
+        "cache_ttl_days": ttl_days,
         "identity_key": "exact_tsetmc_insCode",
         "records": retained,
     }
@@ -246,7 +246,7 @@ def enrich_market3_metadata(
                     "error": status.removeprefix("error:"),
                 })
 
-    audit["cache_records_saved"] = _save_verified_cache(cache_file, updated_records, now)
+    audit["cache_records_saved"] = _save_verified_cache(cache_file, updated_records, now, cache_ttl_days)
     total_targets = len(targets) + audit["cache_hits"]
     if total_targets:
         audit["status"] = (
