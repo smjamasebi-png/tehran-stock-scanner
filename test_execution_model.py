@@ -52,3 +52,4 @@ def test_liquidity_audit_returns_each_actual_fill_for_cashflow_replay():
     assert [row["planned_weight"] for row in fills] == [0.4, 0.3, 0.3]
     assert fills[0]["date"] == 20250121
     assert fills[0]["price"] == 104.0
+    assert fills[0]["daily_capacity_shares"] == 1000.0
