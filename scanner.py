@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from data.market_data import get_market_watch, get_daily_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
+from data.market_data import get_market_watch, get_daily_history, get_index_history, get_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
 from data.benchmark import BENCHMARK_INSTRUMENTS
 from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history, audit_trade_sessions
@@ -1399,7 +1399,7 @@ def main():
     for benchmark_name, benchmark_code in BENCHMARK_INSTRUMENTS.items():
         print(f"BENCHMARK_START: {benchmark_name}", flush=True)
         try:
-            benchmark_raw = get_daily_history(benchmark_code, pause=0, preserve_invalid=True)
+            benchmark_raw = get_index_history(benchmark_code)
             if not benchmark_raw.empty and {"date", "close"}.issubset(benchmark_raw.columns):
                 benchmark_frame = benchmark_raw[["date", "close"]].copy()
                 benchmark_frame["date"] = pd.to_numeric(benchmark_frame["date"], errors="coerce")
