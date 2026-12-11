@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "last_updated_utc": "2026-12-03T14:43:15.205272+00:00",
-  "latest_run_id": "47126866100",
-  "records": 7,
+  "last_updated_utc": "2026-12-11T07:16:37.862486+00:00",
+  "latest_run_id": "48733172213",
+  "records": 8,
   "segments": 1,
-  "archive_bytes": 605376
+  "archive_bytes": 695406
 }
