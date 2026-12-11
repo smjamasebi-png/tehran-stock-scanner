@@ -65,9 +65,9 @@ BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Accept": "application/json",
-    # Diagnostic safeguard: bypass urllib3 native gzip/deflate decompression.
-    # The latest crash occurred in urllib3.response decompress() while reading
-    # a TSETMC daily-history response, not inside pandas/NumPy.
+    # Diagnostic safeguard: request an uncompressed response to reduce one
+    # possible native decoding path. This is not a proven root-cause fix:
+    # the captured SIGSEGV stack showed pandas reset_index/nanops frames.
     "Accept-Encoding": "identity",
 }
 
