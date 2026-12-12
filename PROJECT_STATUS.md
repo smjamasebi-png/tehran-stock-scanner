@@ -1617,3 +1617,31 @@ regression workflow completed successfully.
      validation).
   5. Preserve manual scanner dispatch, twice-daily schedule, 30-minute
      scanner-step timeout, no-overlap scan concurrency, and free-only usage.
+
+
+## 2026-12-13 follow-up — PR #99 isolates walk-forward backtest
+
+- PR #99 merged to main as `bcc16c26acedd0dfff821869259d29707735c8e8`.
+- Root cause in run #161: the core scan and universe validation succeeded, and
+  the optional investor PDF workflow succeeded. The overall scan workflow was
+  marked failed only because the attached 50-minute historical backtest step
+  timed out after processing 150 of 165 shortlist instruments.
+- The previous workflow-level concurrency group covered scan plus backtest,
+  so this unrelated long backtest held the next scheduled/manual scan queue.
+- Removed the backtest job from `.github/workflows/main.yml`. The core scan
+  now queues `.github/workflows/backtest-report.yml` after the shortlist
+  artifact is uploaded. Queue/dispatch errors are warning-only and do not
+  invalidate the live scan.
+- Added a standalone manually rerunnable backtest workflow taking the exact
+  completed scanner `run_id`; it downloads that run's artifact, uses a
+  separate `tehran-stock-backtest` concurrency group, retains periodic
+  checkpoints, uploads results even on timeout, and has a 65-minute step /
+  75-minute job timeout.
+- The live scanner's own no-overlap concurrency remains unchanged. Investor
+  PDF is still a separate workflow. Thus the scanner, PDF report, and
+  historical backtest now have independent failure/runtime boundaries.
+- Main regression run #316 (`49030203076`) and post-merge scanner run #162
+  (`49030203032`) were started on the merge SHA; results pending at checkpoint.
+- Next: verify run #162's core scan success, confirm it queues both optional
+  report workflows, check the separate backtest can finish all 165 instruments
+  within the extended budget, and confirm the regression suite passes.
