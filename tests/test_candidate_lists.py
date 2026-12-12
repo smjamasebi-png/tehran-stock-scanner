@@ -28,7 +28,7 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         horizon_plans = {"short_term_1_2w": {"support_20": 100}, "medium_term_3_6m": {"support_120": 80}}
 
         row = {
-            "symbol": "TEST", "ins_code": "123", "close": 1500,
+            "symbol": "TEST", "ins_code": "123", "close": 4540,
             "score": 82, "composite_score": 86, "composite_coverage_pct": 90,
             "available_points": 100, "rating": "strong",
             "signal_quality_score": 90, "signal_quality_label": "high_heuristic",
