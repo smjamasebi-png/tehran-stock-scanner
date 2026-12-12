@@ -22,6 +22,8 @@ def select_top_candidates(summary: dict, limit: int = 20) -> list[dict]:
     lists = candidate_lists.get("lists", {}) if isinstance(candidate_lists, dict) else {}
     candidates = lists.get("top_20_stocks", []) if isinstance(lists, dict) else []
     selected: list[dict] = []
+    if int(limit) <= 0:
+        return selected
     seen: set[str] = set()
     for candidate in candidates if isinstance(candidates, list) else []:
         if not isinstance(candidate, dict):
