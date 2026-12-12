@@ -8,6 +8,7 @@ point-in-time constituents are not reconstructed by this job.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import time
@@ -154,50 +155,82 @@ def score_symbol_history(
     return rows, audit
 
 
-def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
-    """Compare MarketWatch market=0 against exchange-specific filters."""
+def summarize_market_filter_payloads(
+    payloads: dict[int, list[dict]],
+    source_metadata: dict[int, dict] | None = None,
+) -> dict:
+    """Compare requested MarketWatch filters at both stock-code and full-payload level."""
     summaries = {}
     code_sets = {}
+    payload_hashes = {}
+    codes_by_type = {}
+
+    def normalize_ins_code(value):
+        if value is None or pd.isna(value):
+            return None
+        # Preserve long TSETMC insCodes as strings before any float cast;
+        # IEEE-754 floats cannot exactly represent all 17-18 digit IDs.
+        text = str(value).strip()
+        if text.isdigit():
+            return text
+        try:
+            numeric = float(value)
+            if math.isfinite(numeric) and numeric.is_integer():
+                return str(int(numeric))
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return None
+
     for market_filter, rows in payloads.items():
         frame = pd.DataFrame(rows or [], dtype=object)
         if frame.empty:
             summaries[str(market_filter)] = {
                 "status": "empty", "row_count": 0, "common_stock_rows": 0,
                 "unique_common_stock_codes": 0, "flow_distribution": {},
+                "instrument_type_distribution": {}, "unique_codes_by_instrument_type": {},
+                "full_payload_sha256": hashlib.sha256(b"").hexdigest(),
             }
             code_sets[market_filter] = set()
+            payload_hashes[market_filter] = hashlib.sha256(b"").hexdigest()
+            codes_by_type[market_filter] = {}
             continue
+
         yval_column = "yVal" if "yVal" in frame.columns else "yval" if "yval" in frame.columns else None
         if yval_column is None or "insCode" not in frame.columns:
             summaries[str(market_filter)] = {
                 "status": "invalid_schema", "row_count": int(len(frame)),
                 "common_stock_rows": 0, "unique_common_stock_codes": 0,
-                "flow_distribution": {},
+                "flow_distribution": {}, "instrument_type_distribution": {},
+                "unique_codes_by_instrument_type": {},
             }
             code_sets[market_filter] = set()
+            codes_by_type[market_filter] = {}
             continue
+
+        # Hash sorted complete rows so payload order does not create false differences.
+        row_signatures = sorted(
+            json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+            for row in rows if isinstance(row, dict)
+        )
+        payload_hash = hashlib.sha256("\n".join(row_signatures).encode("utf-8")).hexdigest()
+        payload_hashes[market_filter] = payload_hash
+
         yval = pd.to_numeric(frame[yval_column], errors="coerce")
         common = frame.loc[yval.eq(300)].copy()
-        def normalize_ins_code(value):
-            if value is None or pd.isna(value):
-                return None
-            # Preserve long TSETMC insCodes as strings before any float cast;
-            # IEEE-754 floats cannot exactly represent all 17-18 digit IDs.
-            text = str(value).strip()
-            if text.isdigit():
-                return text
-            try:
-                numeric = float(value)
-                if math.isfinite(numeric) and numeric.is_integer():
-                    return str(int(numeric))
-            except (TypeError, ValueError, OverflowError):
-                pass
-            return None
-
-        codes = {
+        common_codes = {
             code for code in common["insCode"].map(normalize_ins_code).tolist()
             if code is not None
         }
+        type_distribution = {
+            str(key): int(value)
+            for key, value in yval.value_counts(dropna=False).items()
+        }
+        typed_codes = {}
+        for type_value in sorted(yval.dropna().unique().tolist()):
+            subset = frame.loc[yval.eq(type_value), "insCode"]
+            typed_codes[str(int(type_value))] = len({
+                code for code in subset.map(normalize_ins_code).tolist() if code is not None
+            })
         flow_distribution = (
             common["flow"].astype(str).value_counts(dropna=False).to_dict()
             if "flow" in common.columns else {}
@@ -205,16 +238,20 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         summaries[str(market_filter)] = {
             "status": "available",
             "row_count": int(len(frame)),
+            "full_payload_sha256": payload_hash,
             "common_stock_rows": int(len(common)),
-            "unique_common_stock_codes": int(len(codes)),
-            "duplicate_common_stock_codes": int(len(common) - len(codes)),
+            "unique_common_stock_codes": int(len(common_codes)),
+            "duplicate_common_stock_codes": int(len(common) - len(common_codes)),
+            "instrument_type_distribution": type_distribution,
+            "unique_codes_by_instrument_type": typed_codes,
             "flow_distribution": {str(k): int(v) for k, v in flow_distribution.items()},
             "market_group_distribution": (
                 common["cgrValCot"].astype(str).value_counts(dropna=False).to_dict()
                 if "cgrValCot" in common.columns else {}
             ),
         }
-        code_sets[market_filter] = codes
+        code_sets[market_filter] = common_codes
+        codes_by_type[market_filter] = typed_codes
 
     baseline = code_sets.get(0, set())
     extras = {
@@ -231,6 +268,10 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         all_requested_filters_available
         and all(code_sets.get(market) == code_sets.get(0) for market in requested_filters[1:])
     )
+    all_requested_payloads_identical = (
+        all_requested_filters_available
+        and all(payload_hashes.get(market) == payload_hashes.get(0) for market in requested_filters[1:])
+    )
     if not all_requested_filters_available:
         comparison_semantics = "incomplete_filter_coverage"
         interpretation = (
@@ -239,12 +280,19 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         )
     elif all_requested_filters_identical:
         comparison_semantics = "inconclusive_identical_code_sets"
-        interpretation = (
-            "All requested filters returned identical common-stock code sets. "
-            "The audit completed, but identical results cannot establish that the "
-            "market parameter is honored or that other markets are covered; verify "
-            "endpoint semantics before claiming full-market coverage."
-        )
+        if all_requested_payloads_identical:
+            interpretation = (
+                "All requested filters returned byte-content-equivalent normalized row payloads "
+                "and identical common-stock code sets. The audit cannot establish that the "
+                "market parameter is honored or that other markets are covered; verify endpoint "
+                "semantics before claiming full-market coverage."
+            )
+        else:
+            interpretation = (
+                "All requested filters returned identical common-stock code sets, but their "
+                "full payloads differ. Inspect instrument-type distributions and payload hashes; "
+                "these differences do not prove additional regular common-stock coverage."
+            )
     else:
         comparison_semantics = "distinct_code_sets_observed"
         interpretation = (
@@ -256,8 +304,12 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         "status": "complete" if all_requested_filters_available else "partial",
         "all_requested_filters_available": all_requested_filters_available,
         "all_requested_filters_identical_common_stock_sets": all_requested_filters_identical,
+        "all_requested_full_payloads_identical": all_requested_payloads_identical,
         "market_filter_comparison_semantics": comparison_semantics,
         "filters": summaries,
+        "source_metadata": {
+            str(key): value for key, value in (source_metadata or {}).items()
+        },
         "market_specific_codes_missing_from_market_zero": {
             market: {"count": len(codes), "sample": codes[:30], "codes": codes}
             for market, codes in extras.items()
@@ -275,6 +327,7 @@ def fetch_market_filter_audit() -> dict:
     from data.market_data import BASE_URL, MIRROR_BASE_URL, _http_get
 
     payloads: dict[int, list[dict]] = {}
+    source_metadata: dict[int, dict] = {}
     errors = []
     for market_filter in (0, 1, 2, 4):
         params = {
@@ -303,6 +356,13 @@ def fetch_market_filter_audit() -> dict:
                 candidate = payload.get("marketwatch", []) if isinstance(payload, dict) else []
                 if isinstance(candidate, list) and candidate:
                     rows = candidate
+                    source_metadata[market_filter] = {
+                        "requested_market_parameter": market_filter,
+                        "source": source_name,
+                        "http_status": int(response.status_code),
+                        "response_url": str(getattr(response, "url", "") or ""),
+                        "row_count": len(candidate),
+                    }
                     break
             except Exception as exc:
                 errors.append({
@@ -312,7 +372,7 @@ def fetch_market_filter_audit() -> dict:
                 })
         if rows is not None:
             payloads[market_filter] = rows
-    summary = summarize_market_filter_payloads(payloads)
+    summary = summarize_market_filter_payloads(payloads, source_metadata=source_metadata)
     requested = [0, 1, 2, 4]
     summary["status"] = "complete" if all(key in payloads for key in requested) else "partial"
     summary["missing_filters"] = [key for key in requested if key not in payloads]

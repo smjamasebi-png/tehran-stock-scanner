@@ -109,6 +109,38 @@ class UniverseValidationTests(unittest.TestCase):
             "inconclusive_identical_code_sets",
         )
         self.assertIn("cannot establish", result["interpretation"])
+        self.assertTrue(result["all_requested_full_payloads_identical"])
+        self.assertEqual(
+            result["filters"]["0"]["instrument_type_distribution"],
+            {"300": 2},
+        )
+
+    def test_identical_common_stock_sets_still_report_other_type_payload_differences(self):
+        base = [{"insCode": "100", "yVal": 300, "flow": 1}]
+        payloads = {
+            0: base,
+            1: base,
+            2: base + [{"insCode": "301", "yVal": 301, "flow": 2}],
+            4: base,
+        }
+        result = validation.summarize_market_filter_payloads(payloads)
+        self.assertTrue(result["all_requested_filters_identical_common_stock_sets"])
+        self.assertFalse(result["all_requested_full_payloads_identical"])
+        self.assertEqual(
+            result["filters"]["2"]["instrument_type_distribution"],
+            {"300": 1, "301": 1},
+        )
+        self.assertIn("full payloads differ", result["interpretation"])
+
+    def test_source_metadata_is_preserved_per_market_filter(self):
+        result = validation.summarize_market_filter_payloads(
+            {0: [{"insCode": "100", "yVal": 300}]},
+            source_metadata={0: {"source": "cdn.tsetmc.com", "http_status": 200}},
+        )
+        self.assertEqual(
+            result["source_metadata"]["0"]["source"],
+            "cdn.tsetmc.com",
+        )
 
     def test_market_filter_audit_preserves_long_instrument_codes_exactly(self):
         long_code = 12345678901234567
