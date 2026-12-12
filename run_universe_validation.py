@@ -1,0 +1,352 @@
+"""Independent current-universe technical-score validation.
+
+This diagnostic evaluates the same bullish technical score across every
+regular common stock in the latest scanner snapshot, rather than only the
+latest top-150 shortlist. It is still survivorship-biased: historical
+point-in-time constituents are not reconstructed by this job.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from data.backtest_validation import chronological_holdout_validation
+from data.historical_analysis import apply_inferred_price_adjustments
+from data.indicators import calculate_indicators
+from data.market_data import get_corporate_action_events, get_daily_history
+from data.scoring import add_volume_average, score_latest_signal
+
+REPORT_DIR = Path("reports")
+REQUIRED_HISTORY_COLUMNS = ("date", "open", "high", "low", "close", "volume")
+DEFAULT_HORIZONS = (5, 10, 20)
+
+
+def prepare_validation_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Normalize daily OHLCV and exclude structurally invalid bars."""
+    if raw is None or raw.empty:
+        return pd.DataFrame(), {"input_rows": 0, "usable_rows": 0}
+    data = raw.copy()
+    missing = [column for column in REQUIRED_HISTORY_COLUMNS if column not in data.columns]
+    if missing:
+        return pd.DataFrame(), {
+            "input_rows": int(len(data)), "usable_rows": 0,
+            "status": "missing_columns", "missing_columns": missing,
+        }
+    for column in REQUIRED_HISTORY_COLUMNS:
+        data[column] = pd.to_numeric(data[column], errors="coerce")
+    input_rows = int(len(data))
+    data = data.dropna(subset=list(REQUIRED_HISTORY_COLUMNS))
+    data = data[
+        (data["date"] > 0)
+        & (data["open"] > 0)
+        & (data["high"] > 0)
+        & (data["low"] > 0)
+        & (data["close"] > 0)
+        & (data["volume"] > 0)
+        & (data["high"] >= data["low"])
+        & data["open"].between(data["low"], data["high"])
+    ]
+    close_outside_range = int((~data["close"].between(data["low"], data["high"])).sum())
+    data = (
+        data.sort_values("date")
+        .drop_duplicates("date", keep="last")
+        .reset_index(drop=True)
+    )
+    return data, {
+        "input_rows": input_rows,
+        "usable_rows": int(len(data)),
+        "close_outside_high_low_rows": close_outside_range,
+        "status": "usable" if not data.empty else "no_usable_rows",
+    }
+
+
+def score_symbol_history(
+    history: pd.DataFrame,
+    symbol: str,
+    ins_code: str,
+    *,
+    min_history: int = 120,
+    horizons: tuple[int, ...] = DEFAULT_HORIZONS,
+    round_trip_cost_bps: float = 100.0,
+) -> tuple[list[dict], dict]:
+    """Score each historical date using causal indicators, then measure long returns.
+
+    calculate_indicators uses trailing rolling/EMA values. The scorer receives
+    only the single already-computed row for that signal date; it never receives
+    future OHLCV rows. Entries are next-session open, exits are N-session close.
+    """
+    data, audit = prepare_validation_history(history)
+    if len(data) < min_history + max(horizons):
+        audit["status"] = "insufficient_history"
+        audit["minimum_required_rows"] = int(min_history + max(horizons))
+        return [], audit
+
+    try:
+        indicators = add_volume_average(calculate_indicators(data))
+    except Exception as exc:
+        audit.update({
+            "status": "indicator_error",
+            "error": f"{type(exc).__name__}: {exc}",
+        })
+        return [], audit
+
+    rows: list[dict] = []
+    skipped_scores = 0
+    for signal_idx in range(min_history - 1, len(data) - max(horizons)):
+        signal_row = indicators.iloc[[signal_idx]]
+        try:
+            score = score_latest_signal(signal_row)
+        except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
+            skipped_scores += 1
+            continue
+        if not score.get("ready") or score.get("score") is None:
+            skipped_scores += 1
+            continue
+
+        entry_idx = signal_idx + 1
+        entry_open = float(data.iloc[entry_idx]["open"])
+        if not math.isfinite(entry_open) or entry_open <= 0:
+            continue
+        signal_date = int(data.iloc[signal_idx]["date"])
+        entry_date = int(data.iloc[entry_idx]["date"])
+        technical_score = float(score["score"])
+
+        for horizon in horizons:
+            exit_idx = entry_idx + int(horizon) - 1
+            if exit_idx >= len(data):
+                continue
+            exit_close = float(data.iloc[exit_idx]["close"])
+            if not math.isfinite(exit_close) or exit_close <= 0:
+                continue
+            gross_return = (exit_close / entry_open - 1.0) * 100.0
+            net_return = gross_return - float(round_trip_cost_bps) / 100.0
+            rows.append({
+                "symbol": str(symbol),
+                "ins_code": str(ins_code),
+                "signal_date": signal_date,
+                "entry_date": entry_date,
+                "exit_date": int(data.iloc[exit_idx]["date"]),
+                "horizon_sessions": int(horizon),
+                "entry_open": entry_open,
+                "exit_close": exit_close,
+                "technical_score": technical_score,
+                # The shared validator expects a generic score field. This
+                # alias is explicit: this run tests the technical score only.
+                "composite_score": technical_score,
+                "net_return_pct": round(net_return, 6),
+                "round_trip_cost_bps": float(round_trip_cost_bps),
+                "score_coverage_pct": float(score.get("available_points", 0)),
+            })
+
+    audit.update({
+        "status": "completed",
+        "scored_signal_dates": int(len({row["signal_date"] for row in rows})),
+        "trade_observations": int(len(rows)),
+        "skipped_or_unready_scores": int(skipped_scores),
+        "score_under_test": "technical_score",
+        "lookahead_policy": "causal trailing indicators through signal_date; next-session open; N-session close",
+    })
+    return rows, audit
+
+
+def run_universe_validation(
+    *,
+    lookback: int = 500,
+    min_history: int = 120,
+    round_trip_cost_bps: float = 100.0,
+    max_symbols: int = 0,
+) -> dict:
+    universe_path = REPORT_DIR / "regular_common_stocks.csv"
+    if not universe_path.is_file():
+        raise FileNotFoundError(
+            "regular_common_stocks.csv is required; refusing to substitute the top shortlist."
+        )
+    universe = pd.read_csv(universe_path, dtype={"symbol": "string", "ins_code": "string"})
+    if not {"symbol", "ins_code"}.issubset(universe.columns):
+        raise ValueError("regular_common_stocks.csv must contain symbol and ins_code")
+    universe = universe.dropna(subset=["symbol", "ins_code"]).copy()
+    universe["ins_code"] = universe["ins_code"].astype(str).str.strip()
+    universe["symbol"] = universe["symbol"].astype(str).str.strip()
+    universe = universe[
+        universe["ins_code"].str.fullmatch(r"\d+")
+        & universe["symbol"].ne("")
+    ].drop_duplicates("ins_code", keep="first")
+    if max_symbols > 0:
+        universe = universe.head(max_symbols)
+    instruments = universe[["symbol", "ins_code"]].to_dict("records")
+
+    try:
+        corporate_snapshot = get_corporate_action_events()
+    except Exception as exc:
+        corporate_snapshot = {
+            "status": "unavailable",
+            "events_by_ins_code": {},
+            "errors": [f"{type(exc).__name__}: {exc}"],
+        }
+    event_index = corporate_snapshot.get("events_by_ins_code", {}) or {}
+
+    all_rows: list[dict] = []
+    instrument_audits: list[dict] = []
+    errors: list[dict] = []
+    started = time.perf_counter()
+    for index, item in enumerate(instruments, start=1):
+        symbol, code = item["symbol"], item["ins_code"]
+        try:
+            raw = get_daily_history(code, pause=0, preserve_invalid=True)
+            if raw is None or raw.empty:
+                instrument_audits.append({
+                    "symbol": symbol, "ins_code": code, "status": "missing_history",
+                    "input_rows": 0,
+                })
+                continue
+            raw = raw.tail(lookback).reset_index(drop=True)
+            adjusted, adjustment_audit = apply_inferred_price_adjustments(
+                raw, event_index.get(code, {})
+            )
+            rows, history_audit = score_symbol_history(
+                adjusted, symbol, code,
+                min_history=min_history,
+                round_trip_cost_bps=round_trip_cost_bps,
+            )
+            all_rows.extend(rows)
+            instrument_audits.append({
+                "symbol": symbol,
+                "ins_code": code,
+                **history_audit,
+                "adjustment_status": adjustment_audit.get("status"),
+                "adjustment_verification_status": adjustment_audit.get(
+                    "adjustment_verification_status", "unavailable"
+                ),
+                "adjustment_event_count": adjustment_audit.get("event_count", 0),
+            })
+        except Exception as exc:
+            errors.append({
+                "symbol": symbol,
+                "ins_code": code,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            instrument_audits.append({
+                "symbol": symbol, "ins_code": code, "status": "error",
+            })
+        if index % 20 == 0 or index == len(instruments):
+            print(
+                "UNIVERSE_VALIDATION_PROGRESS: "
+                + json.dumps({
+                    "processed": index,
+                    "total": len(instruments),
+                    "trade_observations": len(all_rows),
+                    "errors": len(errors),
+                    "elapsed_seconds": round(time.perf_counter() - started, 1),
+                }, ensure_ascii=False),
+                flush=True,
+            )
+
+    trades = pd.DataFrame(all_rows)
+    if trades.empty:
+        validation = {
+            "status": "no_valid_observations",
+            "summary": [], "score_buckets": [],
+            "audit": {"input_rows": 0, "embargo_verified": False},
+        }
+    else:
+        validation = chronological_holdout_validation(trades)
+
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    trades_path = REPORT_DIR / "technical_universe_validation_trades.csv"
+    summary_path = REPORT_DIR / "technical_universe_validation_summary.csv"
+    buckets_path = REPORT_DIR / "technical_universe_validation_buckets.csv"
+    audits_path = REPORT_DIR / "technical_universe_validation_instrument_audit.csv"
+    report_path = REPORT_DIR / "technical_universe_validation.json"
+
+    trades.to_csv(trades_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(validation.get("summary", [])).to_csv(
+        summary_path, index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(validation.get("score_buckets", [])).to_csv(
+        buckets_path, index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(instrument_audits).to_csv(
+        audits_path, index=False, encoding="utf-8-sig"
+    )
+
+    completed = sum(row.get("status") == "completed" for row in instrument_audits)
+    report = {
+        "status": validation.get("status"),
+        "score_under_test": "bullish_technical_strength_score",
+        "universe_source": universe_path.name,
+        "universe_scope": "all regular common stocks in the latest MarketWatch snapshot",
+        "universe_count": len(instruments),
+        "instruments_with_completed_history": int(completed),
+        "instruments_with_errors": len(errors),
+        "trade_observations": int(len(trades)),
+        "unique_signal_dates": int(trades["signal_date"].nunique()) if not trades.empty else 0,
+        "holdout_validation": validation,
+        "corporate_action_feed_status": corporate_snapshot.get("status", "unavailable"),
+        "corporate_action_adjustments": "provider events/reference-price inference; unverified, not exchange-certified",
+        "point_in_time_universe": False,
+        "survivorship_bias": "present: current constituents are tested historically; delisted/past constituents are not reconstructed",
+        "shortlist_selection_bias": "reduced: all regular current common stocks are included, not only the top-150 shortlist",
+        "errors": errors,
+        "instrument_audit_file": audits_path.name,
+        "files": {
+            "trades": trades_path.name,
+            "summary": summary_path.name,
+            "buckets": buckets_path.name,
+            "instrument_audit": audits_path.name,
+            "report": report_path.name,
+        },
+        "elapsed_seconds": round(time.perf_counter() - started, 2),
+        "interpretation": (
+            "Independent full-current-universe diagnostic only. It does not establish a point-in-time unbiased backtest, "
+            "probability calibration, or strategy profitability. Keep entry review disabled unless separate governance passes."
+        ),
+    }
+    report_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
+    print(
+        "TECHNICAL_UNIVERSE_VALIDATION: "
+        + json.dumps({
+            "status": report["status"],
+            "universe_count": report["universe_count"],
+            "completed": report["instruments_with_completed_history"],
+            "observations": report["trade_observations"],
+            "holdout": validation.get("summary", []),
+            "point_in_time_universe": False,
+            "survivorship_bias": "present",
+        }, ensure_ascii=False),
+        flush=True,
+    )
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--lookback", type=int, default=500)
+    parser.add_argument("--min-history", type=int, default=120)
+    parser.add_argument("--cost-bps", type=float, default=100.0)
+    parser.add_argument("--max-symbols", type=int, default=0,
+                        help="Test-only cap; zero means every regular common stock.")
+    args = parser.parse_args()
+    if args.lookback < args.min_history + max(DEFAULT_HORIZONS):
+        raise SystemExit("lookback must exceed min-history plus the maximum horizon")
+    if args.max_symbols < 0:
+        raise SystemExit("max-symbols cannot be negative")
+    if not math.isfinite(args.cost_bps) or args.cost_bps < 0:
+        raise SystemExit("cost-bps must be finite and non-negative")
+    run_universe_validation(
+        lookback=args.lookback,
+        min_history=args.min_history,
+        round_trip_cost_bps=args.cost_bps,
+        max_symbols=args.max_symbols,
+    )
+
+
+if __name__ == "__main__":
+    main()
