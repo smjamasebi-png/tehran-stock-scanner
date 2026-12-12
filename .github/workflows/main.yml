@@ -13,8 +13,10 @@ on:
       - '.github/workflows/main.yml'
   workflow_dispatch:
   # Tehran market trading days: Saturday through Wednesday.
-  # GitHub cron is UTC; 09:15 UTC = 12:45 Tehran time.
+  # GitHub cron is UTC: 07:30 = 11:00 Tehran (intraday), 09:15 = 12:45 Tehran (after close).
+  # The shared concurrency queue prevents overlapping full scans; manual dispatch remains enabled.
   schedule:
+    - cron: '30 7 * * 0-3,6'
     - cron: '15 9 * * 0-3,6'
 
 # A scheduled scan and a manual scan share one queue.
