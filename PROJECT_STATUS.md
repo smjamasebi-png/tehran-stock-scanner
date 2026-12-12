@@ -1527,3 +1527,26 @@ regression workflow completed successfully.
   behind it. The #158 run was superseded while pending by the newer commit;
   do not start extra runs.
 
+
+
+## 2026-12-12 point-in-time archive metadata fix — PR #97 merged
+
+- PR #97 merge commit: `51258f7e999836ea8a057f4a9b587a7ef6cc4d17`.
+- New `data/universe_snapshot.py` now builds the archive using exact
+  `ins_code` identity, preserves regular/special classification, removes
+  invalid IDs separately from duplicate IDs, and records UTC capture time,
+  Tehran-local session date/year, run ID, and capture type.
+- Yearly `universe-history-YYYY` release tags now use the Tehran-local year,
+  preventing UTC/Tehran year-boundary misclassification.
+- Captures are labeled `scheduled_after_close`, `manual_dispatch`, or
+  `push_triggered`; future point-in-time research can prefer the scheduled
+  after-close snapshot for each session date.
+- PR #97 deterministic regression run #309 (`49010117853`) passed:
+  317 tests.
+- Main regression run #310 (`49010242030`) is queued on the merged revision.
+- Latest-code scanner run #160 (`49010241019`) is pending behind run #157.
+  Run #159 was superseded while pending by the newer #160; this is normal
+  single-pending-run concurrency behavior, not a scan failure.
+- Scanner run #157 (`49009204939`) was still executing at the last poll.
+  Wait for it to finish before expecting #160 to start.
+
