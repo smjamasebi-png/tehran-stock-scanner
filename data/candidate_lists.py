@@ -296,6 +296,7 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "score": float(row["score"]),
                 "technical_score": float(row["score"]),
                 "close": float(row["close"]) if pd.notna(row.get("close")) else None,
+                "date": int(row["date"]) if pd.notna(row.get("date")) else None,
                 # The investor PDF is built from this JSON list, not from the
                 # CSV view. Preserve the flattened validated quote fields so
                 # the downstream live-quote freshness gate can render them.
