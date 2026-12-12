@@ -25,6 +25,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   scan:
@@ -222,7 +223,7 @@ jobs:
           name: tehran-stock-screener-reports
           path: reports/
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: 14
 
   backtest:
     needs: scan
@@ -269,4 +270,4 @@ jobs:
           name: tehran-stock-backtest-reports
           path: reports/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7

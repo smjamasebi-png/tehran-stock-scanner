@@ -1175,3 +1175,45 @@ Verified directly against GitHub and the downloaded artifacts:
 - Re-read `data/trade_data.py` and `tests/test_trade_data.py` on current default branch. The historical session audit already treats nTran collision groups as incomplete even when the arithmetic volume sum happens to match; a matching total does not override ambiguous row identity. Tests cover canceled rows, mismatches, unknown status, exact duplicates, nTran collisions, fetch errors, and empty input. Preserve this fail-closed behavior.
 - Re-read workflow configuration: workflow-level concurrency still serializes scan plus backtest. No concurrency migration or active-run cancellation was performed. Wait for #146 to reach terminal state, then allow #148 to run and validate cache reuse plus current-session GetTrade behavior before designing a safe split.
 - No live trade-entry approval: the previously observed chronological score governance failed all tested horizons and remains not approved. Keep entry-review gate closed until independent validation passes.
+
+
+## Storage retention and library audit — 2026-12-12
+
+A storage audit found a large accumulation of GitHub Actions artifacts and
+multiple large report archives in the ChatGPT personal Library. The repository
+itself remains small (approximately 1.6 MB at the time of inspection).
+
+Changes proposed on branch `maintenance/artifact-retention-library-audit`:
+
+- Scanner report artifact retention: 14 days.
+- Backtest artifact retention: 7 days.
+- New independent weekly workflow
+  `.github/workflows/storage-retention.yml`:
+  - preserves at least the three most recently accessed Actions caches;
+  - deletes only cache entries older than 30 days and beyond those three;
+  - preserves the five newest `scan-*` immutable releases;
+  - leaves `latest-report` and all non-`scan-*` releases untouched;
+  - has manual dispatch and does not share the scanner concurrency group.
+- The scanner workflow adds `actions: write` permission for the scheduled
+  cache/release maintenance workflow. Scanner dispatch and scheduled triggers
+  are unchanged.
+
+Important safety limitation: ChatGPT Library files were inventoried, but no
+Library files were deleted. Similar names and equal ZIP sizes do not prove
+byte-identical contents; deletion is deferred until exact content identity
+and the canonical audit copy can be verified. Preserve one current project
+handoff/status document and the latest validated standalone PDF as reference
+copies. The GitHub workflow cannot manage ChatGPT Library storage.
+
+At audit time the repository contained 256 Actions artifacts, approximately
+3.6 GiB across the pages inspected. Artifact expiry is handled by GitHub after
+the new retention settings apply to newly uploaded artifacts; existing
+artifacts retain their already assigned expiry unless manually deleted.
+No existing artifacts or releases were deleted during this change.
+
+Validation still required before merge:
+- PR regression workflow must pass.
+- Manually dispatch the storage-retention workflow once and inspect its
+  summary before relying on scheduled cleanup.
+- Confirm the next scanner run uploads reports with the new 14-day / 7-day
+  retention values.
