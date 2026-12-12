@@ -47,12 +47,16 @@ def build_universe_snapshot(
     if "ins_code" not in frame.columns:
         raise ValueError("universe snapshot requires ins_code")
     frame["ins_code"] = frame["ins_code"].astype("string").str.strip()
+    input_rows = int(len(frame))
     frame = frame[
         frame["ins_code"].notna()
         & frame["ins_code"].ne("")
         & frame["ins_code"].str.lower().ne("nan")
     ].copy()
+    invalid_ins_code_rows_removed = input_rows - len(frame)
+    valid_rows_before_deduplication = int(len(frame))
     frame = frame.drop_duplicates("ins_code", keep="first").reset_index(drop=True)
+    duplicate_codes_removed = valid_rows_before_deduplication - len(frame)
 
     captured = captured_at_utc or datetime.now(timezone.utc)
     if captured.tzinfo is None:
@@ -77,7 +81,8 @@ def build_universe_snapshot(
         "regular_input_rows": regular_count,
         "special_input_rows": special_count,
         "unique_instrument_codes": int(frame["ins_code"].nunique()),
-        "duplicate_codes_removed": int(regular_count + special_count - len(frame)),
+        "invalid_ins_code_rows_removed": int(invalid_ins_code_rows_removed),
+        "duplicate_codes_removed": int(duplicate_codes_removed),
         "identity_key": "exact_ins_code",
         "duplicate_precedence": "regular_common_stock_before_special_variant",
     }
