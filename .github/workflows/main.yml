@@ -198,6 +198,7 @@ jobs:
               "reports/charts/stocks/chart_manifest.json",
               "reports/charts/funds/chart_manifest.json",
               "reports/regular_common_stocks.csv",
+              "reports/special_market_variants.csv",
               "reports/market3_classification_audit.json",
           ]
           missing = [p for p in required if not Path(p).is_file() or Path(p).stat().st_size == 0]
@@ -214,24 +215,31 @@ jobs:
           # common-stock universe snapshot. The dedicated release is excluded
           # from scan-* release pruning and grows only by small CSV assets.
           if [[ "${GITHUB_EVENT_NAME}" != "schedule" || "${GITHUB_EVENT_SCHEDULE:-}" == "15 9 * * 0-3,6" ]]; then
+            snapshot_year="$(date -u +%Y)"
+            snapshot_tag="universe-history-${snapshot_year}"
             snapshot_file="market-universe-${GITHUB_RUN_ID}.csv"
             python - <<PY
           import pandas as pd
           from datetime import datetime, timezone
-          frame = pd.read_csv("reports/regular_common_stocks.csv", dtype={"ins_code": "string", "symbol": "string"})
+          regular = pd.read_csv("reports/regular_common_stocks.csv", dtype={"ins_code": "string", "symbol": "string"})
+          regular["universe_class"] = "regular_common_stock"
+          special = pd.read_csv("reports/special_market_variants.csv", dtype={"ins_code": "string", "symbol": "string"})
+          special["universe_class"] = special.get("special_market_classification", "special_market_variant")
+          frame = pd.concat([regular, special], ignore_index=True, sort=False)
+          frame = frame.drop_duplicates("ins_code", keep="first")
           frame["snapshot_run_id"] = "${GITHUB_RUN_ID}"
           frame["snapshot_created_at_utc"] = datetime.now(timezone.utc).isoformat()
           frame.to_csv("${snapshot_file}", index=False, encoding="utf-8-sig")
-          print(f"UNIVERSE_SNAPSHOT rows={len(frame)} file=${snapshot_file}")
+          print(f"UNIVERSE_SNAPSHOT rows={len(frame)} regular={len(regular)} special={len(special)} file=${snapshot_file}")
           PY
-            if ! gh release view universe-history >/dev/null 2>&1; then
-              gh release create universe-history --target "${GITHUB_SHA}" --title "Point-in-time Market Universe History" --notes "Daily after-close snapshots of the regular common-stock universe. These snapshots support future point-in-time universe validation."
+            if ! gh release view "${snapshot_tag}" >/dev/null 2>&1; then
+              gh release create "${snapshot_tag}" --target "${GITHUB_SHA}" --title "Point-in-time Market Universe History ${snapshot_year}" --notes "Daily after-close snapshots of all yVal=300 common-stock instrument rows, including regular and special-market variants. These snapshots support future point-in-time universe validation."
             fi
-            if gh release upload universe-history "${snapshot_file}"; then
-              echo "UNIVERSE_HISTORY_UPLOAD=SUCCESS file=${snapshot_file}"
+            if gh release upload "${snapshot_tag}" "${snapshot_file}"; then
+              echo "UNIVERSE_HISTORY_UPLOAD=SUCCESS tag=${snapshot_tag} file=${snapshot_file}"
             else
               echo "::warning title=Universe history archive::Snapshot upload failed; current scanner reports remain valid."
-              echo "UNIVERSE_HISTORY_UPLOAD=FAILED file=${snapshot_file}"
+              echo "UNIVERSE_HISTORY_UPLOAD=FAILED tag=${snapshot_tag} file=${snapshot_file}"
             fi
           fi
           zip -qr reports_bundle.zip reports
