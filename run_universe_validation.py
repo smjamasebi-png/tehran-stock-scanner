@@ -266,8 +266,11 @@ def fetch_market_filter_audit() -> dict:
         if rows is not None:
             payloads[market_filter] = rows
     summary = summarize_market_filter_payloads(payloads)
+    requested = [0, 1, 2, 4]
+    summary["status"] = "complete" if all(key in payloads for key in requested) else "partial"
+    summary["missing_filters"] = [key for key in requested if key not in payloads]
     summary["errors"] = errors
-    summary["filters_requested"] = [0, 1, 2, 4]
+    summary["filters_requested"] = requested
     return summary
 
 
