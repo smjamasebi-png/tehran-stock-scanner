@@ -67,7 +67,7 @@ jobs:
               page = 1
               while True:
                   payload = request("GET", path, {"per_page": 100, "page": page})
-                  rows = payload.get(key, [])
+                  rows = payload if isinstance(payload, list) else payload.get(key, [])
                   yield from rows
                   if len(rows) < 100:
                       break
