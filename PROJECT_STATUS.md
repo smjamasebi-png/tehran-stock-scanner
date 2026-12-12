@@ -1283,3 +1283,10 @@ Validation still required before merge:
 - Scanner run #153 (`f0d2af69...`) was in progress after PR #88 merge; it includes the new non-blocking universe-validation job and first universe archive snapshot, but not the PR #89 PDF handoff fix.
 - Scanner run #154 (`41bcc56d...`) was queued after PR #89 merge and is the first run expected to verify the corrected live-quote PDF card end-to-end.
 - Keep entry review disabled until the expanded validation passes a separate governance standard and point-in-time universe data is sufficient. Scores remain research rankings, not buy signals.
+
+
+### 2026-12-12 governance and MarketWatch audit hardening follow-up
+- PR #91 merged as `02bcbf998594f3c4f03f7f4656d881827891881e`: market-filter audit now preserves long TSETMC `insCode` values exactly, reports all market=0 common-stock IDs and full market-specific additions, and flags incomplete filter coverage. Regression suite: 309 passed.
+- PR #92 merged as `e220a92323282ffbd86f9e7b57da5bc12e4c9971`: full-universe validation now reports a predeclared technical-score governance result. All 5/10/20-session holdout horizons must pass minimum sample, symbol/date coverage, daily Spearman, positive-day fraction, positive top-minus-bottom net-return spread, and exit-date embargo requirements.
+- Even if directional thresholds pass, `entry_review_eligible` remains false while only current constituents are available; point-in-time universe reconstruction is mandatory before entry review. Regression suite: 311 passed.
+- Run #153 is the first execution with the separate full-current-universe validation job and yearly universe archive; it was still in progress at this checkpoint. The next non-cancelled scan after #153 is expected to contain both the live-quote candidate-export fix and MarketWatch ID hardening; verify its PDF and validation artifact before claiming end-to-end success.
