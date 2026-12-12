@@ -1402,3 +1402,106 @@ still pending. Current default branch and Actions were re-polled directly.
    Tehran-market schedule, and shared no-overlap concurrency. Keep the stock
    scanner as priority #1; no options work may delay it.
 
+
+
+## 2026-12-12 continuation checkpoint — PRs #93–#95 merged
+
+This checkpoint supersedes any earlier statement that PR #93 or #94 remained
+open. All three follow-up PRs below were merged only after their deterministic
+regression workflow completed successfully.
+
+### Merged production changes
+- PR #93, merge commit `3abc68b30e211a790497201c5faea281a12f9f9d`:
+  identical common-stock code sets returned by MarketWatch market filters
+  0,1,2,4 are now explicitly inconclusive; incomplete filter coverage is
+  distinguished from a completed retrieval.
+  Regression run #298: `49008799589`, success.
+- PR #94, merge commit `0821d7fa07859e88944fdc62c64d3c24fae333c7`:
+  the market audit now fingerprints full normalized MarketWatch row payloads,
+  records yVal instrument-type distributions and unique insCode counts by
+  type, and preserves per-filter CDN/mirror source, HTTP status, response URL,
+  and row count. It distinguishes identical common-stock code sets from
+  identical full payloads. Audit remains diagnostic-only; production universe
+  is not silently expanded.
+  Regression run #300: `49009361528`, success; main regression #301
+  (`49009503289`) also success.
+- PR #95, merge commit `52dcb917357a7ef18998f9cf42223d7e4dda4a72`:
+  historical full-universe validation now records causal trend, momentum,
+  participation, and trend-strength family scores and reports each family's
+  same-date cross-sectional Spearman mean and positive-day fraction separately
+  for train and test partitions. This is diagnostic only; it does not change
+  weights, rankings, entry eligibility, or probability claims.
+  Regression run #302: `49009565253`, success.
+
+### Current Actions state at checkpoint
+- Scanner run #157, ID `49009204939`, on the PR #93 production commit:
+  still running in the 30-minute scanner step when last checked.
+- Scanner run #158, ID `49009503255`, was queued and then cancelled by the
+  newer push-triggered run because GitHub concurrency allows one running and
+  one pending run per group; newer pending work replaces older pending work.
+- Scanner run #159, ID `49009642483`, contains PR #95 and is pending behind
+  #157. This is the intended latest-code scan.
+- Main regression run #303, ID `49009642465`, was in progress at checkpoint.
+- Do not interpret a queued/pending scanner as a failed scan. Do not start
+  another full scan while #157/#159 are active or pending.
+
+### Volume-audit scope correction
+- Current scanner code audits the top 100 technical candidates plus up to
+  25 candidates from each of two horizon rankings, capped at 150 unique
+  instruments. Historical trade-row sampling is limited to the top 20
+  technical candidates and up to 2 prior sessions each.
+- The investor-facing top-20 technical list is therefore within the default
+  technical audit selection. Any symbol outside the bounded raw-trade audit
+  remains explicitly marked with volume expansion excluded; it cannot pass
+  the volume evidence gate merely from an unaudited volume indicator.
+- Earlier checkpoint wording that the raw-trade audit was limited to the
+  initial 50 candidates is stale and superseded by this verified code review.
+
+### Remaining limitations — deliberately fail closed
+1. Market coverage is not yet proven complete. Run #156 had 643 yVal=300
+   instrument codes returned for each requested filter. PR #94 adds full
+   payload fingerprints and type counts; the next full-universe validation
+   artifact must be inspected before deciding whether market=0 already means
+   all markets or the API ignores the market parameter. Do not add market
+   filters to production scoring without evidence.
+2. The technical score had inverse association with forward returns on the
+   previous holdout. PR #95 supplies per-family diagnostics, but no family
+   weights are changed until training/validation evidence is evaluated without
+   reusing the test holdout. Keep score governance and entry review disabled.
+3. Historical point-in-time universe data is only being accumulated
+   prospectively in yearly `universe-history-YYYY` releases. It cannot
+   reconstruct delisted constituents before the first archived snapshots.
+   No unbiased historical full-market claim or score-governance approval is
+   permitted until enough snapshots and a point-in-time validation pipeline
+   exist.
+4. The full-universe run still tests current constituents for historical dates
+   and is survivorship-biased. Keep this explicit in every validation report.
+5. Current live quote versus last completed daily candle must remain separate;
+   any levels derived from an older daily candle are not current orders until
+   recalculated from validated live data.
+6. Codal enrichment remains optional/off by default; it must never block the
+   core scan. Block/canceled trade rows remain separate, lightly used as
+   evidence only, and must not be merged into regular traded volume.
+
+### Preserved operating constraints
+- Manual `workflow_dispatch` remains enabled.
+- Two Tehran-session schedules remain enabled (11:00 and 12:45 Tehran).
+- Scanner step remains capped at 30 minutes; job timeout is 40 minutes.
+- Main scanner concurrency remains no-overlap, `cancel-in-progress: false`.
+- Storage cleanup remains independent of the scanner queue.
+- Public repository and free-only execution remain the design constraints.
+- Scanner is priority #1; no options workflow may delay it.
+
+### Next execution sequence
+1. Let run #157 finish and inspect its scanner logs/artifacts.
+2. Let run #159 execute the latest merged PR #94/#95 code; inspect
+   `market_filter_audit.json` full payload hashes, yVal distributions,
+   source metadata, and new per-family train/test metrics.
+3. Compare the family metrics only on the train partition to identify
+   hypotheses; keep the test partition sealed for final evaluation.
+4. Build a prospective point-in-time validation pipeline only after enough
+   daily universe snapshots have accumulated; do not pretend historical
+   delisted membership can be reconstructed retroactively.
+5. Recheck PDF/candidate data freshness and top-20 volume audit status from
+   the latest completed scan before any report is treated as actionable.
+
