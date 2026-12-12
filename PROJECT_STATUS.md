@@ -1251,3 +1251,35 @@ Validation still required before merge:
 3. Investigate score-governance failure with a point-in-time universe and a leakage/survivorship audit; do not enable entry review until validation passes.
 4. Continue the full-market coverage audit: current MarketWatch classification is 367 common-stock instruments, not yet reconciled against the earlier ~700-symbol expectation.
 5. Keep the Tehran stock scanner as priority #1; do not let the separate options project delay or destabilize it.
+
+
+## 2026-12-12 follow-up — full-current-universe validation and investor live-quote handoff
+
+### Verified report handoff defect and fix
+- Run #152's `live_quote_summary.json` and `live_quote_shortlist.csv` showed 20/20 valid same-session quotes, including لبوتان 4,670 versus the last complete daily close 4,540.
+- The PDF nevertheless displayed `not_recorded`. Root cause: `build_candidate_lists()` exported only a nested `live_quote` object (which scanner results did not populate) and omitted the flattened validated quote fields and daily-history date required by the investor presentation.
+- PR #89 merged as commit `41bcc56db0d014ce422fd84e031a789cd288b086`. Candidate JSON now preserves live quote status, last/current close, quote date/time, session mode, market state, source/error, and daily history date. The PDF should now show live quote and a `requires_recalculation` warning when intraday quote date is newer than daily OHLC history.
+- PR #89 deterministic regression: 303 tests passed. Post-merge verification is pending in scanner run #154; run #153 was already queued before PR #89 merged and does not contain this fix.
+
+### Broader technical-score validation
+- PR #88 merged as commit `f0d2af69ea6ddda9d9388011bf3c7984ac9440d7`.
+- Adds a separate, non-blocking `universe-validation` job after successful scans (after-close schedule, manual run, or code-push run). It evaluates the bullish technical score across every regular common stock in `regular_common_stocks.csv`, not only the top-150 shortlist.
+- Uses causal trailing indicators through each signal date, next-session open entry, 5/10/20-session close exits, 100 bps round-trip cost, and the existing chronological holdout with exit-date embargo and same-date cross-sectional diagnostics.
+- It explicitly reports current-constituent survivorship bias; this is not yet a true point-in-time historical universe. It does not fit weights on the holdout, change score weights, or enable entry review.
+- Adds a MarketWatch filter audit for `market=0,1,2,4`, comparing common-stock instrument IDs and flow/group-code distributions. It does not silently merge new market-filter results into the production universe; missing IDs are emitted for reconciliation.
+- PR #88 deterministic regression: 308 tests passed.
+
+### Market universe counts from run #152
+- MarketWatch returned 647 distinct `yVal=300` common-stock instrument rows.
+- Current classifier split these into 359 regular common-stock instruments, 279 compensation-market variants (F3/G3 with exact base-symbol matches), and 9 odd-lot variants; 0 unresolved special variants.
+- These are instrument rows, not 647 distinct issuers. The market-filter audit still needs to confirm whether market-specific filters reveal any additional regular equities beyond market=0.
+
+### Beginning durable point-in-time universe collection
+- PR #88 adds a yearly `universe-history-YYYY` release archive, preserving dated snapshots of all yVal=300 rows (regular plus special variants) from successful after-close/manual/push scans.
+- The archive is not yet verified; run #153 should create the first 2026 asset. Future snapshots will support point-in-time membership tests, but cannot retroactively reconstruct past delisted constituents.
+- Storage retention preserves this yearly release; the new `tehran-stock-universe-validation` artifact retains only the latest diagnostic.
+
+### Active verification runs
+- Scanner run #153 (`f0d2af69...`) was in progress after PR #88 merge; it includes the new non-blocking universe-validation job and first universe archive snapshot, but not the PR #89 PDF handoff fix.
+- Scanner run #154 (`41bcc56d...`) was queued after PR #89 merge and is the first run expected to verify the corrected live-quote PDF card end-to-end.
+- Keep entry review disabled until the expanded validation passes a separate governance standard and point-in-time universe data is sufficient. Scores remain research rankings, not buy signals.
