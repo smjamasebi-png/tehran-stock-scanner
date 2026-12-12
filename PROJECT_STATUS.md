@@ -1290,3 +1290,115 @@ Validation still required before merge:
 - PR #92 merged as `e220a92323282ffbd86f9e7b57da5bc12e4c9971`: full-universe validation now reports a predeclared technical-score governance result. All 5/10/20-session holdout horizons must pass minimum sample, symbol/date coverage, daily Spearman, positive-day fraction, positive top-minus-bottom net-return spread, and exit-date embargo requirements.
 - Even if directional thresholds pass, `entry_review_eligible` remains false while only current constituents are available; point-in-time universe reconstruction is mandatory before entry review. Regression suite: 311 passed.
 - Run #153 is the first execution with the separate full-current-universe validation job and yearly universe archive; it was still in progress at this checkpoint. The next non-cancelled scan after #153 is expected to contain both the live-quote candidate-export fix and MarketWatch ID hardening; verify its PDF and validation artifact before claiming end-to-end success.
+
+
+## 2026-12-12 live continuation checkpoint — runs 153–156 and score-governance result
+
+This section supersedes the earlier statements above that runs #153/#154 were
+still pending. Current default branch and Actions were re-polled directly.
+
+### Verified repository and regression state
+- Default branch: `main`; repository remains public.
+- Current HEAD at checkpoint: `2f9c05a48eef3ce78c2bf6e5a6ee5adc8480d0e0`
+  — "Record market audit hardening and explicit score governance".
+- Latest PR regression run #296: run ID `48993087343`, conclusion
+  `success`, on the current HEAD. PR #92 was merged; PR #91 was merged.
+  PR #92's pre-merge regression run #294 also passed. The checkpoint records
+  311 deterministic tests passed.
+- PR #90 ("Harden MarketWatch universe audit identifier handling") is closed
+  but not merged; do not treat it as production code.
+
+### Verified full scanner run #156
+- Run URL:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/48993069057
+- Run ID `48993069057`, scanner commit `e220a92323282ffbd86f9e7b57da5bc12e4c9971`.
+  Scanner, universe-validation, and backtest jobs all completed successfully.
+- Main stock scan: 359 regular common-stock instruments; 355 scored;
+  268 strong, 78 watch, 4 insufficient-history; 0 scan errors.
+- Candidate lists: 20 top stocks; 0 eligible for entry review, 5 watchlist,
+  10 no-entry. Do not reinterpret a high technical or heuristic signal-quality
+  score as a calibrated probability or actionable buy signal.
+- Stock chart pack: 20/20 generated, 0 failures. Fund universe: 15/15 scanned
+  and 15/15 fund charts generated. Critical report validation passed and the
+  Persian investor PDF was generated.
+- Rights (yVal=301) remain isolated from common stocks: 59 instruments,
+  0 scored due to insufficient history, diagnostic-only and execution blocked.
+- Scan summary snapshot: 643 yVal=300 instrument rows = 359 regular + 284
+  special variants. Earlier run #152 recorded 647 rows = 359 regular +
+  279 compensation-market variants + 9 odd-lot variants. These are instrument
+  rows, not issuer counts. The changing special-row total must be reconciled
+  against the MarketWatch filter audit; do not silently add special variants
+  to regular-stock rankings.
+- The scanner stage reported 993.6 seconds (about 16.6 minutes), within its
+  30-minute step timeout.
+
+### Full-current-universe validation and backtest — important negative result
+- Run #156 universe-validation covered 359 current regular common stocks,
+  350 completed symbols, 284,523 trade observations, and 0 data errors.
+- Its chronological test holdout was adverse to the current technical score:
+  - 5 sessions: score/return Spearman -0.0585; positive-day fraction 44.57%;
+    top-minus-bottom return spread -0.4263%.
+  - 10 sessions: Spearman -0.1162; positive-day fraction 35.87%;
+    spread -0.7238%.
+  - 20 sessions: Spearman -0.1842; positive-day fraction 27.17%;
+    spread -1.0994%.
+- The separate shortlist backtest processed 165 instruments, 235,617 trades,
+  13,455 summary rows, and 0 execution/data errors. However, the predeclared
+  score-governance result was `not_approved` at all three horizons:
+  daily composite Spearman -0.0417/-0.0860/-0.0996 and top-bottom spreads
+  -0.6437%/-1.6548%/-2.3797% for 5/10/20 sessions.
+- `entry_review_enabled=false`, `research_ranking_gate_passed=false`,
+  `probability_calibration=not_performed`, and
+  `strategy_profitability_approval=false`. The governance explicitly says
+  not to promote candidates to entry review. Keep this gate closed.
+- The validation uses current constituents only:
+  `point_in_time_universe=false`, survivorship bias present. The yearly
+  universe archive now records snapshots prospectively, but cannot recreate
+  delisted historical constituents retroactively. Do not fit/reweight on the
+  holdout or claim an unbiased historical result.
+
+### Report freshness and trade eligibility limitations
+- The run's candidate cards carry same-session live quote fields separately
+  from the last complete daily candle. Where the live quote is newer, the
+  daily-derived entry/stop/target levels are explicitly marked as requiring
+  recalculation; they must not be used as current orders before recalculation.
+- Detailed valid/canceled/unknown/duplicate trade-row reconciliation remains
+  limited to the initial 50 top candidates. Other symbols are not entry-eligible
+  until their trade-volume audit is complete. Block trades remain separate
+  and are not merged into regular volume.
+- The heuristic signal-quality score is not a probability of success. Keep
+  that distinction prominent in all report outputs.
+
+### Storage retention verification
+- Storage-retention workflow run #7 (ID `48992304769`) completed successfully.
+- It inspected 16 Actions caches and retained at least 3; no cache older than
+  30 days needed deletion. It inspected 13 active artifacts, retained 12,
+  deleted 1 old artifact (71.3 MB), and reported 0 deletion failures.
+- It retained all 5 `scan-*` releases and preserved `latest-report`.
+- New run #156 artifacts:
+  - screener reports ID `16626229219`, about 30.4 MB, expires 2026-12-26;
+  - universe validation ID `16626827664`, about 28 KB, expires 2026-12-19;
+  - backtest reports ID `16628626417`, about 75.2 MB, expires 2026-12-19.
+- ChatGPT Library cleanup remains deferred: do not delete similarly named
+  files unless byte identity and the canonical retained copy are verified.
+
+### Next actions — ordered
+1. Inspect the run #156 `market_filter_audit.json` and instrument audit;
+   reconcile market=0,1,2,4 additions, exact insCode values, and the 643 vs
+   647 row variation. Preserve a clear distinction between regular equities,
+   compensation-market variants, odd lots, rights, and funds. Do not expand
+   production scope until each addition is verified.
+2. Review the run #156 standalone PDF and candidate JSON end-to-end for live
+   quote timestamps, stale-level warnings, explicit "wait/no entry" language,
+   and the distinction between heuristic signal quality and probability.
+3. Keep score governance fail-closed. Diagnose why the score ranks lower
+   future returns in the holdout; use a strictly chronological train/validation
+   process and a true point-in-time universe before any recalibration. Never
+   tune weights against the holdout.
+4. Extend trade-row reconciliation beyond the first 50 candidates before
+   allowing any wider entry eligibility; retain fail-closed treatment of
+   conflicting nTran rows and unknown/canceled statuses.
+5. Keep the 30-minute scanner-step timeout, manual dispatch, twice-daily
+   Tehran-market schedule, and shared no-overlap concurrency. Keep the stock
+   scanner as priority #1; no options work may delay it.
+
