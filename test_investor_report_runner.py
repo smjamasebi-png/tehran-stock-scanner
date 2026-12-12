@@ -1,8 +1,5 @@
 """Tests for the isolated investor-report runner."""
-import json
-import tempfile
 import unittest
-from pathlib import Path
 
 from generate_investor_report import select_top_candidates
 
@@ -35,6 +32,12 @@ class InvestorReportRunnerTests(unittest.TestCase):
     def test_missing_candidate_structure_returns_empty_list(self):
         self.assertEqual(select_top_candidates({}), [])
         self.assertEqual(select_top_candidates({"candidate_lists": None}), [])
+
+    def test_zero_limit_returns_no_candidates(self):
+        summary = {"candidate_lists": {"lists": {"top_20_stocks": [
+            {"symbol": "الف", "ins_code": "100"}
+        ]}}}
+        self.assertEqual(select_top_candidates(summary, limit=0), [])
 
 
 if __name__ == "__main__":
