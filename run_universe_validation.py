@@ -159,7 +159,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
     summaries = {}
     code_sets = {}
     for market_filter, rows in payloads.items():
-        frame = pd.DataFrame(rows or [])
+        frame = pd.DataFrame(rows or [], dtype=object)
         if frame.empty:
             summaries[str(market_filter)] = {
                 "status": "empty", "row_count": 0, "common_stock_rows": 0,
@@ -178,11 +178,26 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
             continue
         yval = pd.to_numeric(frame[yval_column], errors="coerce")
         common = frame.loc[yval.eq(300)].copy()
-        codes = set(
-            common["insCode"].astype(str).str.strip()
-            .loc[lambda values: values.str.fullmatch(r"\d+")]
-            .tolist()
-        )
+        def normalize_ins_code(value):
+            if value is None or pd.isna(value):
+                return None
+            # Preserve long TSETMC insCodes as strings before any float cast;
+            # IEEE-754 floats cannot exactly represent all 17-18 digit IDs.
+            text = str(value).strip()
+            if text.isdigit():
+                return text
+            try:
+                numeric = float(value)
+                if math.isfinite(numeric) and numeric.is_integer():
+                    return str(int(numeric))
+            except (TypeError, ValueError, OverflowError):
+                pass
+            return None
+
+        codes = {
+            code for code in common["insCode"].map(normalize_ins_code).tolist()
+            if code is not None
+        }
         flow_distribution = (
             common["flow"].astype(str).value_counts(dropna=False).to_dict()
             if "flow" in common.columns else {}
@@ -216,6 +231,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         },
         "union_unique_common_stock_codes": int(len(union_codes)),
         "market_zero_unique_common_stock_codes": int(len(baseline)),
+        "market_zero_common_stock_codes": sorted(baseline),
         "union_additional_vs_market_zero": int(len(union_codes - baseline)),
         "interpretation": (
             "Market-specific filters are an audit only; no extra instruments are silently merged into the production universe."
