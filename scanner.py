@@ -1901,87 +1901,94 @@ def main():
         report["summary"]["trade_horizon_rankings"], ensure_ascii=False
     ), flush=True)
 
-    # Render charts for the union of the top-20 list and the independent
-    # ready-for-entry-review list (which can include names outside top 20).
-    stock_chart_candidates = []
-    seen_stock_codes = set()
-    for list_name in ("top_20_stocks", "ready_for_entry_review_10"):
-        for candidate in candidate_lists.get("lists", {}).get(list_name, []):
+    if os.getenv("SCANNER_INLINE_REPORTS", "0").strip().lower() in {"1", "true", "yes"}:
+        # Render charts for the union of the top-20 list and the independent
+        # ready-for-entry-review list (which can include names outside top 20).
+        stock_chart_candidates = []
+        seen_stock_codes = set()
+        for list_name in ("top_20_stocks", "ready_for_entry_review_10"):
+            for candidate in candidate_lists.get("lists", {}).get(list_name, []):
+                code = str(candidate.get("ins_code", "")).strip()
+                if code and code not in seen_stock_codes:
+                    seen_stock_codes.add(code)
+                    stock_chart_candidates.append(candidate)
+        print(f"STOCK_CHARTS_START: {len(stock_chart_candidates)} candidates", flush=True)
+        stock_chart_report = generate_chart_pack(
+            stock_chart_candidates, horizon_history_cache,
+            REPORT_DIR / "charts" / "stocks", "stock",
+            progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
+                f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
+            ),
+        )
+        report["summary"]["stock_chart_report"] = stock_chart_report
+        print("STOCK CHART PACK:", json.dumps({
+            "requested": len(stock_chart_candidates),
+            "generated": stock_chart_report["charts_generated"],
+            "failed": stock_chart_report["charts_failed"],
+            "manifest": stock_chart_report["manifest_json"],
+        }, ensure_ascii=False), flush=True)
+    
+        # Build a separate investor-ready top-20 package from fresh validated
+        # daily histories. The compact 120-session ranking cache is insufficient
+        # for multi-year weekly/monthly technical context.
+        investor_chart_history_cache = {}
+        investor_history_errors = []
+        investor_candidates = candidate_lists.get("lists", {}).get("top_20_stocks", [])[:TOP_N]
+        for candidate in investor_candidates:
             code = str(candidate.get("ins_code", "")).strip()
-            if code and code not in seen_stock_codes:
-                seen_stock_codes.add(code)
-                stock_chart_candidates.append(candidate)
-    print(f"STOCK_CHARTS_START: {len(stock_chart_candidates)} candidates", flush=True)
-    stock_chart_report = generate_chart_pack(
-        stock_chart_candidates, horizon_history_cache,
-        REPORT_DIR / "charts" / "stocks", "stock",
-        progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
-            f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
-        ),
-    )
-    report["summary"]["stock_chart_report"] = stock_chart_report
-    print("STOCK CHART PACK:", json.dumps({
-        "requested": len(stock_chart_candidates),
-        "generated": stock_chart_report["charts_generated"],
-        "failed": stock_chart_report["charts_failed"],
-        "manifest": stock_chart_report["manifest_json"],
-    }, ensure_ascii=False), flush=True)
-
-    # Build a separate investor-ready top-20 package from fresh validated
-    # daily histories. The compact 120-session ranking cache is insufficient
-    # for multi-year weekly/monthly technical context.
-    investor_chart_history_cache = {}
-    investor_history_errors = []
-    investor_candidates = candidate_lists.get("lists", {}).get("top_20_stocks", [])[:TOP_N]
-    for candidate in investor_candidates:
-        code = str(candidate.get("ins_code", "")).strip()
-        symbol = str(candidate.get("symbol", code))
-        if not code:
-            investor_history_errors.append({"symbol": symbol, "error": "missing_ins_code"})
-            continue
-        try:
-            print(f"INVESTOR_CHART_HISTORY_START: {symbol}", flush=True)
-            raw_history = get_daily_history(code, pause=0, preserve_invalid=True)
-            valid_history, history_audit = prepare_valid_history(raw_history)
-            if len(valid_history) >= MIN_HISTORY:
-                investor_chart_history_cache[code] = calculate_indicators(valid_history)
-            else:
+            symbol = str(candidate.get("symbol", code))
+            if not code:
+                investor_history_errors.append({"symbol": symbol, "error": "missing_ins_code"})
+                continue
+            try:
+                print(f"INVESTOR_CHART_HISTORY_START: {symbol}", flush=True)
+                raw_history = get_daily_history(code, pause=0, preserve_invalid=True)
+                valid_history, history_audit = prepare_valid_history(raw_history)
+                if len(valid_history) >= MIN_HISTORY:
+                    investor_chart_history_cache[code] = calculate_indicators(valid_history)
+                else:
+                    investor_history_errors.append({
+                        "symbol": symbol, "records": int(len(valid_history)),
+                        "error": "insufficient_valid_history",
+                    })
+            except Exception as exc:
                 investor_history_errors.append({
-                    "symbol": symbol, "records": int(len(valid_history)),
-                    "error": "insufficient_valid_history",
+                    "symbol": symbol, "error": f"{type(exc).__name__}: {exc}",
                 })
-        except Exception as exc:
-            investor_history_errors.append({
-                "symbol": symbol, "error": f"{type(exc).__name__}: {exc}",
-            })
-        finally:
-            print(f"INVESTOR_CHART_HISTORY_END: {symbol}", flush=True)
-
-    report["summary"]["investor_chart_history_recovery"] = {
-        "requested": len(investor_candidates),
-        "recovered": len(investor_chart_history_cache),
-        "unavailable": len(investor_history_errors),
-        "errors": investor_history_errors,
-    }
-    print("INVESTOR_CHART_HISTORY_RECOVERY:", json.dumps(
-        report["summary"]["investor_chart_history_recovery"], ensure_ascii=False
-    ), flush=True)
-
-    investor_pack = generate_investor_pack(
-        investor_candidates, investor_chart_history_cache, REPORT_DIR
-    )
-    investor_pdf = generate_investor_pdf(REPORT_DIR)
-    investor_pack["pdf_report"] = investor_pdf
-    report["summary"]["investor_pack"] = investor_pack
-    print("INVESTOR PRESENTATION PACK:", json.dumps(
-        investor_pack, ensure_ascii=False
-    ), flush=True)
-    narrative_path = REPORT_DIR / "investor_stock_paragraphs.md"
-    if narrative_path.exists():
-        print("\\nDETAILED TECHNICAL RATIONALE — TOP 20", flush=True)
-        print(narrative_path.read_text(encoding="utf-8"), flush=True)
+            finally:
+                print(f"INVESTOR_CHART_HISTORY_END: {symbol}", flush=True)
+    
+        report["summary"]["investor_chart_history_recovery"] = {
+            "requested": len(investor_candidates),
+            "recovered": len(investor_chart_history_cache),
+            "unavailable": len(investor_history_errors),
+            "errors": investor_history_errors,
+        }
+        print("INVESTOR_CHART_HISTORY_RECOVERY:", json.dumps(
+            report["summary"]["investor_chart_history_recovery"], ensure_ascii=False
+        ), flush=True)
+    
+        investor_pack = generate_investor_pack(
+            investor_candidates, investor_chart_history_cache, REPORT_DIR
+        )
+        investor_pdf = generate_investor_pdf(REPORT_DIR)
+        investor_pack["pdf_report"] = investor_pdf
+        report["summary"]["investor_pack"] = investor_pack
+        print("INVESTOR PRESENTATION PACK:", json.dumps(
+            investor_pack, ensure_ascii=False
+        ), flush=True)
+        narrative_path = REPORT_DIR / "investor_stock_paragraphs.md"
+        if narrative_path.exists():
+            print("\\nDETAILED TECHNICAL RATIONALE — TOP 20", flush=True)
+            print(narrative_path.read_text(encoding="utf-8"), flush=True)
+        else:
+            print("DETAILED TECHNICAL RATIONALE UNAVAILABLE", flush=True)
+    
+    
     else:
-        print("DETAILED TECHNICAL RATIONALE UNAVAILABLE", flush=True)
+        report["summary"]["stock_chart_report"] = {"status": "deferred_to_optional_report_workflow", "charts_generated": 0, "charts_failed": 0}
+        report["summary"]["investor_pack"] = {"status": "deferred_to_optional_report_workflow", "charts_expected": 0}
+        print("INVESTOR_REPORT_DEFERRED: generated by the independent investor-report workflow", flush=True)
 
     (REPORT_DIR / "scan_summary.json").write_text(json.dumps(report["summary"], ensure_ascii=False, indent=2), encoding="utf-8")
     print("CANDIDATE LISTS:", json.dumps(candidate_lists["counts"], ensure_ascii=False), flush=True)
@@ -2018,41 +2025,47 @@ def main():
     fund_report = _write_fund_reports(fund_frame)
     fund_summary = fund_report["summary"]
 
-    # Fund charts use the same price-channel/scenario engine but remain in
-    # a separate output directory and are never mixed with stock rankings.
-    fund_chart_candidates = fund_summary.get("candidates", [])
-    fund_chart_history_cache = {}
-    for candidate in fund_chart_candidates:
-        code = str(candidate.get("ins_code", "")).strip()
-        if not code:
-            continue
-        try:
-            print(f"FUND_CHART_HISTORY_START: {candidate.get('symbol', code)}", flush=True)
-            raw_fund_history = get_daily_history(code, pause=0, preserve_invalid=True)
-            valid_fund_history, _ = prepare_valid_history(raw_fund_history)
-            if len(valid_fund_history) >= 60:
-                fund_chart_history_cache[code] = calculate_indicators(valid_fund_history)
-        except Exception as exc:
-            print(f"FUND CHART HISTORY ERROR {candidate.get('symbol', code)}: {type(exc).__name__}: {exc}", flush=True)
-        finally:
-            print(f"FUND_CHART_HISTORY_END: {candidate.get('symbol', code)}", flush=True)
-    fund_chart_report = generate_chart_pack(
-        fund_chart_candidates, fund_chart_history_cache,
-        REPORT_DIR / "charts" / "funds", "fund",
-        progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
-            f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
-        ),
-    )
-    fund_summary["chart_report"] = fund_chart_report
-    (REPORT_DIR / "fund_summary.json").write_text(
-        json.dumps(fund_summary, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    print("FUND CHART PACK:", json.dumps({
-        "requested": len(fund_chart_candidates),
-        "generated": fund_chart_report["charts_generated"],
-        "failed": fund_chart_report["charts_failed"],
-        "manifest": fund_chart_report["manifest_json"],
-    }, ensure_ascii=False), flush=True)
+    if os.getenv("SCANNER_INLINE_REPORTS", "0").strip().lower() in {"1", "true", "yes"}:
+        # Fund charts use the same price-channel/scenario engine but remain in
+        # a separate output directory and are never mixed with stock rankings.
+        fund_chart_candidates = fund_summary.get("candidates", [])
+        fund_chart_history_cache = {}
+        for candidate in fund_chart_candidates:
+            code = str(candidate.get("ins_code", "")).strip()
+            if not code:
+                continue
+            try:
+                print(f"FUND_CHART_HISTORY_START: {candidate.get('symbol', code)}", flush=True)
+                raw_fund_history = get_daily_history(code, pause=0, preserve_invalid=True)
+                valid_fund_history, _ = prepare_valid_history(raw_fund_history)
+                if len(valid_fund_history) >= 60:
+                    fund_chart_history_cache[code] = calculate_indicators(valid_fund_history)
+            except Exception as exc:
+                print(f"FUND CHART HISTORY ERROR {candidate.get('symbol', code)}: {type(exc).__name__}: {exc}", flush=True)
+            finally:
+                print(f"FUND_CHART_HISTORY_END: {candidate.get('symbol', code)}", flush=True)
+        fund_chart_report = generate_chart_pack(
+            fund_chart_candidates, fund_chart_history_cache,
+            REPORT_DIR / "charts" / "funds", "fund",
+            progress_callback=lambda kind, done, total, symbol: _write_scan_progress(
+                f"{kind}_chart_generation", completed=done, total=total, last_symbol=symbol
+            ),
+        )
+        fund_summary["chart_report"] = fund_chart_report
+        (REPORT_DIR / "fund_summary.json").write_text(
+            json.dumps(fund_summary, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print("FUND CHART PACK:", json.dumps({
+            "requested": len(fund_chart_candidates),
+            "generated": fund_chart_report["charts_generated"],
+            "failed": fund_chart_report["charts_failed"],
+            "manifest": fund_chart_report["manifest_json"],
+        }, ensure_ascii=False), flush=True)
+    else:
+        fund_chart_report = {"status": "deferred_to_optional_report_workflow", "charts_generated": 0, "charts_failed": 0}
+        fund_summary["chart_report"] = fund_chart_report
+        (REPORT_DIR / "fund_summary.json").write_text(json.dumps(fund_summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("FUND_CHARTS_DEFERRED: core fund scan is complete", flush=True)
     print("\nFUND SCAN SUMMARY")
     print("Fund units scanned:", fund_summary["fund_units_scanned"])
     print("Funds scored:", fund_summary["funds_scored"])

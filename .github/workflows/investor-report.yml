@@ -1,0 +1,92 @@
+name: Optional Investor Report
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Completed Tehran Stock Scanner run ID whose report artifact should be rendered"
+        required: true
+        type: string
+      publish_latest:
+        description: "Update the latest-report release (enabled automatically for new scans; leave off for old manual reruns)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: tehran-investor-report
+  cancel-in-progress: false
+
+jobs:
+  investor-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONFAULTHANDLER: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      SOURCE_RUN_ID: ${{ inputs.run_id }}
+      PUBLISH_LATEST: ${{ inputs.publish_latest }}
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
+
+      - name: Download completed scanner output
+        uses: actions/download-artifact@v4
+        with:
+          name: tehran-stock-screener-reports
+          path: reports/
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+
+      - name: Generate investor charts and Persian PDF
+        timeout-minutes: 30
+        run: python -u -X faulthandler generate_investor_report.py
+
+      - name: Upload optional investor report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tehran-investor-report-${{ inputs.run_id }}
+          path: |
+            reports/investor_mobile_report.pdf
+            reports/investor_report.json
+            reports/investor_report_job.json
+            reports/investor_stock_paragraphs.md
+            reports/investor_charts/
+            reports/investor_trade_plans.csv
+            reports/investor_indicator_values.csv
+            reports/investor_multi_timeframe_structure.csv
+            reports/investor_technical_lookbacks.csv
+            reports/investor_trade_horizon_scores.csv
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish latest PDF for automatic scan handoffs
+        if: success() && inputs.publish_latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view latest-report >/dev/null 2>&1; then
+            gh release create latest-report --target "${GITHUB_SHA}" --title "Latest Tehran Stock Investor Report" --notes "Latest optional Persian investor report generated independently from the core scanner."
+          fi
+          gh release upload latest-report reports/investor_mobile_report.pdf --clobber
