@@ -92,6 +92,10 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
                     "net_return_pct": float(rank),
                     "composite_score": float(rank * 10),
                     "technical_score": float(rank * 8),
+                    "family_trend_score": float(rank * 10),
+                    "family_momentum_score": float((9 - rank) * 10),
+                    "family_participation_score": float(rank * 5),
+                    "family_trend_strength_score": float(rank * 7),
                     "symbol": f"S{rank:02d}",
                 })
         result = chronological_holdout_validation(pd.DataFrame(rows), test_fraction=0.30)
@@ -99,6 +103,10 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
         self.assertGreater(test_row["cross_sectional_dates"], 0)
         self.assertGreater(test_row["cross_sectional_composite_spearman_mean"], 0.9)
         self.assertGreater(test_row["cross_sectional_technical_spearman_mean"], 0.9)
+        self.assertGreater(test_row["cross_sectional_trend_spearman_mean"], 0.9)
+        self.assertLess(test_row["cross_sectional_momentum_spearman_mean"], -0.9)
+        self.assertGreater(test_row["cross_sectional_trend_positive_day_fraction"], 0.99)
+        self.assertLess(test_row["cross_sectional_momentum_positive_day_fraction"], 0.01)
         self.assertGreater(test_row["cross_sectional_top_bottom_return_spread_pct"], 0)
 
 

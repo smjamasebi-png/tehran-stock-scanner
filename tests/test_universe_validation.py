@@ -42,6 +42,12 @@ class UniverseValidationTests(unittest.TestCase):
                 "ready": True,
                 "score": float(frame["dummy"].iloc[-1]),
                 "available_points": 80,
+                "family_scores": {
+                    "trend": {"score": 70.0},
+                    "momentum": {"score": 60.0},
+                    "participation": {"score": 50.0},
+                    "trend_strength": {"score": 80.0},
+                },
             }
 
         with patch.object(validation, "calculate_indicators", return_value=indicator_frame), \
@@ -56,6 +62,8 @@ class UniverseValidationTests(unittest.TestCase):
         self.assertEqual(len(rows), len(observed_lengths) * 3)
         self.assertEqual(audit["status"], "completed")
         self.assertEqual({row["technical_score"] for row in rows}, set(range(119, 130)))
+        self.assertTrue(all(row["family_trend_score"] == 70.0 for row in rows))
+        self.assertTrue(all(row["family_momentum_score"] == 60.0 for row in rows))
 
     def test_unready_scores_do_not_create_forward_observations(self):
         history = self.make_history(150)

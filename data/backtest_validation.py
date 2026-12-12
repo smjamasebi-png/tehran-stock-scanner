@@ -15,6 +15,12 @@ REQUIRED_COLUMNS = {
     "signal_date", "entry_date", "exit_date", "horizon_sessions",
     "net_return_pct", "composite_score", "symbol",
 }
+FAMILY_SCORE_COLUMNS = (
+    "family_trend_score",
+    "family_momentum_score",
+    "family_participation_score",
+    "family_trend_strength_score",
+)
 
 
 def chronological_holdout_validation(
@@ -41,8 +47,12 @@ def chronological_holdout_validation(
         }
 
     data = trades.copy()
-    for column in ("signal_date", "entry_date", "exit_date", "horizon_sessions",
-                   "net_return_pct", "composite_score", "technical_score"):
+    numeric_columns = (
+        "signal_date", "entry_date", "exit_date", "horizon_sessions",
+        "net_return_pct", "composite_score", "technical_score",
+        *FAMILY_SCORE_COLUMNS,
+    )
+    for column in numeric_columns:
         if column in data.columns:
             data[column] = pd.to_numeric(data[column], errors="coerce")
     data["symbol"] = data["symbol"].astype("string").str.strip()
@@ -94,6 +104,7 @@ def chronological_holdout_validation(
             daily_composite_corrs = []
             daily_technical_corrs = []
             daily_top_bottom_spreads = []
+            daily_family_corrs = {column: [] for column in FAMILY_SCORE_COLUMNS if column in group.columns}
             for _, date_group in group.groupby("signal_date", sort=True):
                 daily = date_group.dropna(subset=["composite_score", "net_return_pct"]).copy()
                 if daily["symbol"].nunique() < 10:
@@ -107,6 +118,14 @@ def chronological_holdout_validation(
                         tech_corr = tech_daily[["technical_score", "net_return_pct"]].corr(method="spearman").iloc[0, 1]
                         if pd.notna(tech_corr):
                             daily_technical_corrs.append(float(tech_corr))
+                # Report each existing score family independently. These are
+                # diagnostics only: they never alter weights or entry approval.
+                for column, correlations in daily_family_corrs.items():
+                    family_daily = date_group.dropna(subset=[column, "net_return_pct"])
+                    if family_daily["symbol"].nunique() >= 10:
+                        family_corr = family_daily[[column, "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+                        if pd.notna(family_corr):
+                            correlations.append(float(family_corr))
                 # Five equal-count, same-date score groups; top-minus-bottom
                 # is a ranking spread, not a probability or strategy return.
                 daily["_score_quintile"] = pd.qcut(
@@ -138,6 +157,16 @@ def chronological_holdout_validation(
                 "cross_sectional_technical_spearman_mean": round(float(pd.Series(daily_technical_corrs).mean()), 4) if daily_technical_corrs else None,
                 "cross_sectional_technical_positive_day_fraction": round(float((pd.Series(daily_technical_corrs) > 0).mean()), 4) if daily_technical_corrs else None,
                 "cross_sectional_top_bottom_return_spread_pct": round(float(pd.Series(daily_top_bottom_spreads).mean()), 4) if daily_top_bottom_spreads else None,
+                **{
+                    f"cross_sectional_{column.removeprefix('family_').removesuffix('_score')}_spearman_mean":
+                        round(float(pd.Series(values).mean()), 4) if values else None
+                    for column, values in daily_family_corrs.items()
+                },
+                **{
+                    f"cross_sectional_{column.removeprefix('family_').removesuffix('_score')}_positive_day_fraction":
+                        round(float((pd.Series(values) > 0).mean()), 4) if values else None
+                    for column, values in daily_family_corrs.items()
+                },
             })
             group = group.copy()
             group["score_bucket"] = pd.cut(
