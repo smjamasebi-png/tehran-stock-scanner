@@ -211,7 +211,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         "status": "complete" if summaries.get("0", {}).get("status") == "available" else "partial",
         "filters": summaries,
         "market_specific_codes_missing_from_market_zero": {
-            market: {"count": len(codes), "sample": codes[:30]}
+            market: {"count": len(codes), "sample": codes[:30], "codes": codes}
             for market, codes in extras.items()
         },
         "union_unique_common_stock_codes": int(len(union_codes)),
