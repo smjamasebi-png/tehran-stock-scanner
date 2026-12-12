@@ -2061,7 +2061,7 @@ def main():
             "failed": fund_chart_report["charts_failed"],
             "manifest": fund_chart_report["manifest_json"],
         }, ensure_ascii=False), flush=True)
-        else:
+    else:
         fund_chart_report = {"status": "deferred_to_optional_report_workflow", "charts_generated": 0, "charts_failed": 0}
         fund_summary["chart_report"] = fund_chart_report
         (REPORT_DIR / "fund_summary.json").write_text(json.dumps(fund_summary, ensure_ascii=False, indent=2), encoding="utf-8")
