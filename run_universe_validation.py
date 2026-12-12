@@ -116,6 +116,18 @@ def score_symbol_history(
         signal_date = int(data.iloc[signal_idx]["date"])
         entry_date = int(data.iloc[entry_idx]["date"])
         technical_score = float(score["score"])
+        family_scores = score.get("family_scores") or {}
+        family_score_values = {}
+        for family in ("trend", "momentum", "participation", "trend_strength"):
+            family_item = family_scores.get(family) or {}
+            family_value = family_item.get("score") if isinstance(family_item, dict) else None
+            try:
+                family_value = float(family_value)
+                if not math.isfinite(family_value):
+                    family_value = None
+            except (TypeError, ValueError, OverflowError):
+                family_value = None
+            family_score_values[f"family_{family}_score"] = family_value
 
         for horizon in horizons:
             exit_idx = entry_idx + int(horizon) - 1
@@ -142,6 +154,7 @@ def score_symbol_history(
                 "net_return_pct": round(net_return, 6),
                 "round_trip_cost_bps": float(round_trip_cost_bps),
                 "score_coverage_pct": float(score.get("available_points", 0)),
+                **family_score_values,
             })
 
     audit.update({
