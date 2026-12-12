@@ -19,6 +19,52 @@ def _rtl(value):
         return text
 
 
+_STATUS_FA = {
+    "wait_for_deeper_pullback": "انتظار برای پولبک عمیق‌تر",
+    "close_above_resistance_needs_retest": "عبور از مقاومت؛ نیازمند تثبیت و بازآزمایی",
+    "unverified": "راستی‌آزمایی‌نشده",
+    "not_requested": "درخواست‌نشده",
+    "verified": "تأییدشده",
+    "partial": "ناقص",
+    "unavailable": "در دسترس نیست",
+    "available": "در دسترس",
+    "awaiting_verified_codal_statements": "در انتظار صورت‌های مالی تأییدشده کدال",
+    "tsetmc_events_plus_reference_fallback_unverified": "رویدادهای تعدیل TSETMC به‌همراه مرجع جایگزین؛ تأییدنشده",
+    "no_valid_recent_impulse_count": "موج ایمپالس معتبر اخیر شناسایی نشد",
+    "aligned_bullish": "هم‌جهت صعودی",
+    "bullish_bos": "شکست ساختار صعودی",
+    "rising_wedge": "کنج صعودی",
+    "invalidated": "ابطال‌شده",
+    "insufficient_history": "تاریخچه ناکافی",
+    "not_recorded": "ثبت‌نشده",
+    "valid": "معتبر",
+    "true": "بله",
+    "false": "خیر",
+    "wait": "انتظار",
+    "buy": "خرید",
+    "sell": "فروش",
+}
+
+
+def _display_status(value) -> str:
+    """Translate known machine-readable status values for the Persian PDF."""
+    if value is None or str(value).strip() == "":
+        return "—"
+    text = str(value).strip()
+    return _STATUS_FA.get(text.lower(), text)
+
+
+def _translate_status_tokens(value: str) -> str:
+    """Translate known underscore-delimited status tokens in technical narrative."""
+    text = str(value)
+    for token in sorted(_STATUS_FA, key=len, reverse=True):
+        if "_" not in token:
+            continue
+        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])",
+                      _STATUS_FA[token], text, flags=re.IGNORECASE)
+    return text
+
+
 def _signal_quality_label(row: dict) -> str:
     """Resolve the heuristic label even when the compact trade-plan CSV omits it."""
     labels = {
@@ -48,7 +94,7 @@ def _live_quote_rows(row: dict) -> list[tuple[str, str]]:
     """Render live quotes separately and warn when daily-derived plans are stale."""
     status = str(row.get("live_quote_status") or "not_recorded").strip().lower()
     if status != "valid":
-        return [("قیمت زنده", f"معتبر/تأییدشده نیست (وضعیت {status})")]
+        return [("قیمت زنده", f"معتبر/تأییدشده نیست (وضعیت {_display_status(status)})")]
 
     def number(value, digits=0):
         try:
@@ -202,17 +248,17 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
                 ("امتیاز تکنیکال", row.get("technical_score")),
                 ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({_signal_quality_label(row)})"),
                 ("مجوز بررسی ورود", row.get("entry_review_status", "غیرفعال؛ اعتبارسنجی امتیازها تکمیل نشده است")),
-                ("تصمیم ورود", row.get("overall_entry_decision")),
-                ("خرید فوری", row.get("buy_now")),
-                ("پولبک", row.get("pullback_entry_status")),
-                ("وضعیت شکست", row.get("breakout_status")),
+                ("تصمیم ورود", _display_status(row.get("overall_entry_decision"))),
+                ("خرید فوری", _display_status(row.get("buy_now"))),
+                ("پولبک", _display_status(row.get("pullback_entry_status"))),
+                ("وضعیت شکست", _display_status(row.get("breakout_status"))),
                 ("ورود/بازآزمایی شکست", f"{row.get('entry_low') or '—'} تا {row.get('entry_high') or '—'}"),
                 ("حد ضرر شکست", row.get("stop_loss")),
                 ("اهداف شکست", f"{row.get('target1_low') or '—'} / {row.get('target2_low') or '—'} / {row.get('target3') or '—'}"),
                 ("حمایت/مقاومت کوتاه‌مدت", f"{row.get('support20') or '—'} / {row.get('resistance20') or '—'}"),
                 ("حمایت/مقاومت میان‌مدت", f"{row.get('support120') or '—'} / {row.get('resistance120') or '—'}"),
-                ("ممیزی حجم", row.get("volume_audit_status")),
-                ("ممیزی جلسات اخیر", f"{row.get('historical_volume_audit_status', 'not_requested')}؛ تطبیق {row.get('historical_volume_sessions_checked') or 0}/{row.get('historical_volume_sessions_requested') or 0}؛ ابطالی {row.get('historical_canceled_rows') or 0}؛ مغایرت {row.get('historical_volume_mismatch_sessions') or 0}"),
+                ("ممیزی حجم", _display_status(row.get("volume_audit_status"))),
+                ("ممیزی جلسات اخیر", f"{_display_status(row.get('historical_volume_audit_status', 'not_requested'))}؛ تطبیق {row.get('historical_volume_sessions_checked') or 0} از {row.get('historical_volume_sessions_requested') or 0} جلسه؛ ابطالی {row.get('historical_canceled_rows') or 0}؛ مغایرت {row.get('historical_volume_mismatch_sessions') or 0}"),
                 ("ردیف ابطالی / نامعلوم", f"{row.get('canceled_rows') or '—'} / {row.get('unknown_status_rows') or '—'}"),
             ]
             data = [[Paragraph(_rtl(k), small_style), Paragraph(_rtl(v), small_style)] for k, v in key_pairs]
@@ -235,7 +281,7 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
         clean = clean.replace("**", "").replace("__", "")
         clean = clean.replace("`", "")
         for para in [p.strip() for p in clean.splitlines() if p.strip() and not p.strip().startswith("#")]:
-            story.append(Paragraph(_rtl(escape(para)), small_style))
+            story.append(Paragraph(_rtl(escape(_translate_status_tokens(para))), small_style))
 
         chart = charts.get(symbol)
         if chart and chart.get("path"):
