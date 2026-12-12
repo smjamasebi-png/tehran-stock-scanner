@@ -8,6 +8,7 @@ on:
       - 'scanner.py'
       - 'data/**'
       - 'run_backtest.py'
+      - 'run_universe_validation.py'
       - 'execution_model.py'
       - 'requirements.txt'
       - '.github/workflows/main.yml'
@@ -195,6 +196,8 @@ jobs:
               "reports/investor_mobile_report.pdf",
               "reports/charts/stocks/chart_manifest.json",
               "reports/charts/funds/chart_manifest.json",
+              "reports/regular_common_stocks.csv",
+              "reports/market3_classification_audit.json",
           ]
           missing = [p for p in required if not Path(p).is_file() or Path(p).stat().st_size == 0]
           if missing:
@@ -206,6 +209,30 @@ jobs:
           print("CRITICAL_REPORT_VALIDATION=PASS")
           print("CANDIDATE_COUNT=", len(summary["candidates"]))
           PY
+          # Archive one after-close (or manually requested) point-in-time
+          # common-stock universe snapshot. The dedicated release is excluded
+          # from scan-* release pruning and grows only by small CSV assets.
+          if [[ "${GITHUB_EVENT_NAME}" != "schedule" || "${GITHUB_EVENT_SCHEDULE}" == "15 9 * * 0-3,6" ]]; then
+            snapshot_file="market-universe-${GITHUB_RUN_ID}.csv"
+            python - <<PY
+          import pandas as pd
+          from datetime import datetime, timezone
+          frame = pd.read_csv("reports/regular_common_stocks.csv", dtype={"ins_code": "string", "symbol": "string"})
+          frame["snapshot_run_id"] = "${GITHUB_RUN_ID}"
+          frame["snapshot_created_at_utc"] = datetime.now(timezone.utc).isoformat()
+          frame.to_csv("${snapshot_file}", index=False, encoding="utf-8-sig")
+          print(f"UNIVERSE_SNAPSHOT rows={len(frame)} file=${snapshot_file}")
+          PY
+            if ! gh release view universe-history >/dev/null 2>&1; then
+              gh release create universe-history --target "${GITHUB_SHA}" --title "Point-in-time Market Universe History" --notes "Daily after-close snapshots of the regular common-stock universe. These snapshots support future point-in-time universe validation."
+            fi
+            if gh release upload universe-history "${snapshot_file}"; then
+              echo "UNIVERSE_HISTORY_UPLOAD=SUCCESS file=${snapshot_file}"
+            else
+              echo "::warning title=Universe history archive::Snapshot upload failed; current scanner reports remain valid."
+              echo "UNIVERSE_HISTORY_UPLOAD=FAILED file=${snapshot_file}"
+            fi
+          fi
           zip -qr reports_bundle.zip reports
           if ! gh release view latest-report >/dev/null 2>&1; then
             gh release create latest-report --target "${GITHUB_SHA}" --title "Latest Tehran Stock Scanner PDF Report" --notes "Latest validated Persian scanner report."
@@ -271,5 +298,52 @@ jobs:
         with:
           name: tehran-stock-backtest-reports
           path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+  universe-validation:
+    needs: scan
+    if: needs.scan.result == 'success' && (github.event_name != 'schedule' || github.event.schedule == '15 9 * * 0-3,6')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONFAULTHANDLER: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
+
+      - name: Download full scanner universe snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: tehran-stock-screener-reports
+          path: reports/
+
+      - name: Validate technical score across all current regular common stocks
+        timeout-minutes: 40
+        run: python -u -X faulthandler run_universe_validation.py --lookback 500 --min-history 120 --cost-bps 100
+
+      - name: Upload full-universe validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tehran-stock-universe-validation
+          path: |
+            reports/technical_universe_validation.json
+            reports/technical_universe_validation_summary.csv
+            reports/technical_universe_validation_buckets.csv
+            reports/technical_universe_validation_instrument_audit.csv
           if-no-files-found: warn
           retention-days: 7
