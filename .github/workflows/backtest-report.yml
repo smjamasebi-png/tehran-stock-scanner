@@ -1,0 +1,73 @@
+name: Optional Walk-Forward Backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Completed Tehran Stock Scanner run ID whose shortlist should be backtested"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+# Serialize expensive backtests independently; they never block live scans.
+concurrency:
+  group: tehran-stock-backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONFAULTHANDLER: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      SOURCE_RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Get source code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
+
+      - name: Download completed scanner shortlist
+        uses: actions/download-artifact@v4
+        with:
+          name: tehran-stock-screener-reports
+          path: reports/
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+
+      - name: Run walk-forward backtest
+        timeout-minutes: 65
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          started=$(date -u +%s)
+          echo "BACKTEST_STAGE_START: $(date -u --iso-8601=seconds)"
+          python -u -X faulthandler run_backtest.py --max-per-universe 0 --lookback 500 --cost-bps 100
+          finished=$(date -u +%s)
+          echo "BACKTEST_STAGE_END: $(date -u --iso-8601=seconds)"
+          echo "BACKTEST_STAGE_DURATION_SECONDS=$((finished-started))"
+
+      - name: Upload backtest reports and checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tehran-stock-backtest-${{ inputs.run_id }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
