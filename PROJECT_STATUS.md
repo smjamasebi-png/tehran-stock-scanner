@@ -1505,3 +1505,25 @@ regression workflow completed successfully.
 5. Recheck PDF/candidate data freshness and top-20 volume audit status from
    the latest completed scan before any report is treated as actionable.
 
+
+
+## 2026-12-12 workflow reliability follow-up — PR #96 merged
+
+- PR #96 merge commit: `810a70e0e9ed29e733d751c90ce4b0cac92706f0`.
+- Main-branch pushes now run deterministic regression tests only when Python,
+  requirements, or workflow files change. Pull requests targeting main still
+  run the full suite. This prevents a status/documentation-only commit from
+  canceling an in-flight code regression run.
+- PR #96 test run #306 (`49009801642`) passed: 314 tests.
+- Main regression run #304 (`49009695200`) passed: 314 tests.
+- Main regression run #307 (`49009910168`) is running on the merged PR #96
+  revision; it is expected to be the last redundant workflow-only regression.
+- Node.js 20 deprecation warnings from older `actions/checkout@v4` and
+  `actions/setup-python@v5` remain non-fatal. Consider updating action major
+  versions in a separate reviewed change after confirming compatible releases;
+  do not mix that maintenance with scanner data/model fixes.
+- Scanner #157 (`49009204939`) was still executing its 30-minute scanner step
+  at the last poll. Latest-code scanner #159 (`49009642483`) remains pending
+  behind it. The #158 run was superseded while pending by the newer commit;
+  do not start extra runs.
+
