@@ -69,6 +69,29 @@ class UniverseValidationTests(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertGreater(audit["skipped_or_unready_scores"], 0)
 
+    def test_market_filter_audit_reports_codes_missing_from_market_zero(self):
+        payloads = {
+            0: [
+                {"insCode": "100", "yVal": 300, "flow": 1},
+                {"insCode": "200", "yVal": 300, "flow": 1},
+            ],
+            1: [{"insCode": "100", "yVal": 300, "flow": 1}],
+            2: [
+                {"insCode": "200", "yVal": 300, "flow": 2},
+                {"insCode": "300", "yVal": 300, "flow": 2},
+            ],
+            4: [{"insCode": "900", "yVal": 303, "flow": 4}],
+        }
+        result = validation.summarize_market_filter_payloads(payloads)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["market_zero_unique_common_stock_codes"], 2)
+        self.assertEqual(result["union_unique_common_stock_codes"], 3)
+        self.assertEqual(result["union_additional_vs_market_zero"], 1)
+        self.assertEqual(
+            result["market_specific_codes_missing_from_market_zero"]["2"]["sample"],
+            ["300"],
+        )
+
     def test_missing_full_universe_file_never_falls_back_to_shortlist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
