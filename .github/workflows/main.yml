@@ -43,6 +43,7 @@ jobs:
       NUMEXPR_NUM_THREADS: '1'
       VECLIB_MAXIMUM_THREADS: '1'
       BLIS_NUM_THREADS: '1'
+      SCANNER_INLINE_REPORTS: '0'
     steps:
       - name: Get source code
         uses: actions/checkout@v4
