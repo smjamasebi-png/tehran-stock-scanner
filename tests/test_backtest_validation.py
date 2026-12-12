@@ -4,9 +4,9 @@ import pandas as pd
 from data.backtest_validation import chronological_holdout_validation
 
 
-def trade_rows():
+def trade_rows(days=20):
     rows = []
-    for day in range(1, 21):
+    for day in range(1, days + 1):
         for symbol, offset in (("AAA", 0.1), ("BBB", -0.1)):
             rows.append({
                 "signal_date": 20260000 + day,
@@ -39,7 +39,7 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
         )
 
     def test_nested_validation_uses_only_outer_training_period_with_embargo(self):
-        result = chronological_holdout_validation(trade_rows(), test_fraction=0.30)
+        result = chronological_holdout_validation(trade_rows(days=60), test_fraction=0.30)
         nested = result["audit"]["nested_training_validation"]
         self.assertEqual(nested["status"], "completed")
         self.assertTrue(nested["embargo_verified"])
