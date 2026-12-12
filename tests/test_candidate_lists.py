@@ -5,6 +5,7 @@ import unittest
 import pandas as pd
 
 from data.candidate_lists import build_candidate_lists, _valid_trade_plan, _valid_horizon_plans
+from data.investor_presentation import _live_quote_context
 
 
 class CandidateListNestedEvidenceTests(unittest.TestCase):
@@ -27,7 +28,7 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         horizon_plans = {"short_term_1_2w": {"support_20": 100}, "medium_term_3_6m": {"support_120": 80}}
 
         row = {
-            "symbol": "TEST", "ins_code": "123", "close": 1500,
+            "symbol": "TEST", "ins_code": "123", "close": 4540,
             "score": 82, "composite_score": 86, "composite_coverage_pct": 90,
             "available_points": 100, "rating": "strong",
             "signal_quality_score": 90, "signal_quality_label": "high_heuristic",
@@ -46,6 +47,15 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
             "volume_audit_status": "verified",
             "history_quality_status": "verified",
             "history_records": 200,
+            "date": 20261209,
+            "live_quote_status": "valid",
+            "live_last": 4670.0,
+            "live_close": 4670.0,
+            "live_quote_date": 20261212,
+            "live_quote_time": 122938,
+            "live_quote_session_mode": "current_session_intraday",
+            "live_market_state": "مجاز",
+            "live_quote_source": "GetClosingPriceInfo",
         }
         with tempfile.TemporaryDirectory() as directory:
             result = build_candidate_lists(pd.DataFrame([row]), directory)
@@ -60,6 +70,14 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         self.assertEqual(candidate["money_flow"]["cmf"], 0.25)
         self.assertEqual(candidate["volume_audit"]["canceled_rows"], 2)
         self.assertEqual(candidate["trade_plan_by_horizon"]["medium_term_3_6m"]["support_120"], 80)
+        self.assertEqual(candidate["live_quote_status"], "valid")
+        self.assertEqual(candidate["live_last"], 4670.0)
+        self.assertEqual(candidate["live_quote_date"], 20261212)
+        quote_context = _live_quote_context(candidate)
+        self.assertIn("4,670", quote_context["summary"])
+        self.assertIn("+2.86٪", quote_context["summary"])
+        self.assertIn("2026-12-12", quote_context["summary"])
+        self.assertEqual(quote_context["plan_freshness_status"], "requires_recalculation")
 
 
     def test_entry_review_requires_coherent_breakout_and_both_horizons(self):
