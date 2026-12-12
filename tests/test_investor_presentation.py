@@ -251,7 +251,7 @@ class InvestorPresentationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = generate_investor_pack([candidate], {"123": history}, directory)
             report = Path(result["paragraphs_file"]).read_text(encoding="utf-8")
-            self.assertIn("با قیمت پایانی 120", report)
+            self.assertIn("با قیمت پایانی آخرین روز کامل 120", report)
             self.assertIn("امتیاز کیفیت سیگنال **88.0 از ۱۰۰**", report)
             self.assertIn("![نمودار چندبازه‌ای TEST](investor_charts/123.png)", report)
             self.assertEqual(result["charts_validated"], 1)
