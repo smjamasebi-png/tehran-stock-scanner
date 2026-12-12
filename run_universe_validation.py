@@ -180,7 +180,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         common = frame.loc[yval.eq(300)].copy()
         codes = set(
             common["insCode"].astype(str).str.strip()
-            .loc[lambda values: values.str.fullmatch(r"\\d+")]
+            .loc[lambda values: values.str.fullmatch(r"\d+")]
             .tolist()
         )
         flow_distribution = (
