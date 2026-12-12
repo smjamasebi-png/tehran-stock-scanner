@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from data.investor_pdf import _signal_quality_label, generate_investor_pdf
+from data.investor_pdf import _live_quote_rows, _signal_quality_label, generate_investor_pdf
 
 
 class InvestorPdfTests(unittest.TestCase):
@@ -21,6 +21,26 @@ class InvestorPdfTests(unittest.TestCase):
 
     def test_invalid_quality_score_is_not_available(self):
         self.assertEqual(_signal_quality_label({"signal_quality_score": "nan"}), "ناموجود")
+
+    def test_live_quote_is_separate_and_stale_daily_levels_are_flagged(self):
+        rows = _live_quote_rows({
+            "live_quote_status": "valid",
+            "daily_history_date": "20261209",
+            "live_last": "4670",
+            "live_close": "4670",
+            "live_quote_date": "20261212",
+            "live_quote_time": "121824",
+            "live_quote_session_mode": "current_session_intraday",
+            "live_price_change_pct": "2.86",
+            "plan_freshness_status": "requires_recalculation",
+            "plan_freshness_note": "سطوح قدیمی‌اند و باید دوباره محاسبه شوند.",
+        })
+        self.assertIn(("آخرین معامله زنده", "4,670"), rows)
+        self.assertIn(("قیمت پایانی جاری (در حال تشکیل)", "4,670"), rows)
+        self.assertIn(("تاریخ/زمان قیمت زنده", "2026-12-12 12:18:24"), rows)
+        self.assertIn(("تغییر آخرین معامله نسبت به پایانی روزانه", "+2.86٪"), rows)
+        self.assertTrue(any(label == "اعتبار سطوح ورود/حدضرر/اهداف" for label, _ in rows))
+
     def test_generates_pdf_with_card_and_trade_plan(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
