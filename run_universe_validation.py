@@ -290,6 +290,106 @@ def fetch_market_filter_audit() -> dict:
     return summary
 
 
+def evaluate_technical_score_governance(validation: dict) -> dict:
+    """Apply predeclared research thresholds; never approve entry on survivor data."""
+    required_horizons = (5, 10, 20)
+    thresholds = {
+        "minimum_observations_per_horizon": 500,
+        "minimum_symbols_per_horizon": 100,
+        "minimum_cross_sectional_dates": 30,
+        "minimum_mean_daily_spearman": 0.02,
+        "minimum_positive_day_fraction": 0.55,
+        "minimum_top_minus_bottom_net_return_spread_pct": 0.0,
+    }
+    summary = validation.get("summary", []) or []
+    test_rows = {
+        int(row.get("horizon_sessions")): row
+        for row in summary
+        if row.get("partition") == "test" and row.get("horizon_sessions") is not None
+    }
+    audit = validation.get("audit", {}) or {}
+    reasons = []
+    if not audit.get("embargo_verified", False):
+        reasons.append("chronological_exit_date_embargo_not_verified")
+
+    horizon_results = []
+    for horizon in required_horizons:
+        row = test_rows.get(horizon)
+        failures = []
+        if row is None:
+            failures.append("missing_test_horizon")
+            row = {}
+        observations = int(row.get("observations") or 0)
+        symbols = int(row.get("symbols") or 0)
+        dates = int(row.get("cross_sectional_dates") or 0)
+        spearman = row.get("cross_sectional_technical_spearman_mean")
+        positive_fraction = row.get("cross_sectional_technical_positive_day_fraction")
+        spread = row.get("cross_sectional_top_bottom_return_spread_pct")
+        try:
+            spearman = float(spearman)
+        except (TypeError, ValueError):
+            spearman = None
+        try:
+            positive_fraction = float(positive_fraction)
+        except (TypeError, ValueError):
+            positive_fraction = None
+        try:
+            spread = float(spread)
+        except (TypeError, ValueError):
+            spread = None
+
+        if observations < thresholds["minimum_observations_per_horizon"]:
+            failures.append("insufficient_observations")
+        if symbols < thresholds["minimum_symbols_per_horizon"]:
+            failures.append("insufficient_symbol_coverage")
+        if dates < thresholds["minimum_cross_sectional_dates"]:
+            failures.append("insufficient_cross_sectional_dates")
+        if spearman is None or not math.isfinite(spearman) or spearman < thresholds["minimum_mean_daily_spearman"]:
+            failures.append("rank_information_coefficient_below_threshold")
+        if positive_fraction is None or not math.isfinite(positive_fraction) or positive_fraction < thresholds["minimum_positive_day_fraction"]:
+            failures.append("positive_day_fraction_below_threshold")
+        if spread is None or not math.isfinite(spread) or spread <= thresholds["minimum_top_minus_bottom_net_return_spread_pct"]:
+            failures.append("top_bottom_return_spread_not_positive")
+
+        horizon_results.append({
+            "horizon_sessions": horizon,
+            "observations": observations,
+            "symbols": symbols,
+            "cross_sectional_dates": dates,
+            "mean_daily_spearman": spearman,
+            "positive_day_fraction": positive_fraction,
+            "top_minus_bottom_net_return_spread_pct": spread,
+            "passed": not failures,
+            "failures": failures,
+        })
+        reasons.extend(f"h{horizon}:{failure}" for failure in failures)
+
+    directional_pass = (
+        len(horizon_results) == len(required_horizons)
+        and all(row["passed"] for row in horizon_results)
+        and not reasons
+    )
+    return {
+        "directional_validation_status": "passed" if directional_pass else "failed_closed",
+        "entry_review_eligible": False,
+        "entry_review_block_reason": (
+            "point_in_time_universe_required"
+            if directional_pass else "technical_score_validation_failed"
+        ),
+        "point_in_time_universe_available": False,
+        "survivorship_bias_present": True,
+        "required_horizons_sessions": list(required_horizons),
+        "thresholds": thresholds,
+        "horizon_results": horizon_results,
+        "failure_reasons": reasons,
+        "policy_note": (
+            "All three holdout horizons must pass the predeclared cross-sectional thresholds. "
+            "Even a directional pass cannot enable entry review while validation uses current constituents "
+            "rather than a reconstructed point-in-time universe."
+        ),
+    }
+
+
 def run_universe_validation(
     *,
     lookback: int = 500,
@@ -428,6 +528,7 @@ def run_universe_validation(
         "trade_observations": int(len(trades)),
         "unique_signal_dates": int(trades["signal_date"].nunique()) if not trades.empty else 0,
         "holdout_validation": validation,
+        "score_governance": evaluate_technical_score_governance(validation),
         "market_filter_audit": market_filter_audit,
         "corporate_action_feed_status": corporate_snapshot.get("status", "unavailable"),
         "corporate_action_adjustments": "provider events/reference-price inference; unverified, not exchange-certified",
