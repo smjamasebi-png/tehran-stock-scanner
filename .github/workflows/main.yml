@@ -193,10 +193,6 @@ jobs:
               "reports/scan_summary.json",
               "reports/live_quote_summary.json",
               "reports/top_20_stocks.csv",
-              "reports/investor_report.json",
-              "reports/investor_mobile_report.pdf",
-              "reports/charts/stocks/chart_manifest.json",
-              "reports/charts/funds/chart_manifest.json",
               "reports/regular_common_stocks.csv",
               "reports/special_market_variants.csv",
               "reports/market3_classification_audit.json",
@@ -245,12 +241,8 @@ jobs:
             fi
           fi
           zip -qr reports_bundle.zip reports
-          if ! gh release view latest-report >/dev/null 2>&1; then
-            gh release create latest-report --target "${GITHUB_SHA}" --title "Latest Tehran Stock Scanner PDF Report" --notes "Latest validated Persian scanner report."
-          fi
-          gh release upload latest-report reports/investor_mobile_report.pdf --clobber
           archive_tag="scan-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}"
-          gh release create "${archive_tag}" reports/investor_mobile_report.pdf reports_bundle.zip \
+          gh release create "${archive_tag}" reports_bundle.zip \
             --target "${GITHUB_SHA}" \
             --title "Tehran Scanner Archive ${GITHUB_RUN_NUMBER}" \
             --notes "Immutable per-run archive. Source SHA: ${GITHUB_SHA}. Workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
