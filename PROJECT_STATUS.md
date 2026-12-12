@@ -1645,3 +1645,33 @@ regression workflow completed successfully.
 - Next: verify run #162's core scan success, confirm it queues both optional
   report workflows, check the separate backtest can finish all 165 instruments
   within the extended budget, and confirm the regression suite passes.
+
+
+### Post-merge verification update — PR #99 / report QA
+
+- PR #99's main-branch regression run #316 (`49030203076`) completed
+  successfully on SHA `bcc16c26acedd0dfff821869259d29707735c8e8`:
+  `compileall` passed and all 321 deterministic tests passed in 15.01 s.
+- Live scanner run #162 (`49030203032`) has started on the same SHA. TSETMC
+  primary/mirror probe step and metadata cache restore completed; the full
+  scanner step is still running. Do not start another scan.
+- Downloaded and inspected run #161's exact investor artifact (ID
+  `16635525519`): PDF is 40 A4 pages, 9,798,009 bytes, includes 20 ranked
+  candidate cards, 20/20 validated stock chart dashboards, 53 indicator
+  fields per symbol, multi-timeframe/technical lookback/trade-plan CSVs,
+  PersianSans font and RTL shaping. All 20 top-candidate histories were
+  recovered with zero errors.
+- The PDF explicitly keeps entry approval inactive because model validation
+  is not yet passed. Volume audit remains unverified; the report says live
+  price/liquidity must be rechecked. This fail-closed behavior is correct.
+- Visual QA: Persian text shaping and the card/chart layout render correctly.
+  Each stock currently spans two A4 pages; the narrative and indicator
+  diagnostics are dense, and the four-panel chart is small at page scale.
+  This is a future readability improvement, not a generation failure.
+- Latest PDF direct asset:
+  `https://github.com/smjamasebi-png/tehran-stock-scanner/releases/download/latest-report/investor_mobile_report.pdf`
+  (generated for scanner run #161).
+- Run #161's overall conclusion remains failure only because the old
+  backtest-in-main job timed out at 150/165 instruments. Its scan, universe
+  validation, and separate investor report all succeeded. The new PR #99
+  architecture removes that coupling for run #162 onward.
