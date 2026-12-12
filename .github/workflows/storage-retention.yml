@@ -2,12 +2,18 @@ name: Storage retention maintenance
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only report planned artifact deletions; do not delete files'
+        type: boolean
+        required: false
+        default: true
   push:
     branches: [main]
     paths:
       - ".github/workflows/storage-retention.yml"
   schedule:
-    - cron: '30 2 * * 0'
+    - cron: '30 2 * * *'
 
 permissions:
   actions: write
@@ -23,10 +29,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Retain recent metadata caches and scanner archives
+      - name: Retain recent metadata caches, scanner archives, and workflow artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
         shell: bash
         run: |
           python - <<'PY'
@@ -94,6 +101,76 @@ jobs:
               f"CACHE_RETENTION total={len(caches)} "
               f"kept_at_least=3 deleted_older_than_30d={deleted_caches}"
           )
+
+
+          # Artifacts are the largest storage consumer. Keep a compact rolling
+          # window of production reports and one recent diagnostic per class.
+          # Anything created in the last 24 hours is protected so a concurrent
+          # or just-finished workflow can never lose its uploaded output.
+          # Manual workflow_dispatch defaults to dry-run; scheduled/push cleanup
+          # applies the policy automatically.
+          dry_run = os.environ.get("DRY_RUN", "false").strip().lower() == "true"
+          keep_counts = {
+              "tehran-stock-screener-reports": 3,
+              "tehran-stock-backtest-reports": 3,
+              "full-market-regression-reports": 1,
+              "full-universe-scanner-diagnostic": 1,
+              "leveraged-options-chain-diagnostic": 1,
+              "tsetmc-universe-audit": 1,
+              "numpy-stability-diagnostic-reports": 1,
+              "tsetmc-followup-audit": 1,
+          }
+          recent_cutoff = now - dt.timedelta(hours=24)
+          artifacts = [
+              item for item in pages("actions/artifacts", "artifacts")
+              if not item.get("expired", False)
+          ]
+          artifact_groups = {}
+          for artifact in artifacts:
+              artifact_groups.setdefault(artifact.get("name") or "unnamed", []).append(artifact)
+
+          deleted_artifacts = 0
+          deleted_artifact_bytes = 0
+          kept_artifacts = 0
+          failed_artifacts = 0
+          for name, rows in artifact_groups.items():
+              rows.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+              keep_count = keep_counts.get(name, 1)
+              for index, artifact in enumerate(rows):
+                  created_at = artifact.get("created_at")
+                  try:
+                      created = dt.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                  except (AttributeError, TypeError, ValueError):
+                      kept_artifacts += 1
+                      continue
+                  if index < keep_count or created >= recent_cutoff:
+                      kept_artifacts += 1
+                      continue
+
+                  artifact_id = artifact.get("id")
+                  if not artifact_id:
+                      kept_artifacts += 1
+                      continue
+                  size = int(artifact.get("size_in_bytes") or 0)
+                  if dry_run:
+                      print(f"ARTIFACT_WOULD_DELETE name={name} id={artifact_id} size_bytes={size}")
+                      deleted_artifacts += 1
+                      deleted_artifact_bytes += size
+                      continue
+                  try:
+                      request("DELETE", f"actions/artifacts/{artifact_id}")
+                      deleted_artifacts += 1
+                      deleted_artifact_bytes += size
+                  except Exception as exc:
+                      failed_artifacts += 1
+                      print(f"ARTIFACT_DELETE_FAILED name={name} id={artifact_id} error={type(exc).__name__}: {exc}")
+          print(
+              f"ARTIFACT_RETENTION total={len(artifacts)} kept={kept_artifacts} "
+              f"deleted={deleted_artifacts} deleted_mb={deleted_artifact_bytes / 1048576:.1f} "
+              f"dry_run={dry_run} failed={failed_artifacts} keep_counts={keep_counts}"
+          )
+          if failed_artifacts:
+              raise RuntimeError(f"Failed to delete {failed_artifacts} old workflow artifacts")
 
           # Immutable scan-* releases are useful audit checkpoints.
           # Keep the five newest; never touch latest-report or other releases.
