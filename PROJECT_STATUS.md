@@ -1675,3 +1675,85 @@ regression workflow completed successfully.
   backtest-in-main job timed out at 150/165 instruments. Its scan, universe
   validation, and separate investor report all succeeded. The new PR #99
   architecture removes that coupling for run #162 onward.
+
+
+## 2026-12-13 follow-up: report QA, backtest isolation, and validation findings
+
+- Optional investor report workflow run #1 (`49017175769`) completed successfully
+  for scanner run #161 (`49011736748`):
+  - 20 unique top-ranked stock candidates processed.
+  - 20/20 daily histories recovered; zero history errors.
+  - 20/20 chart dashboards generated and validated; zero missing/failed charts.
+  - Persian PDF created successfully (9,798,009 bytes; 40 A4 pages;
+    embedded DejaVu Sans/PersianSans with RTL shaping enabled).
+  - Report artifact: `tehran-investor-report-49011736748`, 15,093,201 bytes.
+  - Latest PDF release asset:
+    `https://github.com/smjamasebi-png/tehran-stock-scanner/releases/download/latest-report/investor_mobile_report.pdf`.
+- Visual QA of the PDF found a few presentation issues: raw machine-readable
+  status strings (e.g. `unverified`, `wait_for_deeper_pullback`), and a
+  confusing recent-volume-audit count label. PR #100 localized known statuses
+  and clarified the checked/requested session count. PR #100 merged as
+  `24663f72073f651510bee6a87ae5a492913b4fda`; PR regression run #318 is
+  executing at the time of this update. Earlier PR #100 branch run
+  `49030393485` passed 322 tests.
+- Important safety observation from the generated PDF: entry-review governance
+  is disabled; the report explicitly does not authorize buys. Volume audit
+  remains unverified for the displayed candidates, and corporate-action
+  adjustment remains unverified. Keep these warnings and the disabled entry
+  gate.
+- Scanner run #161 succeeded at the scan job but the overall run failed because
+  the old in-workflow backtest step timed out after 50 minutes at 150/165
+  instruments. The failure was a timeout, not a scanner failure. Its
+  corporate-action event feed was partial because two TSETMC flow endpoints
+  timed out. The partial checkpoint/report artifact was uploaded.
+- Follow-up commit `bcc16c26acedd0dfff821869259d29707735c8e8` removed the
+  long backtest job from the main scanner workflow and queues it through
+  `.github/workflows/backtest-report.yml` instead (65-minute step,
+  75-minute job). Thus backtest duration/failure no longer determines the
+  main scanner workflow result or holds its concurrency queue. Main scanner
+  run #162 (`49030203032`) is testing this arrangement; a subsequent
+  scanner run #163 (`49030580416`) is pending after the report-only PR #100
+  merge.
+- Runtime/memory comparison from actual telemetry:
+  - Run #157 (old inline chart/report build): 723 seconds; peak Python RSS
+    approximately 525 MiB; minimum system MemAvailable approximately 14.26 GiB.
+  - Run #161 (reports deferred): 799 seconds; peak Python RSS approximately
+    477 MiB; minimum system MemAvailable approximately 14.32 GiB.
+  - Memory use was modestly lower, but elapsed scanner time was 76 seconds
+    longer, so do not claim a runtime speedup. Market/network and newer
+    diagnostic work may explain the difference; compare #162/#163 before
+    changing runtime budgets.
+  - Core scanner artifact reduced from about 30.4 MB (run #157) to 1.10 MB
+    (run #161); the optional investor report artifact is separate at 15.1 MB.
+- Full-current-universe validation artifact from run #161:
+  - 359 regular common-stock symbols; valid daily histories completed for 350;
+    zero per-instrument history errors; 284,589 trade observations across
+    304 signal dates.
+  - The four requested MarketWatch `market` values (0, 1, 2, 4) returned
+    identical normalized payload hashes and identical common-stock code sets:
+    643 `yVal=300` instrument codes. This is inconclusive about whether the
+    API honors the market parameter and does not prove complete market coverage.
+    The 643 are instrument IDs (regular plus special variants), not 643
+    distinct companies. Preserve the explicit caveat; do not claim the
+    expected ~700 listed companies are all covered.
+  - The predeclared chronological holdout failed directional score governance
+    at all required horizons. Test partition mean daily cross-sectional
+    Spearman: -0.0190 (5 sessions), -0.0464 (10), -0.0571 (20);
+    top-minus-bottom net-return spread: -0.3865%, -0.7540%, -1.1329%;
+    positive-day fraction: 44.57%, 33.70%, 27.17%. The score buckets were
+    monotonically weaker at higher scores in the test partition.
+  - The model's entry-review gate correctly remains disabled. Do not reverse
+    score direction, retune weights, or otherwise fit against this test
+    partition. Any feature/weight investigation must use training data only,
+    introduce a new internal chronological validation split, and preserve a
+    future untouched holdout. Point-in-time universe reconstruction is also
+    still unavailable and survivorship bias remains.
+- Next:
+  1. Verify main scanner run #162 and the independent backtest workflow
+     dispatched from it; compare its runtime and artifact outputs.
+  2. Verify PR #100 regression run #318 and the next investor PDF after merge.
+  3. Investigate score-family behavior using training-only nested temporal
+     validation; keep entry-review disabled until a new untouched holdout and
+     point-in-time universe test pass.
+  4. Continue market-universe reconciliation independently; identical
+     MarketWatch filters are not proof of full-market coverage.
