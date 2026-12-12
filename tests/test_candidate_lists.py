@@ -75,7 +75,7 @@ class CandidateListNestedEvidenceTests(unittest.TestCase):
         self.assertEqual(candidate["live_quote_date"], 20261212)
         quote_context = _live_quote_context(candidate)
         self.assertIn("4,670", quote_context["summary"])
-        self.assertIn("+2.86%", quote_context["summary"])
+        self.assertIn("+2.86٪", quote_context["summary"])
         self.assertIn("2026-12-12", quote_context["summary"])
         self.assertEqual(quote_context["plan_freshness_status"], "requires_recalculation")
 
