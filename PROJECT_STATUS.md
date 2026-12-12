@@ -1550,3 +1550,10 @@ regression workflow completed successfully.
 - Scanner run #157 (`49009204939`) was still executing at the last poll.
   Wait for it to finish before expecting #160 to start.
 
+
+
+### Final regression confirmation for PR #97
+- Main regression run #310 (`49010242030`) completed successfully after
+  PR #97 merge: 317 tests passed.
+- The snapshot timezone module, workflow integration, and tests are therefore
+  present on main and compile/test cleanly.
