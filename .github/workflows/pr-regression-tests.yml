@@ -19,7 +19,7 @@ on:
     paths:
       - "**.py"
       - "requirements.txt"
-      - ".github/workflows/pr-regression-tests.yml"
+      - ".github/workflows/**"
 
 permissions:
   contents: read
