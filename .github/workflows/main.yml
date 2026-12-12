@@ -274,7 +274,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh workflow run investor-report.yml --ref main -f run_id="${GITHUB_RUN_ID}"; then
+          if gh workflow run investor-report.yml --ref main -f run_id="${GITHUB_RUN_ID}" -f publish_latest=true; then
             echo "OPTIONAL_INVESTOR_REPORT_DISPATCH=SUCCESS run_id=${GITHUB_RUN_ID}"
           else
             echo "::warning title=Investor report dispatch::Core scan succeeded; optional report workflow could not be queued."
