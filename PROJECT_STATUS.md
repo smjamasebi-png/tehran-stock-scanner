@@ -1557,3 +1557,63 @@ regression workflow completed successfully.
   PR #97 merge: 317 tests passed.
 - The snapshot timezone module, workflow integration, and tests are therefore
   present on main and compile/test cleanly.
+
+
+## 2026-12-12 independent investor-report architecture — PR #98 merged
+
+- PR #98 merged to `main` as `f94d0a8481fb7e4f452873717d0b7239250902b7`.
+- PR regression run #313 passed: Python compilation succeeded and all 321
+  deterministic tests passed. Main-branch regression run #314 also passed
+  all 321 tests.
+- The core scanner now defaults to `SCANNER_INLINE_REPORTS=0`. It does not
+  render stock chart packs, top-20 investor dashboards, PDF pages, or fund
+  chart packs during the market scan. Core market data, scoring, rankings,
+  candidate lists, fund summaries, universe audits, and snapshots remain.
+- The main workflow's critical-output validation now checks only core
+  structured outputs and market-universe files. PDF and chart manifests are
+  no longer required for scanner success. Core ZIP/release publication is
+  warning-only and cannot invalidate a successful core scan.
+- After the core report artifact is uploaded, the scan workflow dispatches
+  `.github/workflows/investor-report.yml` on a separate runner. Dispatch
+  failure is warning-only. The report workflow downloads the exact source
+  run's artifact, refreshes daily history only for the unique top-20 ranked
+  stocks, builds the investor chart cards and Persian PDF, and uploads a
+  separate 14-day report artifact.
+- The optional report workflow also supports manual `workflow_dispatch`
+  with a required source `run_id`. Manual reruns do not overwrite
+  `latest-report` by default; only the automatic fresh-scan handoff passes
+  `publish_latest=true`.
+- Generic fund chart packs are deferred from the core scan. Fund scanning and
+  structured fund candidate outputs remain in the core run; stock investor
+  charts/PDF focus on the top 20 stock candidates.
+- No scoring weights, market-universe filters, trade gates, or entry-review
+  governance were changed by PR #98.
+- Baseline from pre-separation scanner run #157: core scanner stage took
+  723 seconds (12.1 minutes); it rendered 20 generic stock charts, 20
+  investor dashboards/PDF cards, and 15 fund charts. The new architecture
+  moves this rendering and its additional top-20 history requests to a
+  separate workflow. The exact runtime improvement must be measured on the
+  first post-merge scan; do not claim a measured speedup until run #161
+  completes.
+- Latest post-merge Actions at this checkpoint:
+  - Main regression run #314 (`49011736770`) completed successfully:
+    321 tests passed.
+  - Scanner run #161 (`49011736748`) is pending behind run #157 because
+    the existing workflow-level no-overlap concurrency group remains held
+    until all jobs in #157 finish.
+  - Scanner run #160 (`49010241019`) was superseded/cancelled by the newer
+    PR #98 merge push; this is expected pending-run replacement behavior.
+  - Run #157 scan job succeeded and universe-validation succeeded; its
+    separate backtest job was still in progress at the last poll.
+- Next verification steps:
+  1. Let #157 finish and allow #161 to start; do not dispatch another scan.
+  2. Verify #161 scanner job completes with the new report-free core outputs
+     and compare scanner-stage duration/RAM to the 723-second baseline.
+  3. Confirm the scan job successfully queues the Optional Investor Report
+     workflow, then inspect its top-20 history recovery, 20-card PDF,
+     Persian RTL/font validation, chart validation, and separate artifact.
+  4. Confirm a report-generation failure would remain isolated from the core
+     scan (workflow is independent; do not add report files back to critical
+     validation).
+  5. Preserve manual scanner dispatch, twice-daily schedule, 30-minute
+     scanner-step timeout, no-overlap scan concurrency, and free-only usage.
