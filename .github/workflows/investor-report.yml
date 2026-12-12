@@ -7,6 +7,11 @@ on:
         description: "Completed Tehran Stock Scanner run ID whose report artifact should be rendered"
         required: true
         type: string
+      publish_latest:
+        description: "Update the latest-report release (enabled automatically for new scans; leave off for old manual reruns)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -27,6 +32,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       SOURCE_RUN_ID: ${{ inputs.run_id }}
+      PUBLISH_LATEST: ${{ inputs.publish_latest }}
     steps:
       - name: Get source code
         uses: actions/checkout@v4
@@ -76,7 +82,7 @@ jobs:
           retention-days: 14
 
       - name: Publish latest PDF for automatic scan handoffs
-        if: success()
+        if: success() && inputs.publish_latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
