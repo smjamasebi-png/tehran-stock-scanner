@@ -116,6 +116,7 @@ jobs:
           keep_counts = {
               "tehran-stock-screener-reports": 3,
               "tehran-stock-backtest-reports": 3,
+              "tehran-stock-universe-validation": 1,
               "full-market-regression-reports": 1,
               "full-universe-scanner-diagnostic": 1,
               "leveraged-options-chain-diagnostic": 1,
