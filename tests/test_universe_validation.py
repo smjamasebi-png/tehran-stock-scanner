@@ -92,6 +92,19 @@ class UniverseValidationTests(unittest.TestCase):
             ["300"],
         )
 
+    def test_market_filter_audit_preserves_long_instrument_codes_exactly(self):
+        long_code = 12345678901234567
+        result = validation.summarize_market_filter_payloads({
+            0: [{"insCode": long_code, "yVal": 300, "flow": 1}],
+            1: [{"insCode": long_code, "yVal": 300, "flow": 1}],
+            2: [],
+            4: [],
+        })
+        self.assertEqual(
+            result["market_zero_common_stock_codes"],
+            ["12345678901234567"],
+        )
+
     def test_missing_full_universe_file_never_falls_back_to_shortlist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
