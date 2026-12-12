@@ -346,5 +346,6 @@ jobs:
             reports/technical_universe_validation_summary.csv
             reports/technical_universe_validation_buckets.csv
             reports/technical_universe_validation_instrument_audit.csv
+            reports/market_filter_audit.json
           if-no-files-found: warn
           retention-days: 7
