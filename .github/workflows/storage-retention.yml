@@ -2,6 +2,10 @@ name: Storage retention maintenance
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/storage-retention.yml"
   schedule:
     - cron: '30 2 * * 0'
 
