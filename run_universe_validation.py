@@ -154,6 +154,123 @@ def score_symbol_history(
     return rows, audit
 
 
+def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
+    """Compare MarketWatch market=0 against exchange-specific filters."""
+    summaries = {}
+    code_sets = {}
+    for market_filter, rows in payloads.items():
+        frame = pd.DataFrame(rows or [])
+        if frame.empty:
+            summaries[str(market_filter)] = {
+                "status": "empty", "row_count": 0, "common_stock_rows": 0,
+                "unique_common_stock_codes": 0, "flow_distribution": {},
+            }
+            code_sets[market_filter] = set()
+            continue
+        yval_column = "yVal" if "yVal" in frame.columns else "yval" if "yval" in frame.columns else None
+        if yval_column is None or "insCode" not in frame.columns:
+            summaries[str(market_filter)] = {
+                "status": "invalid_schema", "row_count": int(len(frame)),
+                "common_stock_rows": 0, "unique_common_stock_codes": 0,
+                "flow_distribution": {},
+            }
+            code_sets[market_filter] = set()
+            continue
+        yval = pd.to_numeric(frame[yval_column], errors="coerce")
+        common = frame.loc[yval.eq(300)].copy()
+        codes = set(
+            common["insCode"].astype(str).str.strip()
+            .loc[lambda values: values.str.fullmatch(r"\\d+")]
+            .tolist()
+        )
+        flow_distribution = (
+            common["flow"].astype(str).value_counts(dropna=False).to_dict()
+            if "flow" in common.columns else {}
+        )
+        summaries[str(market_filter)] = {
+            "status": "available",
+            "row_count": int(len(frame)),
+            "common_stock_rows": int(len(common)),
+            "unique_common_stock_codes": int(len(codes)),
+            "duplicate_common_stock_codes": int(len(common) - len(codes)),
+            "flow_distribution": {str(k): int(v) for k, v in flow_distribution.items()},
+            "market_group_distribution": (
+                common["cgrValCot"].astype(str).value_counts(dropna=False).to_dict()
+                if "cgrValCot" in common.columns else {}
+            ),
+        }
+        code_sets[market_filter] = codes
+
+    baseline = code_sets.get(0, set())
+    extras = {
+        str(market): sorted(codes - baseline)
+        for market, codes in code_sets.items() if market != 0
+    }
+    union_codes = set().union(*code_sets.values()) if code_sets else set()
+    return {
+        "status": "complete" if summaries.get("0", {}).get("status") == "available" else "partial",
+        "filters": summaries,
+        "market_specific_codes_missing_from_market_zero": {
+            market: {"count": len(codes), "sample": codes[:30]}
+            for market, codes in extras.items()
+        },
+        "union_unique_common_stock_codes": int(len(union_codes)),
+        "market_zero_unique_common_stock_codes": int(len(baseline)),
+        "union_additional_vs_market_zero": int(len(union_codes - baseline)),
+        "interpretation": (
+            "Market-specific filters are an audit only; no extra instruments are silently merged into the production universe."
+        ),
+    }
+
+
+def fetch_market_filter_audit() -> dict:
+    """Probe market=0,1,2,4 using the same CDN/mirror and paper-type filters."""
+    from data.market_data import BASE_URL, MIRROR_BASE_URL, _http_get
+
+    payloads: dict[int, list[dict]] = {}
+    errors = []
+    for market_filter in (0, 1, 2, 4):
+        params = {
+            "market": market_filter,
+            "industrialGroup": "",
+            **{f"paperTypes[{index}]": index + 1 for index in range(9)},
+            "showTraded": "false",
+            "withBestLimits": "false",
+            "hEven": 0,
+            "RefID": 0,
+        }
+        rows = None
+        for source_name, base_url in (
+            ("cdn.tsetmc.com", BASE_URL),
+            ("cdn10.tsetmc.com", MIRROR_BASE_URL),
+        ):
+            try:
+                response = _http_get(
+                    f"{base_url}/ClosingPrice/GetMarketWatch",
+                    params=params,
+                    timeout=(8, 15),
+                    endpoint=f"market_filter_audit_{market_filter}_{source_name}",
+                )
+                response.raise_for_status()
+                payload = response.json()
+                candidate = payload.get("marketwatch", []) if isinstance(payload, dict) else []
+                if isinstance(candidate, list) and candidate:
+                    rows = candidate
+                    break
+            except Exception as exc:
+                errors.append({
+                    "market_filter": market_filter,
+                    "source": source_name,
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+        if rows is not None:
+            payloads[market_filter] = rows
+    summary = summarize_market_filter_payloads(payloads)
+    summary["errors"] = errors
+    summary["filters_requested"] = [0, 1, 2, 4]
+    return summary
+
+
 def run_universe_validation(
     *,
     lookback: int = 500,
@@ -189,6 +306,7 @@ def run_universe_validation(
             "errors": [f"{type(exc).__name__}: {exc}"],
         }
     event_index = corporate_snapshot.get("events_by_ins_code", {}) or {}
+    market_filter_audit = fetch_market_filter_audit()
 
     all_rows: list[dict] = []
     instrument_audits: list[dict] = []
@@ -262,7 +380,12 @@ def run_universe_validation(
     buckets_path = REPORT_DIR / "technical_universe_validation_buckets.csv"
     audits_path = REPORT_DIR / "technical_universe_validation_instrument_audit.csv"
     report_path = REPORT_DIR / "technical_universe_validation.json"
+    market_filter_path = REPORT_DIR / "market_filter_audit.json"
 
+    market_filter_path.write_text(
+        json.dumps(market_filter_audit, ensure_ascii=False, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
     trades.to_csv(trades_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(validation.get("summary", [])).to_csv(
         summary_path, index=False, encoding="utf-8-sig"
@@ -286,6 +409,7 @@ def run_universe_validation(
         "trade_observations": int(len(trades)),
         "unique_signal_dates": int(trades["signal_date"].nunique()) if not trades.empty else 0,
         "holdout_validation": validation,
+        "market_filter_audit": market_filter_audit,
         "corporate_action_feed_status": corporate_snapshot.get("status", "unavailable"),
         "corporate_action_adjustments": "provider events/reference-price inference; unverified, not exchange-certified",
         "point_in_time_universe": False,
@@ -298,6 +422,7 @@ def run_universe_validation(
             "summary": summary_path.name,
             "buckets": buckets_path.name,
             "instrument_audit": audits_path.name,
+            "market_filter_audit": market_filter_path.name,
             "report": report_path.name,
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
