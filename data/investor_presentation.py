@@ -880,6 +880,7 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             candidate.get("historical_volume_audit")
             or volume_audit.get("historical_session_audit")
         )
+        quote_context = _live_quote_context(candidate)
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
             "daily_history_date": candidate.get("date"),
