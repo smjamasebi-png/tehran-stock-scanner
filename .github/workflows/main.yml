@@ -212,7 +212,7 @@ jobs:
           # Archive one after-close (or manually requested) point-in-time
           # common-stock universe snapshot. The dedicated release is excluded
           # from scan-* release pruning and grows only by small CSV assets.
-          if [[ "${GITHUB_EVENT_NAME}" != "schedule" || "${GITHUB_EVENT_SCHEDULE}" == "15 9 * * 0-3,6" ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" != "schedule" || "${GITHUB_EVENT_SCHEDULE:-}" == "15 9 * * 0-3,6" ]]; then
             snapshot_file="market-universe-${GITHUB_RUN_ID}.csv"
             python - <<PY
           import pandas as pd
