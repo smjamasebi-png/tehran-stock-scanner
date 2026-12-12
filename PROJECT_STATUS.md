@@ -1217,3 +1217,37 @@ Validation still required before merge:
   summary before relying on scheduled cleanup.
 - Confirm the next scanner run uploads reports with the new 14-day / 7-day
   retention values.
+
+
+## 2026-12-12 continuation checkpoint — run 150, report freshness, and storage control
+
+### Verified production run
+- Main workflow run #150 completed successfully on 2026-12-12.
+- 360 regular common-stock instruments and 7 special/odd-lot variants were classified (367 common-stock instruments total); 356 regular stocks received technical scores.
+- The fixed 15-fund universe was scanned and scored (15/15).
+- All 20 top-stock live quote requests were valid and from the 2026-12-12 intraday session.
+- The standalone Persian investor PDF and 20 chart cards were generated.
+- Run #150's backtest processed 165 instruments and 235,513 trades with zero execution/data errors.
+- Important gate: composite/technical score governance did NOT pass the independent temporal validation. Entry review must remain disabled; scores are research rankings, not buy signals. The current-shortlist historical test also has survivorship/selection limitations and must not be used to reverse or recalibrate scores blindly.
+
+### Corrected report freshness
+- Audit found that run #150's PDF showed the last complete daily close (e.g. لبوتان 4,540) while a valid same-day live last trade was 4,670.
+- PR #87 was merged as commit 04f9c676c2f7cb9d55a6e64b1cf81941a52e7f75.
+- Investor trade-plan exports and PDF cards now separate the last complete daily close from live last/current indicative close, show quote date/time and price difference, and flag daily-derived entry/stop/target levels for recalculation when the live quote is newer.
+- This change does not compute indicators from intraday quotes and does not open the fail-closed entry-review gate.
+- The complete deterministic test suite passed (303 tests) before merge; the post-merge regression suite also passed.
+
+### Storage retention and scan cadence
+- Before cleanup, 258 active workflow artifacts occupied approximately 3.77 GB.
+- Storage retention run #3 completed successfully: 246 artifacts deleted, approximately 3,405.2 MB freed, 12 artifacts retained (approximately 363.6 MB at verification).
+- The policy keeps the latest 3 screener artifacts, latest 3 backtest artifacts, one recent diagnostic per class, and all artifacts created within the previous 24 hours. Five scan releases are retained; latest-report is preserved.
+- Cleanup now runs daily after the scheduled market scans (10:30 UTC / 14:00 Tehran). Timeout is 20 minutes. Manual workflow dispatch defaults to dry-run.
+- Scanner schedule is now twice each Tehran market day, Saturday through Wednesday: 07:30 UTC (11:00 Tehran, intraday) and 09:15 UTC (12:45 Tehran, after close). Manual workflow_dispatch remains enabled; concurrency still prevents overlapping full scans.
+- A post-merge main scan run #151 was started by the merge push and was still in progress at this checkpoint. Its TSETMC primary/mirror probes passed and the metadata cache restored successfully.
+
+### Next required work
+1. Verify run #151 and inspect its new PDF to confirm live prices and stale-level warnings appear correctly.
+2. Verify the follow-up storage-retention run and keep artifact count/size bounded after the next two scheduled scans.
+3. Investigate score-governance failure with a point-in-time universe and a leakage/survivorship audit; do not enable entry review until validation passes.
+4. Continue the full-market coverage audit: current MarketWatch classification is 367 common-stock instruments, not yet reconciled against the earlier ~700-symbol expectation.
+5. Keep the Tehran stock scanner as priority #1; do not let the separate options project delay or destabilize it.
