@@ -519,8 +519,93 @@ def _render_dashboard(history: pd.DataFrame, candidate: dict, path: Path, techni
     }
 
 
+
+def _quote_date_text(value):
+    try:
+        digits = str(int(float(value)))
+        if len(digits) == 8:
+            return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return str(value) if value not in (None, "") else "نامشخص"
+
+
+def _quote_time_text(value):
+    try:
+        digits = str(int(float(value))).zfill(6)
+        if len(digits) == 6:
+            return f"{digits[:2]}:{digits[2:4]}:{digits[4:]}"
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return "نامشخص"
+
+
+def _live_quote_context(candidate: dict) -> dict:
+    """Keep live intraday quotes distinct from the last complete daily candle."""
+    status = str(candidate.get("live_quote_status") or "not_recorded").strip().lower()
+    history_date = candidate.get("date")
+    quote_date = candidate.get("live_quote_date")
+    try:
+        history_close = float(candidate.get("close"))
+        live_last = float(candidate.get("live_last"))
+        valid_prices = math.isfinite(history_close) and history_close > 0 and math.isfinite(live_last) and live_last > 0
+    except (TypeError, ValueError, OverflowError):
+        valid_prices = False
+        history_close = live_last = None
+
+    if status != "valid" or not valid_prices:
+        note = (
+            "قیمت زنده معتبر در دسترس نیست؛ قیمت پایانی و سطوح این گزارش فقط به آخرین کندل روزانه کامل "
+            "مربوط‌اند و پیش از هر تصمیم باید داده جاری مستقلاً بررسی شود."
+        )
+        return {
+            "summary": f"قیمت زنده معتبر در دسترس نیست (وضعیت {status})",
+            "change_pct": None,
+            "plan_freshness_status": "live_quote_unavailable",
+            "plan_freshness_note": note,
+        }
+
+    change_pct = round((live_last / history_close - 1.0) * 100.0, 2)
+    quote_date_text = _quote_date_text(quote_date)
+    history_date_text = _quote_date_text(history_date)
+    quote_time_text = _quote_time_text(candidate.get("live_quote_time"))
+    live_close = candidate.get("live_close")
+    live_close_text = _fmt(live_close, 0) if live_close not in (None, "") else "ناموجود"
+    mode = str(candidate.get("live_quote_session_mode") or "")
+    try:
+        newer_quote = int(float(quote_date)) > int(float(history_date))
+    except (TypeError, ValueError, OverflowError):
+        newer_quote = False
+
+    if mode == "current_session_intraday" and newer_quote:
+        freshness = "requires_recalculation"
+        note = (
+            f"هشدار: سطوح ورود، حدضرر و اهداف از آخرین کندل روزانه کامل {history_date_text} محاسبه شده‌اند؛ "
+            f"قیمت زنده در {quote_date_text} ساعت {quote_time_text} برابر {_fmt(live_last, 0)} است. "
+            "به‌دلیل اختلاف تاریخ و قیمت، این سطوح تا به‌روزرسانی کندل روزانه و محاسبه مجدد، مبنای سفارش نیستند."
+        )
+    else:
+        freshness = "same_session_or_daily_quote"
+        note = (
+            f"سطوح تکنیکال بر مبنای تاریخچه روزانه تا {history_date_text} هستند؛ "
+            "قیمت و نقدشوندگی باید پیش از سفارش دوباره کنترل شوند."
+        )
+
+    summary = (
+        f"آخرین معامله زنده {_fmt(live_last, 0)} در {quote_date_text} ساعت {quote_time_text}؛ "
+        f"قیمت پایانی جاری/درحال‌تشکیل {live_close_text}؛ "
+        f"تغییر آخرین معامله نسبت به قیمت پایانی روزانه {change_pct:+.2f}٪"
+    )
+    return {
+        "summary": summary,
+        "change_pct": change_pct,
+        "plan_freshness_status": freshness,
+        "plan_freshness_note": note,
+    }
+
 def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: list[dict], mtf_structure: dict) -> str:
     symbol = str(candidate.get("symbol", ""))
+    quote_context = _live_quote_context(candidate)
     patterns = _obj(candidate.get("price_patterns"))
     pa = _obj(candidate.get("price_action"))
     fib = _obj(candidate.get("fibonacci"))
@@ -716,7 +801,8 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         "و تقسیم خروج ۴۰/۳۰/۳۰ محاسبه شود؛ این فرمول سیگنال ورود ایجاد نمی‌کند"
     )
     return (
-        f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
+        f"**{symbol}** با قیمت پایانی آخرین روز کامل {_fmt(candidate.get('close'),0)} (تاریخ {_quote_date_text(candidate.get('date'))})، " 
+        f"{quote_context['summary']}؛ امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
         f"با برچسب {candidate.get('signal_quality_label','نامشخص')} ارزیابی شده است. "
         f"منطق کیفیت سیگنال: {quality_parts}. این امتیاز یک شاخص ابتکاریِ قدرت، پوشش داده و هم‌گرایی است و احتمال موفقیت معامله نیست. "
@@ -730,7 +816,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"پنجره‌های بررسی نمودار/بازه تاریخی (نه افق سرمایه‌گذاری): {lookback_text}. "
         f"وضعیت تعدیل تاریخچه: {adjustment_status}. "
         f"{trade_text}. سناریوی صعودی: تثبیت بالای ماشه و پولبک موفق تا هدف‌ها؛ سناریوی پایه: انتظار برای ورود در محدوده بازآزمایی و عدم تعقیب قیمت؛ سناریوی نزولی: شکست حد ابطال و خروج. " +
-        f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. "
+        f"{fundamentals_text}. وضعیت جریان پول: {flow.get('status','در دسترس نیست')}. {quote_context['plan_freshness_note']} "
         f"سلامت داده: {volume_audit_text}. " +
         f"تطبیق ردیف‌های معتبر، ابطالی، نامعلوم و تکراری فقط برای ۵۰ نماد برتر اولیه انجام شده است؛ سایر نمادها تا زمان ممیزی حجم واجد شرایط فهرست ورود نیستند. معاملات بلوکی جداگانه ارزیابی نشده‌اند. تحلیل بنیادی/کدال نیز تا دریافت صورت‌های مالی قابل مقایسه غیرفعال است. سطوح معاملاتی مشروط‌اند و پیش از سفارش باید نقدشوندگی و وضعیت جاری نماد دوباره بررسی شود."
     )
@@ -796,6 +882,18 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         )
         trade_rows.append({
             "rank": candidate.get("rank"), "symbol": symbol, "close": candidate.get("close"),
+            "daily_history_date": candidate.get("date"),
+            "live_quote_status": candidate.get("live_quote_status"),
+            "live_last": candidate.get("live_last"),
+            "live_close": candidate.get("live_close"),
+            "live_quote_date": candidate.get("live_quote_date"),
+            "live_quote_time": candidate.get("live_quote_time"),
+            "live_quote_session_mode": candidate.get("live_quote_session_mode"),
+            "live_market_state": candidate.get("live_market_state"),
+            "live_quote_error": candidate.get("live_quote_error"),
+            "live_price_change_pct": quote_context.get("change_pct"),
+            "plan_freshness_status": quote_context.get("plan_freshness_status"),
+            "plan_freshness_note": quote_context.get("plan_freshness_note"),
             "entry_review_eligible": False,
             "entry_review_status": "غیرفعال؛ مدل امتیازدهی هنوز اعتبارسنجی مستقل را نگذرانده است",
             "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
