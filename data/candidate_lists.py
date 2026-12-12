@@ -296,6 +296,33 @@ def build_candidate_lists(scored: pd.DataFrame, report_dir: str | Path) -> dict:
                 "score": float(row["score"]),
                 "technical_score": float(row["score"]),
                 "close": float(row["close"]) if pd.notna(row.get("close")) else None,
+                # The investor PDF is built from this JSON list, not from the
+                # CSV view. Preserve the flattened validated quote fields so
+                # the downstream live-quote freshness gate can render them.
+                "live_quote_status": (
+                    str(row.get("live_quote_status"))
+                    if pd.notna(row.get("live_quote_status")) else "not_requested"
+                ),
+                "live_last": float(row["live_last"]) if pd.notna(row.get("live_last")) else None,
+                "live_close": float(row["live_close"]) if pd.notna(row.get("live_close")) else None,
+                "live_quote_date": int(row["live_quote_date"]) if pd.notna(row.get("live_quote_date")) else None,
+                "live_quote_time": int(row["live_quote_time"]) if pd.notna(row.get("live_quote_time")) else None,
+                "live_quote_session_mode": (
+                    str(row.get("live_quote_session_mode"))
+                    if pd.notna(row.get("live_quote_session_mode")) else None
+                ),
+                "live_market_state": (
+                    str(row.get("live_market_state"))
+                    if pd.notna(row.get("live_market_state")) else None
+                ),
+                "live_quote_source": (
+                    str(row.get("live_quote_source"))
+                    if pd.notna(row.get("live_quote_source")) else None
+                ),
+                "live_quote_error": (
+                    str(row.get("live_quote_error"))
+                    if pd.notna(row.get("live_quote_error")) else None
+                ),
                 "signal_quality_score": float(row["signal_quality_score"]) if pd.notna(row.get("signal_quality_score")) else None,
                 "signal_quality_label": str(row.get("signal_quality_label", "unavailable")),
                 "breakout_status": str(row.get("breakout_status", "unknown")),
