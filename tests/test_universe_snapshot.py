@@ -31,6 +31,7 @@ class UniverseSnapshotTests(unittest.TestCase):
         special = pd.DataFrame([
             {"ins_code": "100", "symbol": "AAA3", "name": "variant", "special_market_classification": "compensation_market_variant"},
             {"ins_code": "300", "symbol": "CCC3", "name": "special", "special_market_classification": "odd"},
+            {"ins_code": "", "symbol": "INVALID", "name": "invalid", "special_market_classification": "unknown"},
         ])
         snapshot, audit = build_universe_snapshot(
             regular, special, run_id="run-1", event_name="push",
@@ -40,6 +41,7 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(snapshot.iloc[0]["name"], "regular")
         self.assertEqual(snapshot.iloc[2]["universe_class"], "odd")
         self.assertEqual(audit["duplicate_codes_removed"], 1)
+        self.assertEqual(audit["invalid_ins_code_rows_removed"], 1)
         self.assertEqual(audit["snapshot_capture_type"], "push_triggered")
 
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
