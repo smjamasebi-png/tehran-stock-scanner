@@ -42,6 +42,75 @@ def _signal_quality_label(row: dict) -> str:
     return labels["low_heuristic"]
 
 
+
+def _live_quote_rows(row: dict) -> list[tuple[str, str]]:
+    """Render live quotes separately and warn when daily-derived plans are stale."""
+    status = str(row.get("live_quote_status") or "not_recorded").strip().lower()
+    if status != "valid":
+        return [("قیمت زنده", f"معتبر/تأییدشده نیست (وضعیت {status})")]
+
+    def number(value, digits=0):
+        try:
+            result = float(value)
+            if not math.isfinite(result):
+                return "ناموجود"
+            return f"{result:,.{digits}f}"
+        except (TypeError, ValueError, OverflowError):
+            return "ناموجود"
+
+    def date_text(value):
+        try:
+            digits = str(int(float(value)))
+            if len(digits) == 8:
+                return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return str(value) if value not in (None, "") else "نامشخص"
+
+    def time_text(value):
+        try:
+            digits = str(int(float(value))).zfill(6)
+            if len(digits) == 6:
+                return f"{digits[:2]}:{digits[2:4]}:{digits[4:]}"
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return "نامشخص"
+
+    quote_date = row.get("live_quote_date")
+    history_date = row.get("daily_history_date")
+    rows = [
+        ("آخرین معامله زنده", number(row.get("live_last"))),
+        ("قیمت پایانی جاری (در حال تشکیل)", number(row.get("live_close"))),
+        ("تاریخ/زمان قیمت زنده", f"{date_text(quote_date)} {time_text(row.get('live_quote_time'))}"),
+    ]
+    change = row.get("live_price_change_pct")
+    try:
+        change_value = float(change)
+        if math.isfinite(change_value):
+            rows.append(("تغییر آخرین معامله نسبت به پایانی روزانه", f"{change_value:+.2f}٪"))
+    except (TypeError, ValueError, OverflowError):
+        pass
+
+    mode = str(row.get("live_quote_session_mode") or "")
+    try:
+        newer_quote = int(float(quote_date)) > int(float(history_date))
+    except (TypeError, ValueError, OverflowError):
+        newer_quote = False
+    if row.get("plan_freshness_status") == "requires_recalculation" or (
+        mode == "current_session_intraday" and newer_quote
+    ):
+        note = row.get("plan_freshness_note") or (
+            f"سطوح معاملاتی بر اساس کندل کامل {date_text(history_date)} هستند و با قیمت زنده "
+            f"{date_text(quote_date)} هم‌تاریخ نیستند؛ پیش از سفارش باید باز‌محاسبه شوند."
+        )
+        rows.append(("اعتبار سطوح ورود/حدضرر/اهداف", str(note)))
+    else:
+        rows.append((
+            "مبنای سطوح معاملاتی",
+            f"آخرین کندل روزانه کامل تا {date_text(history_date)}؛ قیمت جاری و نقدشوندگی پیش از سفارش دوباره بررسی شود.",
+        ))
+    return rows
+
 def generate_investor_pdf(report_dir: str | Path) -> dict:
     """Build a mobile-readable PDF with one section/card per ranked stock."""
     from reportlab.lib import colors
@@ -127,7 +196,8 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
         story.append(Paragraph(_rtl(f"رتبه {idx} — {symbol}"), heading_style))
         if row:
             key_pairs = [
-                ("قیمت پایانی", row.get("close")),
+                ("قیمت پایانی آخرین روز کامل", f"{row.get('close') or '—'} (تاریخ {row.get('daily_history_date') or 'نامشخص'})"),
+                *_live_quote_rows(row),
                 ("امتیاز تکنیکال", row.get("technical_score")),
                 ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({_signal_quality_label(row)})"),
                 ("مجوز بررسی ورود", row.get("entry_review_status", "غیرفعال؛ اعتبارسنجی امتیازها تکمیل نشده است")),
