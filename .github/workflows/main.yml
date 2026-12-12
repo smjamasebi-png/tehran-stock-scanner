@@ -240,12 +240,21 @@ jobs:
               echo "UNIVERSE_HISTORY_UPLOAD=FAILED tag=${snapshot_tag} file=${snapshot_file}"
             fi
           fi
-          zip -qr reports_bundle.zip reports
           archive_tag="scan-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}"
-          gh release create "${archive_tag}" reports_bundle.zip \
-            --target "${GITHUB_SHA}" \
-            --title "Tehran Scanner Archive ${GITHUB_RUN_NUMBER}" \
-            --notes "Immutable per-run archive. Source SHA: ${GITHUB_SHA}. Workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if zip -qr reports_bundle.zip reports; then
+            if gh release create "${archive_tag}" reports_bundle.zip \
+              --target "${GITHUB_SHA}" \
+              --title "Tehran Scanner Archive ${GITHUB_RUN_NUMBER}" \
+              --notes "Immutable core scanner archive. Optional investor PDF is generated independently. Source SHA: ${GITHUB_SHA}. Workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"; then
+              echo "CORE_REPORT_ARCHIVE=SUCCESS"
+            else
+              echo "::warning title=Core archive publication::Scanner results are valid; release upload failed."
+              echo "CORE_REPORT_ARCHIVE=FAILED"
+            fi
+          else
+            echo "::warning title=Core archive creation::Scanner results are valid; ZIP archive could not be created."
+            echo "CORE_REPORT_ARCHIVE=FAILED"
+          fi
 
       # Upload scanner output before the independent backtest starts.
       - name: Upload ranked screener reports
@@ -256,6 +265,20 @@ jobs:
           path: reports/
           if-no-files-found: warn
           retention-days: 14
+
+      # Start the optional report on its own runner after the core artifact is available.
+      # Dispatch errors are warnings only and cannot invalidate the completed market scan.
+      - name: Queue optional investor report generation
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh workflow run investor-report.yml --ref main -f run_id="${GITHUB_RUN_ID}"; then
+            echo "OPTIONAL_INVESTOR_REPORT_DISPATCH=SUCCESS run_id=${GITHUB_RUN_ID}"
+          else
+            echo "::warning title=Investor report dispatch::Core scan succeeded; optional report workflow could not be queued."
+            echo "OPTIONAL_INVESTOR_REPORT_DISPATCH=FAILED run_id=${GITHUB_RUN_ID}"
+          fi
 
   backtest:
     needs: scan
