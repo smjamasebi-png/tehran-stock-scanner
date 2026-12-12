@@ -43,6 +43,7 @@ jobs:
           import urllib.parse
           import urllib.request
           import urllib.error
+          import time
 
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GH_TOKEN"]
@@ -129,6 +130,8 @@ jobs:
           for artifact in artifacts:
               artifact_groups.setdefault(artifact.get("name") or "unnamed", []).append(artifact)
 
+          planned_artifacts = 0
+          planned_artifact_bytes = 0
           deleted_artifacts = 0
           deleted_artifact_bytes = 0
           kept_artifacts = 0
@@ -154,19 +157,21 @@ jobs:
                   size = int(artifact.get("size_in_bytes") or 0)
                   if dry_run:
                       print(f"ARTIFACT_WOULD_DELETE name={name} id={artifact_id} size_bytes={size}")
-                      deleted_artifacts += 1
-                      deleted_artifact_bytes += size
+                      planned_artifacts += 1
+                      planned_artifact_bytes += size
                       continue
                   try:
                       request("DELETE", f"actions/artifacts/{artifact_id}")
                       deleted_artifacts += 1
                       deleted_artifact_bytes += size
+                      time.sleep(0.6)
                   except Exception as exc:
                       failed_artifacts += 1
                       print(f"ARTIFACT_DELETE_FAILED name={name} id={artifact_id} error={type(exc).__name__}: {exc}")
           print(
               f"ARTIFACT_RETENTION total={len(artifacts)} kept={kept_artifacts} "
               f"deleted={deleted_artifacts} deleted_mb={deleted_artifact_bytes / 1048576:.1f} "
+              f"planned_delete={planned_artifacts} planned_mb={planned_artifact_bytes / 1048576:.1f} "
               f"dry_run={dry_run} failed={failed_artifacts} keep_counts={keep_counts}"
           )
           if failed_artifacts:
