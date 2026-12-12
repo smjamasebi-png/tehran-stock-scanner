@@ -178,11 +178,22 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
             continue
         yval = pd.to_numeric(frame[yval_column], errors="coerce")
         common = frame.loc[yval.eq(300)].copy()
-        codes = set(
-            common["insCode"].astype(str).str.strip()
-            .loc[lambda values: values.str.fullmatch(r"\d+")]
-            .tolist()
-        )
+        def normalize_ins_code(value):
+            if value is None or pd.isna(value):
+                return None
+            try:
+                numeric = float(value)
+                if math.isfinite(numeric) and numeric.is_integer():
+                    return str(int(numeric))
+            except (TypeError, ValueError, OverflowError):
+                pass
+            text = str(value).strip()
+            return text if text.isdigit() else None
+
+        codes = {
+            code for code in common["insCode"].map(normalize_ins_code).tolist()
+            if code is not None
+        }
         flow_distribution = (
             common["flow"].astype(str).value_counts(dropna=False).to_dict()
             if "flow" in common.columns else {}
