@@ -27,7 +27,8 @@ concurrency:
 jobs:
   prune-old-storage:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Sequential artifact deletion can take several minutes when the backlog is large.
+    timeout-minutes: 20
     steps:
       - name: Retain recent metadata caches, scanner archives, and workflow artifacts
         env:
