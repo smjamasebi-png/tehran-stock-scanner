@@ -267,6 +267,19 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # Backtesting is independent and cannot delay or fail the live scan.
+      - name: Queue independent walk-forward backtest
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh workflow run backtest-report.yml --ref main -f run_id="${GITHUB_RUN_ID}"; then
+            echo "OPTIONAL_BACKTEST_DISPATCH=SUCCESS run_id=${GITHUB_RUN_ID}"
+          else
+            echo "::warning title=Backtest dispatch::Core scan succeeded; optional backtest could not be queued."
+            echo "OPTIONAL_BACKTEST_DISPATCH=FAILED run_id=${GITHUB_RUN_ID}"
+          fi
+
       # Start the optional report on its own runner after the core artifact is available.
       # Dispatch errors are warnings only and cannot invalidate the completed market scan.
       - name: Queue optional investor report generation
@@ -280,53 +293,6 @@ jobs:
             echo "::warning title=Investor report dispatch::Core scan succeeded; optional report workflow could not be queued."
             echo "OPTIONAL_INVESTOR_REPORT_DISPATCH=FAILED run_id=${GITHUB_RUN_ID}"
           fi
-
-  backtest:
-    needs: scan
-    if: needs.scan.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      PYTHONUNBUFFERED: '1'
-      PYTHONFAULTHANDLER: '1'
-    steps:
-      - name: Get source code
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Download scanner reports
-        uses: actions/download-artifact@v4
-        with:
-          name: tehran-stock-screener-reports
-          path: reports/
-
-      - name: Run walk-forward backtest on stock and fund shortlists
-        timeout-minutes: 50
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          started=$(date -u +%s)
-          echo "BACKTEST_STAGE_START: $(date -u --iso-8601=seconds)"
-          python -u -X faulthandler run_backtest.py --max-per-universe 0 --lookback 500 --cost-bps 100
-          finished=$(date -u +%s)
-          echo "BACKTEST_STAGE_END: $(date -u --iso-8601=seconds)"
-          echo "BACKTEST_STAGE_DURATION_SECONDS: $((finished-started))"
-
-      - name: Upload backtest reports and checkpoints
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tehran-stock-backtest-reports
-          path: reports/
-          if-no-files-found: warn
-          retention-days: 7
 
   universe-validation:
     needs: scan
