@@ -231,6 +231,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         },
         "union_unique_common_stock_codes": int(len(union_codes)),
         "market_zero_unique_common_stock_codes": int(len(baseline)),
+        "market_zero_common_stock_codes": sorted(baseline),
         "union_additional_vs_market_zero": int(len(union_codes - baseline)),
         "interpretation": (
             "Market-specific filters are an audit only; no extra instruments are silently merged into the production universe."
