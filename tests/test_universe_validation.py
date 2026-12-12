@@ -1,0 +1,84 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+import run_universe_validation as validation
+
+
+class UniverseValidationTests(unittest.TestCase):
+    def make_history(self, rows=150):
+        dates = [20250000 + index + 1 for index in range(rows)]
+        close = [1000.0 + index for index in range(rows)]
+        return pd.DataFrame({
+            "date": dates,
+            "open": close,
+            "high": [value + 10 for value in close],
+            "low": [value - 10 for value in close],
+            "close": close,
+            "volume": [10000.0] * rows,
+        })
+
+    def test_prepare_history_excludes_invalid_ohlcv_and_sorts_dates(self):
+        frame = self.make_history(125)
+        frame.loc[0, "volume"] = 0
+        frame.loc[1, "open"] = frame.loc[1, "high"] + 1
+        cleaned, audit = validation.prepare_validation_history(frame)
+        self.assertEqual(len(cleaned), 123)
+        self.assertEqual(cleaned["date"].tolist(), sorted(cleaned["date"].tolist()))
+        self.assertEqual(audit["input_rows"], 125)
+        self.assertEqual(audit["usable_rows"], 123)
+
+    def test_score_uses_only_causal_indicator_row_at_each_signal_date(self):
+        history = self.make_history(150)
+        indicator_frame = pd.DataFrame({"dummy": range(len(history))})
+        observed_lengths = []
+
+        def fake_score(frame):
+            observed_lengths.append(len(frame))
+            return {
+                "ready": True,
+                "score": float(frame["dummy"].iloc[-1]),
+                "available_points": 80,
+            }
+
+        with patch.object(validation, "calculate_indicators", return_value=indicator_frame), \
+             patch.object(validation, "add_volume_average", side_effect=lambda frame: frame), \
+             patch.object(validation, "score_latest_signal", side_effect=fake_score):
+            rows, audit = validation.score_symbol_history(
+                history, "نماد", "123", min_history=120, horizons=(5, 10, 20)
+            )
+
+        self.assertTrue(rows)
+        self.assertEqual(set(observed_lengths), {1})
+        self.assertEqual(len(rows), len(observed_lengths) * 3)
+        self.assertEqual(audit["status"], "completed")
+        self.assertEqual({row["technical_score"] for row in rows}, set(range(119, 130)))
+
+    def test_unready_scores_do_not_create_forward_observations(self):
+        history = self.make_history(150)
+        indicator_frame = pd.DataFrame({"dummy": range(len(history))})
+        with patch.object(validation, "calculate_indicators", return_value=indicator_frame), \
+             patch.object(validation, "add_volume_average", side_effect=lambda frame: frame), \
+             patch.object(validation, "score_latest_signal", return_value={"ready": False, "score": None}):
+            rows, audit = validation.score_symbol_history(
+                history, "نماد", "123", min_history=120, horizons=(5, 10, 20)
+            )
+        self.assertEqual(rows, [])
+        self.assertGreater(audit["skipped_or_unready_scores"], 0)
+
+    def test_missing_full_universe_file_never_falls_back_to_shortlist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pd.DataFrame([{"symbol": "نماد", "ins_code": "123"}]).to_csv(
+                root / "top_candidates.csv", index=False
+            )
+            with patch.object(validation, "REPORT_DIR", root):
+                with self.assertRaises(FileNotFoundError):
+                    validation.run_universe_validation(max_symbols=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
