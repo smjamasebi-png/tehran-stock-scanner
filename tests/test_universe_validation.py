@@ -87,10 +87,28 @@ class UniverseValidationTests(unittest.TestCase):
         self.assertEqual(result["market_zero_unique_common_stock_codes"], 2)
         self.assertEqual(result["union_unique_common_stock_codes"], 3)
         self.assertEqual(result["union_additional_vs_market_zero"], 1)
+        self.assertEqual(result["market_filter_comparison_semantics"], "distinct_code_sets_observed")
         self.assertEqual(
             result["market_specific_codes_missing_from_market_zero"]["2"]["sample"],
             ["300"],
         )
+
+    def test_identical_market_filter_results_are_marked_inconclusive(self):
+        rows = [
+            {"insCode": "100", "yVal": 300, "flow": 1},
+            {"insCode": "200", "yVal": 300, "flow": 1},
+        ]
+        result = validation.summarize_market_filter_payloads({
+            market: rows for market in (0, 1, 2, 4)
+        })
+        self.assertEqual(result["status"], "complete")
+        self.assertTrue(result["all_requested_filters_available"])
+        self.assertTrue(result["all_requested_filters_identical_common_stock_sets"])
+        self.assertEqual(
+            result["market_filter_comparison_semantics"],
+            "inconclusive_identical_code_sets",
+        )
+        self.assertIn("cannot establish", result["interpretation"])
 
     def test_market_filter_audit_preserves_long_instrument_codes_exactly(self):
         long_code = 12345678901234567

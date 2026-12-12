@@ -222,8 +222,41 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         for market, codes in code_sets.items() if market != 0
     }
     union_codes = set().union(*code_sets.values()) if code_sets else set()
+    requested_filters = (0, 1, 2, 4)
+    all_requested_filters_available = all(
+        summaries.get(str(market), {}).get("status") == "available"
+        for market in requested_filters
+    )
+    all_requested_filters_identical = (
+        all_requested_filters_available
+        and all(code_sets.get(market) == code_sets.get(0) for market in requested_filters[1:])
+    )
+    if not all_requested_filters_available:
+        comparison_semantics = "incomplete_filter_coverage"
+        interpretation = (
+            "One or more requested market filters did not return a valid payload; "
+            "do not conclude full-market coverage."
+        )
+    elif all_requested_filters_identical:
+        comparison_semantics = "inconclusive_identical_code_sets"
+        interpretation = (
+            "All requested filters returned identical common-stock code sets. "
+            "The audit completed, but identical results cannot establish that the "
+            "market parameter is honored or that other markets are covered; verify "
+            "endpoint semantics before claiming full-market coverage."
+        )
+    else:
+        comparison_semantics = "distinct_code_sets_observed"
+        interpretation = (
+            "Distinct common-stock code sets were observed across requested filters; "
+            "the union is diagnostic only and no extra instruments are silently "
+            "merged into the production universe."
+        )
     return {
-        "status": "complete" if summaries.get("0", {}).get("status") == "available" else "partial",
+        "status": "complete" if all_requested_filters_available else "partial",
+        "all_requested_filters_available": all_requested_filters_available,
+        "all_requested_filters_identical_common_stock_sets": all_requested_filters_identical,
+        "market_filter_comparison_semantics": comparison_semantics,
         "filters": summaries,
         "market_specific_codes_missing_from_market_zero": {
             market: {"count": len(codes), "sample": codes[:30], "codes": codes}
@@ -233,9 +266,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         "market_zero_unique_common_stock_codes": int(len(baseline)),
         "market_zero_common_stock_codes": sorted(baseline),
         "union_additional_vs_market_zero": int(len(union_codes - baseline)),
-        "interpretation": (
-            "Market-specific filters are an audit only; no extra instruments are silently merged into the production universe."
-        ),
+        "interpretation": interpretation,
     }
 
 
