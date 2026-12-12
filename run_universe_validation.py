@@ -159,7 +159,7 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
     summaries = {}
     code_sets = {}
     for market_filter, rows in payloads.items():
-        frame = pd.DataFrame(rows or [])
+        frame = pd.DataFrame(rows or [], dtype=object)
         if frame.empty:
             summaries[str(market_filter)] = {
                 "status": "empty", "row_count": 0, "common_stock_rows": 0,
@@ -181,14 +181,18 @@ def summarize_market_filter_payloads(payloads: dict[int, list[dict]]) -> dict:
         def normalize_ins_code(value):
             if value is None or pd.isna(value):
                 return None
+            # Preserve long TSETMC insCodes as strings before any float cast;
+            # IEEE-754 floats cannot exactly represent all 17-18 digit IDs.
+            text = str(value).strip()
+            if text.isdigit():
+                return text
             try:
                 numeric = float(value)
                 if math.isfinite(numeric) and numeric.is_integer():
                     return str(int(numeric))
             except (TypeError, ValueError, OverflowError):
                 pass
-            text = str(value).strip()
-            return text if text.isdigit() else None
+            return None
 
         codes = {
             code for code in common["insCode"].map(normalize_ins_code).tolist()
