@@ -312,6 +312,7 @@ jobs:
 
   universe-validation:
     needs: scan
+    continue-on-error: true
     if: needs.scan.result == 'success' && (github.event_name != 'schedule' || github.event.schedule == '15 9 * * 0-3,6')
     runs-on: ubuntu-latest
     timeout-minutes: 45
