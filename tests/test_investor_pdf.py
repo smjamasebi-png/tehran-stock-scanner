@@ -4,10 +4,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from data.investor_pdf import _live_quote_rows, _signal_quality_label, generate_investor_pdf
+from data.investor_pdf import (
+    _display_status, _live_quote_rows, _signal_quality_label,
+    _translate_status_tokens, generate_investor_pdf,
+)
 
 
 class InvestorPdfTests(unittest.TestCase):
+    def test_machine_statuses_are_localized_for_persian_report(self):
+        self.assertEqual(_display_status("unverified"), "راستی‌آزمایی‌نشده")
+        self.assertEqual(_display_status("wait_for_deeper_pullback"), "انتظار برای پولبک عمیق‌تر")
+        self.assertEqual(_display_status("False"), "خیر")
+        self.assertEqual(
+            _translate_status_tokens("wait_for_deeper_pullback; close_above_resistance_needs_retest"),
+            "انتظار برای پولبک عمیق‌تر; عبور از مقاومت؛ نیازمند تثبیت و بازآزمایی",
+        )
+
     def test_quality_label_falls_back_to_score_when_csv_label_is_missing(self):
         self.assertEqual(_signal_quality_label({"signal_quality_score": "88.84"}), "بالا*")
         self.assertEqual(_signal_quality_label({"signal_quality_score": "70"}), "متوسط*")
