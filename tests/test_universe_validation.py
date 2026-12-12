@@ -105,6 +105,50 @@ class UniverseValidationTests(unittest.TestCase):
             ["12345678901234567"],
         )
 
+    def test_governance_requires_all_horizons_and_never_approves_survivor_only_data(self):
+        summary = [
+            {
+                "partition": "test",
+                "horizon_sessions": horizon,
+                "observations": 1500,
+                "symbols": 150,
+                "cross_sectional_dates": 90,
+                "cross_sectional_technical_spearman_mean": 0.04,
+                "cross_sectional_technical_positive_day_fraction": 0.61,
+                "cross_sectional_top_bottom_return_spread_pct": 0.75,
+            }
+            for horizon in (5, 10, 20)
+        ]
+        result = validation.evaluate_technical_score_governance({
+            "summary": summary,
+            "audit": {"embargo_verified": True},
+        })
+        self.assertEqual(result["directional_validation_status"], "passed")
+        self.assertFalse(result["entry_review_eligible"])
+        self.assertEqual(result["entry_review_block_reason"], "point_in_time_universe_required")
+
+    def test_governance_fails_closed_when_any_horizon_has_negative_rank_edge(self):
+        summary = [
+            {
+                "partition": "test",
+                "horizon_sessions": horizon,
+                "observations": 1500,
+                "symbols": 150,
+                "cross_sectional_dates": 90,
+                "cross_sectional_technical_spearman_mean": -0.02 if horizon == 20 else 0.04,
+                "cross_sectional_technical_positive_day_fraction": 0.61,
+                "cross_sectional_top_bottom_return_spread_pct": -0.1 if horizon == 20 else 0.75,
+            }
+            for horizon in (5, 10, 20)
+        ]
+        result = validation.evaluate_technical_score_governance({
+            "summary": summary,
+            "audit": {"embargo_verified": True},
+        })
+        self.assertEqual(result["directional_validation_status"], "failed_closed")
+        self.assertFalse(result["entry_review_eligible"])
+        self.assertTrue(any(reason.startswith("h20:") for reason in result["failure_reasons"]))
+
     def test_missing_full_universe_file_never_falls_back_to_shortlist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
