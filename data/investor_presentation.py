@@ -75,19 +75,48 @@ INDICATOR_LABELS = {
 
 
 
+def _positive_number(value) -> float | None:
+    try:
+        number = float(value)
+        return number if math.isfinite(number) and number > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _trade_plan_execution_status(plan: dict | None) -> str:
-    """Describe setup readiness without implying that a defined zone is a live buy signal."""
+    """Only call a setup defined when entry, invalidation and first target are coherent."""
     if not isinstance(plan, dict) or not plan:
         return "no_valid_trade_plan"
     pullback = str(plan.get("pullback_entry_status", "")).lower()
     breakout = str(plan.get("breakout_status", "")).lower()
-    if pullback == "available":
+
+    entry_low = _positive_number(plan.get("pullback_entry_low"))
+    entry_high = _positive_number(plan.get("pullback_entry_high"))
+    pullback_stop = _positive_number(plan.get("pullback_stop_loss"))
+    pullback_target = _positive_number(plan.get("pullback_target_1"))
+    pullback_valid = bool(
+        pullback == "available" and entry_low and entry_high and pullback_stop
+        and pullback_target and entry_low <= entry_high
+        and pullback_stop < entry_low and pullback_target > entry_high
+    )
+    if pullback_valid:
         return "conditional_pullback_zone_defined"
-    if breakout == "retest_confirmed":
+
+    retest_low = _positive_number(plan.get("breakout_retest_zone_low"))
+    retest_high = _positive_number(plan.get("breakout_retest_zone_high"))
+    breakout_stop = _positive_number(plan.get("breakout_stop_loss"))
+    breakout_target = _positive_number(plan.get("breakout_target_1"))
+    trigger = _positive_number(plan.get("breakout_trigger"))
+    breakout_valid = bool(
+        retest_low and retest_high and breakout_stop and breakout_target
+        and retest_low <= retest_high and breakout_stop < retest_low
+        and breakout_target > retest_high
+    )
+    if breakout == "retest_confirmed" and breakout_valid:
         return "breakout_retest_confirmed"
-    if breakout == "close_above_resistance_needs_retest":
+    if breakout == "close_above_resistance_needs_retest" and breakout_valid:
         return "wait_for_breakout_retest"
-    if breakout == "confirmed_close_required":
+    if breakout == "confirmed_close_required" and breakout_valid and trigger:
         return "wait_for_confirmed_breakout_close"
     return "no_actionable_entry"
 
@@ -200,7 +229,7 @@ def _horizon_score(frame: pd.DataFrame) -> dict:
         if not np.isfinite(average) or average <= 0:
             continue
         spread = last / average - 1.0
-        component_score = 50.0 + 50.0 * float(np.tanh(spread / scale))
+        component_score = 50.0 + 40.0 * float(np.tanh(spread / (scale * 2.5)))
         components.append((weight, component_score))
         checks.append({
             "rule": f"close_vs_sma{period}",
@@ -216,7 +245,7 @@ def _horizon_score(frame: pd.DataFrame) -> dict:
     prior = float(close.iloc[-1 - momentum_bars])
     momentum_return = last / prior - 1.0 if prior > 0 else 0.0
     momentum_scale = 0.025 if count <= 5 else 0.06 if count <= 20 else 0.12
-    momentum_score = 50.0 + 50.0 * float(np.tanh(momentum_return / momentum_scale))
+    momentum_score = 50.0 + 40.0 * float(np.tanh(momentum_return / (momentum_scale * 2.5)))
     components.append((10 if count > 5 else 25, momentum_score))
     checks.append({
         "rule": f"positive_{momentum_bars}_bar_momentum",
@@ -677,7 +706,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
             f"RR پولبک {_fmt(horizon_plan.get('pullback_reward_risk_target_1'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_2'),2)}/{_fmt(horizon_plan.get('pullback_reward_risk_target_3'),2)}؛ "
             f"شکست ماشه {_fmt(horizon_plan.get('breakout_trigger'),0)}، بازآزمایی {_fmt(horizon_plan.get('breakout_retest_zone_low'),0)} تا {_fmt(horizon_plan.get('breakout_retest_zone_high'),0)}، "
             f"حدضرر {_fmt(horizon_plan.get('breakout_stop_loss'),0)}، اهداف {_fmt(horizon_plan.get('breakout_target_1'),0)}/{_fmt(horizon_plan.get('breakout_target_2'),0)}/{_fmt(horizon_plan.get('breakout_target_3'),0)}؛ "
-            f"حمایت/مقاومت {_fmt(horizon_plan.get(support_key),0)}/{_fmt(horizon_plan.get(resistance_key),0)}"
+            f"کف/سقف دامنه {_fmt(horizon_plan.get(support_key),0)}/{_fmt(horizon_plan.get(resistance_key),0)} (مرجع دامنه، نه الزاماً حمایت/مقاومت نزدیک قیمت)"
         )
     horizon_plan_text = "؛ ".join((
         _plan_brief("برنامه افق ۱ تا ۲ هفته", horizon_plans.get("short_term_1_2w"), "support_20", "resistance_20"),
@@ -695,7 +724,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     else:
         volume_audit_text = f"ممیزی معاملات: {candidate.get('volume_audit_status','نامشخص')}؛ جزئیات ردیف معاملات در دسترس نیست"
     trade_text = (
-        f"پلن پولبک: وضعیت {plan.get('pullback_entry_status','نامشخص')}؛ ورود {_fmt(plan.get('pullback_entry_low'),0)} تا {_fmt(plan.get('pullback_entry_high'),0)}؛ "
+        f"وضعیت اجرایی برنامه: {_trade_plan_execution_status(plan)}؛ پلن پولبک: وضعیت {plan.get('pullback_entry_status','نامشخص')}؛ ورود {_fmt(plan.get('pullback_entry_low'),0)} تا {_fmt(plan.get('pullback_entry_high'),0)}؛ "
         f"حد ضرر {_fmt(plan.get('pullback_stop_loss'),0)}؛ هدف۱ {_fmt(plan.get('pullback_target_1_zone_low'),0)} تا {_fmt(plan.get('pullback_target_1_zone_high'),0)} "
         f"(RR={_fmt(plan.get('pullback_reward_risk_target_1'),2)})؛ هدف۲ {_fmt(plan.get('pullback_target_2_zone_low'),0)} تا {_fmt(plan.get('pullback_target_2_zone_high'),0)} "
         f"(RR={_fmt(plan.get('pullback_reward_risk_target_2'),2)})؛ هدف۳ {_fmt(plan.get('pullback_target_3'),0)} (RR={_fmt(plan.get('pullback_reward_risk_target_3'),2)}). "
@@ -703,7 +732,7 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"حد ضرر {_fmt(plan.get('breakout_stop_loss'),0)}؛ هدف۱ {_fmt(plan.get('breakout_target_1_zone_low'),0)} تا {_fmt(plan.get('breakout_target_1_zone_high'),0)} "
         f"(RR={_fmt(plan.get('breakout_reward_risk_target_1'),2)})؛ هدف۲ {_fmt(plan.get('breakout_target_2_zone_low'),0)} تا {_fmt(plan.get('breakout_target_2_zone_high'),0)} "
         f"(RR={_fmt(plan.get('breakout_reward_risk_target_2'),2)})؛ هدف۳ {_fmt(plan.get('breakout_target_3'),0)} (RR={_fmt(plan.get('breakout_reward_risk_target_3'),2)}). "
-        f"حمایت ۲۰جلسه‌ای {_fmt(plan.get('support_20'),0)}؛ مقاومت ۲۰جلسه‌ای {_fmt(plan.get('resistance_20'),0)}؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
+        f"کف/سقف دامنه ۲۰ جلسه‌ای {_fmt(plan.get('support_20'),0)}/{_fmt(plan.get('resistance_20'),0)} (مرجع دامنه، نه الزاماً حمایت/مقاومت نزدیک قیمت)؛ ATR14 {_fmt(plan.get('atr_14'),1)}؛ "
         "حجم مجاز با ریسک یک‌درصدی = سرمایه×۰٫۰۱ تقسیم بر فاصله ورود تا حد ضرر؛ خروج پله‌ای ۴۰/۳۰/۳۰"
     ) if plan else "برنامه معامله معتبر موجود نیست؛ ورود ممنوع تا محاسبه و تأیید مجدد"
     trade_text += ". " + horizon_plan_text

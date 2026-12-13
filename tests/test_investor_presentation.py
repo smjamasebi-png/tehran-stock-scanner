@@ -102,6 +102,26 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertGreater(score, 0)
         self.assertLess(score, 100)
 
+    def test_horizon_score_does_not_saturate_on_ordinary_strong_trend(self):
+        close = np.linspace(100.0, 125.0, 120)
+        score = _horizon_score(pd.DataFrame({"close": close}))["score"]
+        self.assertGreater(score, 50.0)
+        self.assertLess(score, 90.0)
+
+    def test_trade_plan_status_requires_coherent_entry_stop_and_target(self):
+        incomplete = {
+            "pullback_entry_status": "available",
+            "pullback_entry_low": 98, "pullback_entry_high": 99,
+        }
+        self.assertEqual(_trade_plan_execution_status(incomplete), "no_actionable_entry")
+        complete = {
+            **incomplete, "pullback_stop_loss": 95, "pullback_target_1": 105,
+        }
+        self.assertEqual(
+            _trade_plan_execution_status(complete),
+            "conditional_pullback_zone_defined",
+        )
+
     def test_investor_paragraph_explains_technical_and_quality_scores(self):
         candidate = {
             "symbol": "نمادآزمایشی", "close": 1000, "score": 75,
