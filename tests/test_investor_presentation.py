@@ -241,6 +241,9 @@ class InvestorPresentationTests(unittest.TestCase):
             plans = pd.read_csv(result["trade_plans_file"])
             self.assertIn("target3", plans.columns)
             self.assertIn("pullback_target3", plans.columns)
+            self.assertIn("breakout_status", plans.columns)
+            self.assertIn("execution_status", plans.columns)
+            self.assertEqual(plans.iloc[0]["execution_status"], "conditional_pullback_zone_defined")
             self.assertEqual(plans.iloc[0]["symbol"], "B")
 
     def test_investor_paragraph_never_forces_elliott_count(self):
