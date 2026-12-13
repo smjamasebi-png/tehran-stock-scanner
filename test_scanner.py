@@ -161,6 +161,22 @@ def test_live_quote_missing_data_is_fail_closed():
     assert result["live_execution_status"] == "unavailable_no_live_quote"
 
 
+def test_live_quote_official_close_only_is_explicit_and_never_executable():
+    result = {"ins_code": "123", "trade_plan": {"breakout_trigger": 110.0}}
+    quote = {
+        "ins_code": "123", "last": 0, "close": 95.5,
+        "open_price": 94.0, "previous_close": 93.0,
+        "volume": 120000, "trades": 55,
+        "marketwatch_price_status": "incomplete_use_daily_history",
+        "hEven": "132900",
+    }
+    scanner.attach_live_market_quote(result, quote, "2026-12-01T10:00:00+00:00")
+    assert result["live_quote"]["status"] == "official_close_only"
+    assert result["live_quote"]["last_trade_price"] is None
+    assert result["live_quote"]["official_closing_price"] == 95.5
+    assert result["live_execution_status"] == "not_executable_official_close_only"
+
+
 def test_live_quote_stale_trade_time_blocks_entry():
     result = {"ins_code": "123", "trade_plan": {
         "pullback_entry_status": "available",
