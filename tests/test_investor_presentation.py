@@ -292,7 +292,7 @@ class InvestorPresentationTests(unittest.TestCase):
         self.assertIn("کوتاه‌مدت (۱ تا ۲ هفته)=65.0/۱۰۰", paragraph)
         self.assertIn("پنجره‌های بررسی نمودار", paragraph)
         self.assertIn("هم‌جهتی mixed", paragraph)
-        self.assertIn("حمایت ۲۰جلسه‌ای", paragraph)
+        self.assertIn("کف/سقف دامنه ۲۰ جلسه‌ای", paragraph)
         self.assertIn("ریسک یک‌درصدی", paragraph)
         self.assertIn("سناریوی صعودی", paragraph)
         self.assertIn("سناریوی نزولی", paragraph)
