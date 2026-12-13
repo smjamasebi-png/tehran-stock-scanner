@@ -742,7 +742,7 @@ def _render_investor_pdf(root: Path, candidates: list[dict], paragraphs: list[st
     pdfmetrics.registerFont(TTFont("InvestorPersianBold", str(bold_path)))
 
     def rtl(value):
-        plain = re.sub(r"\\*\\*(.*?)\\*\\*", r"\\1", str(value))
+        plain = re.sub(r"\*\*(.*?)\*\*", r"\1", str(value))
         plain = escape(plain.replace("`", ""))
         return get_display(arabic_reshaper.reshape(plain))
 
