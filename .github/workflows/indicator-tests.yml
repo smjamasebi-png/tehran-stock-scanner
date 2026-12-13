@@ -14,6 +14,7 @@ on:
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/indicator-tests.yml"
+      - ".github/workflows/full-universe-scanner-diagnostic.yml"
   pull_request:
     paths:
       - "scanner.py"
@@ -21,6 +22,7 @@ on:
       - "data/**"
       - "tests/**"
       - "requirements.txt"
+      - ".github/workflows/full-universe-scanner-diagnostic.yml"
   workflow_dispatch:
 
 permissions:
