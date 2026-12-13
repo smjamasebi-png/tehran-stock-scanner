@@ -74,6 +74,24 @@ INDICATOR_LABELS = {
 }
 
 
+
+def _trade_plan_execution_status(plan: dict | None) -> str:
+    """Describe setup readiness without implying that a defined zone is a live buy signal."""
+    if not isinstance(plan, dict) or not plan:
+        return "no_valid_trade_plan"
+    pullback = str(plan.get("pullback_entry_status", "")).lower()
+    breakout = str(plan.get("breakout_status", "")).lower()
+    if pullback == "available":
+        return "conditional_pullback_zone_defined"
+    if breakout == "retest_confirmed":
+        return "breakout_retest_confirmed"
+    if breakout == "close_above_resistance_needs_retest":
+        return "wait_for_breakout_retest"
+    if breakout == "confirmed_close_required":
+        return "wait_for_confirmed_breakout_close"
+    return "no_actionable_entry"
+
+
 def _indicator_snapshot(frame: pd.DataFrame) -> dict:
     if frame is None or frame.empty:
         return {}
@@ -769,6 +787,8 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "daily_volume": volume_audit.get("daily_volume"),
             "support20": plan.get("support_20"), "resistance20": plan.get("resistance_20"),
             "atr14": plan.get("atr_14"), "entry_status": plan.get("pullback_entry_status"),
+            "breakout_status": plan.get("breakout_status", "unavailable"),
+            "execution_status": _trade_plan_execution_status(plan),
             "risk_budget_formula": "capital * 0.01 / (entry_price - stop_loss)",
             "volume_audit_status": candidate.get("volume_audit_status"),
          })
