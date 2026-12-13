@@ -743,7 +743,7 @@ def _render_investor_pdf(root: Path, candidates: list[dict], paragraphs: list[st
 
     def rtl(value):
         plain = re.sub(r"\\*\\*(.*?)\\*\\*", r"\\1", str(value))
-        plain = plain.replace("`", "")
+        plain = escape(plain.replace("`", ""))
         return get_display(arabic_reshaper.reshape(plain))
 
     styles = getSampleStyleSheet()
@@ -795,7 +795,7 @@ def _render_investor_pdf(root: Path, candidates: list[dict], paragraphs: list[st
         chart_path = root / str(chart.get("path", ""))
         if chart_path.is_file():
             story.append(Spacer(1, 0.15 * cm))
-            story.append(Image(str(chart_path), width=17.2 * cm, height=10.2 * cm, kind="proportional"))
+            story.append(Image(str(chart_path), width=16.8 * cm, height=9.8 * cm, kind="proportional"))
         else:
             story.append(Paragraph(rtl("نمودار این نماد در این اجرا تولید نشده است."), note_style))
     doc.build(story)
