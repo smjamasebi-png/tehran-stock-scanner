@@ -11,7 +11,7 @@ from unittest.mock import patch, Mock
 
 
 def test_market_watch_retry_policy_is_bounded():
-    """Critical market snapshot retries transient statuses but never retries stalled reads."""
+    """Adapter reads stay non-retrying; explicit timeouts use bounded outer rounds."""
     from data.market_data import _get_http_session, _HTTP_LOCAL
 
     # Force a fresh thread-local session so this test inspects the actual adapter.
@@ -83,6 +83,51 @@ def test_market_watch_outer_retry_is_bounded():
     assert mocked_get.call_count == 3
     assert mocked_sleep.call_count == 2
     print("Market-watch outer retry bound: PASSED")
+
+
+def test_market_watch_outer_retry_after_read_timeout():
+    """A single bounded read timeout is retried and the next snapshot can succeed."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "123456", "lva": "نماد", "lvc": "نام شرکت",
+                "pcl": 100, "pf": 99, "pDrCotVal": 101, "py": 98,
+                "pmn": 95, "pmx": 102, "qtj": 1000, "qtc": 100000,
+                "vc": 10, "yVal": 300,
+            }]}
+
+    with patch(
+        "data.market_data._http_get",
+        side_effect=[
+            requests.exceptions.ConnectionError("read timed out"),
+            FakeResponse(),
+        ],
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        frame = get_market_watch(instrument_types=None)
+
+    assert mocked_get.call_count == 2
+    assert mocked_sleep.call_count == 1
+    assert frame.loc[0, "ins_code"] == "123456"
+
+
+def test_market_watch_read_timeout_retry_is_bounded():
+    """Repeated read timeouts stop after three outer request rounds."""
+    with patch(
+        "data.market_data._http_get",
+        side_effect=requests.exceptions.ConnectionError("read timed out"),
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        try:
+            get_market_watch(instrument_types=None)
+        except requests.exceptions.ConnectionError:
+            pass
+        else:
+            raise AssertionError("Persistent MarketWatch read timeout was not surfaced.")
+
+    assert mocked_get.call_count == 3
+    assert mocked_sleep.call_count == 2
 
 
 def test_trade_history_transient_retry():

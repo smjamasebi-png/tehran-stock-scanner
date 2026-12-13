@@ -17,10 +17,10 @@ def _get_http_session():
     if session is None:
         session = requests.Session()
         retry = Retry(
-            # Do not retry stalled response-body reads: they can hold a worker
-            # for minutes and prevent the full-universe scan from progressing.
-            # Retry only bounded connection/status failures; never honor an
-            # untrusted/very long Retry-After supplied by the CDN.
+            # Keep adapter-level read retries disabled. The outer MarketWatch
+            # loop below handles only explicitly recognized read timeouts, with
+            # at most three total request rounds and short fixed cooldowns.
+            # Never honor an untrusted/very long Retry-After supplied by the CDN.
             # Market Watch is the single critical universe snapshot.
             # Allow a few short retries for transient CDN 5xx/429 responses,
             # while keeping response-body reads non-retryable and bounded.
@@ -107,6 +107,8 @@ def get_market_watch(instrument_types=(300,)):
             message = str(exc).lower()
             transient = (
                 status in {429, 500, 502, 503, 504}
+                or isinstance(exc, requests.Timeout)
+                or "read timed out" in message
                 or any(
                     marker in message
                     for marker in (
