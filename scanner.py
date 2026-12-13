@@ -316,6 +316,9 @@ def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: 
         return result
 
     last_price = number(quote.get("last"))
+    # Treat a numeric zero from TSETMC as a missing last-trade quote, not a price.
+    if last_price is not None and last_price <= 0:
+        last_price = None
     closing_price = number(quote.get("close"))
     open_price = number(quote.get("open_price"))
     previous_close = number(quote.get("previous_close"))
