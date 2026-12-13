@@ -169,6 +169,11 @@ class InvestorPresentationTests(unittest.TestCase):
             self.assertIn("![نمودار چندبازه‌ای TEST](investor_charts/123.png)", report)
             self.assertEqual(result["charts_validated"], 1)
             self.assertEqual(result["charts_missing"], 0)
+            self.assertEqual(result["pdf_status"], "generated")
+            pdf_path = Path(result["pdf_file"])
+            self.assertTrue(pdf_path.is_file())
+            self.assertGreater(pdf_path.stat().st_size, 1000)
+            self.assertTrue(pdf_path.read_bytes().startswith(b"%PDF-"))
 
     def test_investor_pack_uses_composite_rank_order_and_exports_third_targets(self):
         base = {
