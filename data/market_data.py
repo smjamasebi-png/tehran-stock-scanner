@@ -86,8 +86,48 @@ def get_market_watch(instrument_types=(300,)):
 
     # Keep both connection and response waits bounded. A scalar timeout can
     # permit a slow connection phase to consume the full allowance separately.
-    response = _http_get(url, timeout=(5, 15), endpoint="market_watch")
-    response.raise_for_status()
+    # A single CDN outage should not abort the entire scan. The adapter above
+    # already retries a few short 5xx/429 responses; this outer, bounded retry
+    # adds two cooldown rounds for a market-wide snapshot only.
+    response = None
+    for attempt, cooldown in enumerate((0, 5, 15), start=1):
+        try:
+            if cooldown:
+                print(
+                    "MARKET_WATCH_RETRY_ROUND: "
+                    + json.dumps({"attempt": attempt, "cooldown_seconds": cooldown}),
+                    flush=True,
+                )
+                time.sleep(cooldown)
+            response = _http_get(url, timeout=(5, 15), endpoint="market_watch")
+            response.raise_for_status()
+            break
+        except requests.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            message = str(exc).lower()
+            transient = (
+                status in {429, 500, 502, 503, 504}
+                or any(
+                    marker in message
+                    for marker in (
+                        "too many 429", "too many 500", "too many 502",
+                        "too many 503", "too many 504",
+                    )
+                )
+            )
+            if not transient or attempt == 3:
+                raise
+            print(
+                "MARKET_WATCH_TRANSIENT_FAILURE: "
+                + json.dumps({
+                    "attempt": attempt,
+                    "status_code": status,
+                    "error_type": type(exc).__name__,
+                }),
+                flush=True,
+            )
+    if response is None:
+        raise RuntimeError("Market-watch request did not produce a response.")
 
     data = response.json()
     rows = data.get("marketwatch", [])

@@ -34,6 +34,57 @@ def test_market_watch_retry_policy_is_bounded():
             delattr(_HTTP_LOCAL, "session")
 
 
+
+def test_market_watch_outer_retry_after_transient_cdn_failure():
+    """MarketWatch retries transient CDN failures with a bounded cooldown."""
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "123456", "lva": "نماد", "lvc": "نام شرکت",
+                "pcl": 100, "pf": 99, "pDrCotVal": 101, "py": 98,
+                "pmn": 95, "pmx": 102, "qtj": 1000, "qtc": 100000,
+                "vc": 10, "yVal": 300,
+            }]}
+
+    with patch(
+        "data.market_data._http_get",
+        side_effect=[
+            requests.exceptions.RetryError("too many 502 error responses"),
+            FakeResponse(),
+        ],
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        frame = get_market_watch(instrument_types=None)
+
+    assert mocked_get.call_count == 2
+    assert mocked_sleep.call_count == 1
+    assert frame.loc[0, "ins_code"] == "123456"
+    assert frame.loc[0, "symbol"] == "نماد"
+    print("Market-watch outer transient retry: PASSED")
+
+
+def test_market_watch_outer_retry_is_bounded():
+    """A persistent CDN outage stops after three bounded request rounds."""
+    with patch(
+        "data.market_data._http_get",
+        side_effect=requests.exceptions.RetryError("too many 502 error responses"),
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        try:
+            get_market_watch(instrument_types=None)
+        except requests.exceptions.RetryError:
+            pass
+        else:
+            raise AssertionError("Persistent MarketWatch 502 was not surfaced.")
+
+    assert mocked_get.call_count == 3
+    assert mocked_sleep.call_count == 2
+    print("Market-watch outer retry bound: PASSED")
+
+
 def test_trade_history_transient_retry():
     """A transient CDN 502 should be retried and then parsed successfully."""
     class FakeResponse:
