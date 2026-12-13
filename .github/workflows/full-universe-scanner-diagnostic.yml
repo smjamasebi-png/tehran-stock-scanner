@@ -152,11 +152,17 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          # Use a temporary Git HTTP header; never embed the token in a remote URL.
+          auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}"
+          unset auth_header
           archive_repo="/tmp/tehran-stock-scanner-history"
           git init "$archive_repo"
           git -C "$archive_repo" config user.name "github-actions[bot]"
           git -C "$archive_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$archive_repo" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$archive_repo" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           set +e
           remote_ref="$(git -C "$archive_repo" ls-remote --heads origin refs/heads/history-archive)"
           remote_status=$?
@@ -185,6 +191,12 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          # Use a temporary Git HTTP header; never embed the token in a remote URL.
+          auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}"
+          unset auth_header
           archive_repo="/tmp/tehran-stock-scanner-history"
           git -C "$archive_repo" add snapshots/ LAST_UPDATED.json README.md
           if git -C "$archive_repo" diff --cached --quiet; then
