@@ -10,6 +10,30 @@ import time
 from unittest.mock import patch, Mock
 
 
+def test_market_watch_retry_policy_is_bounded():
+    """Critical market snapshot retries transient statuses but never retries stalled reads."""
+    from data.market_data import _get_http_session, _HTTP_LOCAL
+
+    # Force a fresh thread-local session so this test inspects the actual adapter.
+    if hasattr(_HTTP_LOCAL, "session"):
+        delattr(_HTTP_LOCAL, "session")
+    try:
+        session = _get_http_session()
+        retry = session.get_adapter("https://").max_retries
+        assert retry.total == 4
+        assert retry.connect == 2
+        assert retry.status == 3
+        assert retry.read == 0
+        assert retry.backoff_factor == 0.5
+        assert retry.backoff_max == 3
+        assert 502 in retry.status_forcelist
+        assert 503 in retry.status_forcelist
+        print("Market-watch bounded transient retry policy: PASSED")
+    finally:
+        if hasattr(_HTTP_LOCAL, "session"):
+            delattr(_HTTP_LOCAL, "session")
+
+
 def test_trade_history_transient_retry():
     """A transient CDN 502 should be retried and then parsed successfully."""
     class FakeResponse:
@@ -594,6 +618,7 @@ test_ichimoku_no_lookahead()
 test_supertrend_reference()
 test_sar_reference_and_invariants()
 test_trade_history_reconciliation()
+test_market_watch_retry_policy_is_bounded()
 test_trade_history_transient_retry()
 test_market_watch_filters_common_stocks_only()
 test_market_watch_keeps_instruments_with_incomplete_snapshot_prices()
