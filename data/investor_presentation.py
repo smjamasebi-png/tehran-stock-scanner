@@ -600,27 +600,6 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     except (TypeError, ValueError):
         quality_parts = "اجزای محاسبه کیفیت سیگنال به‌علت داده ناکافی قابل بازسازی نیست"
     indicator_text = _indicator_interpretation(indicator_snapshot, float(candidate.get("close") or 0))
-    live_quote = _obj(candidate.get("live_quote"))
-    live_quote_status = live_quote.get("status", "unavailable")
-    live_freshness = _obj(live_quote.get("freshness"))
-    if live_quote_status == "official_close_only":
-        live_quote_text = (
-            "فقط قیمت پایانی رسمی در دسترس است و قیمت آخرین معامله معتبر دریافت نشده؛ "
-            "قیمت پایانی، قیمت لحظه‌ای محسوب نمی‌شود و تا دریافت قیمت زنده معتبر و تازه، ورود ممنوع است"
-        )
-    elif live_quote_status == "traded_today":
-        live_quote_text = (
-            f"قیمت آخرین معامله {_fmt(live_quote.get('last_trade_price'),0)}؛ "
-            f"تازگی مظنه {live_freshness.get('status','نامشخص')}؛ "
-            f"وضعیت اجرا {candidate.get('live_execution_status','نامشخص')}"
-        )
-    elif live_quote_status == "no_trade_today":
-        live_quote_text = "برای امروز معامله تأییدشده‌ای ثبت نشده؛ قیمت پایانی به‌تنهایی مجوز ورود نیست"
-    else:
-        live_quote_text = (
-            f"قیمت لحظه‌ای معتبر در دسترس نیست؛ وضعیت مظنه {live_quote_status}؛ "
-            f"وضعیت اجرا {candidate.get('live_execution_status','نامشخص')}"
-        )
     history_horizons = _obj(candidate.get("history_horizons"))
     adjustment_status = history_horizons.get("adjustment_status", "not_verified")
     elliott_diag = patterns.get("elliott_diagnostics") or {}
@@ -711,7 +690,6 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
         f"**{symbol}** با قیمت پایانی {_fmt(candidate.get('close'),0)}، امتیاز تکنیکال **{_fmt(candidate.get('score'))}/۱۰۰** "
         f"(رتبه {candidate.get('rank','—')}) و امتیاز کیفیت سیگنال **{_fmt(quality_score)} از ۱۰۰** "
         f"با برچسب {candidate.get('signal_quality_label','نامشخص')} ارزیابی شده است. "
-        f"وضعیت قیمت و امکان اجرا: {live_quote_text}. "
         f"منطق کیفیت سیگنال: {quality_parts}. این امتیاز یک شاخص ابتکاریِ قدرت، پوشش داده و هم‌گرایی است و احتمال موفقیت معامله نیست. "
         f"دلایل مثبت ثبت‌شده در امتیاز تکنیکال: {reasons_text}. "
         f"خانواده‌های ضعیف‌تر: {weak_family_text}. مؤلفه‌های فاقد داده: {unavailable_text}. "
