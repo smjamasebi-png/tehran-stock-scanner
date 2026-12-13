@@ -1,12 +1,7 @@
 name: TSETMC Universe Coverage Audit
 on:
-  push:
-    branches:
-      - diagnostic/universe-coverage
-      - feature/investor-ready-multihorizon-report
-    paths:
-      - 'scripts/audit_market_universe.py'
-      - '.github/workflows/universe-coverage-audit.yml'
+  # Deliberately manual: the broad diagnostic makes many TSETMC requests and
+  # must never consume Actions minutes on every scanner code push.
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install requests
-        run: python -m pip install requests
+        run: python -m pip install --no-input --disable-pip-version-check requests
       - name: Audit live TSETMC universe
         run: python -u scripts/audit_market_universe.py
       - name: Upload universe audit
