@@ -21,8 +21,11 @@ def _get_http_session():
             # for minutes and prevent the full-universe scan from progressing.
             # Retry only bounded connection/status failures; never honor an
             # untrusted/very long Retry-After supplied by the CDN.
-            total=2, connect=2, read=0, status=1, backoff_factor=0.25,
-            backoff_max=2,
+            # Market Watch is the single critical universe snapshot.
+            # Allow a few short retries for transient CDN 5xx/429 responses,
+            # while keeping response-body reads non-retryable and bounded.
+            total=4, connect=2, read=0, status=3, backoff_factor=0.5,
+            backoff_max=3,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset(("GET",)),
             respect_retry_after_header=False,
