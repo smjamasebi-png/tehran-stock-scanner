@@ -323,7 +323,13 @@ def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: 
     trade_count = number(quote.get("trades"))
     price_status = str(quote.get("marketwatch_price_status", "unknown"))
     if price_status != "valid" or last_price is None or last_price <= 0:
-        quote_status = "incomplete_or_invalid"
+        # After the closing auction, TSETMC may retain the official close while
+        # pDrCotVal is zero. Preserve that distinction, but never treat the
+        # official close as an executable live quote.
+        if closing_price is not None and closing_price > 0 and trade_count is not None and trade_count > 0:
+            quote_status = "official_close_only"
+        else:
+            quote_status = "incomplete_or_invalid"
     elif trade_count is not None and trade_count > 0:
         quote_status = "traded_today"
     elif trade_count == 0:
@@ -351,7 +357,9 @@ def attach_live_market_quote(result: dict, quote: dict | None, snapshot_at_utc: 
     result["live_quote"] = live
 
     plan = result.get("trade_plan")
-    if quote_status != "traded_today":
+    if quote_status == "official_close_only":
+        execution_status = "not_executable_official_close_only"
+    elif quote_status != "traded_today":
         execution_status = (
             "unavailable_invalid_live_price" if quote_status == "incomplete_or_invalid"
             else "not_executable_no_confirmed_trade_today"
