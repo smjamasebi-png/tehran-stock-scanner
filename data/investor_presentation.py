@@ -707,6 +707,103 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     )
 
 
+def _render_investor_pdf(root: Path, candidates: list[dict], paragraphs: list[str], charts: list[dict]) -> Path:
+    """Create a standalone Persian PDF with shaped RTL text and the selected charts."""
+    import re
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_RIGHT, TA_CENTER
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Image, PageBreak, KeepTogether,
+    )
+    from xml.sax.saxutils import escape
+
+    font_candidates = (
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+        Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
+    )
+    font_path = next((path for path in font_candidates if path.is_file()), None)
+    if font_path is None:
+        raise FileNotFoundError("No supported Persian-capable TTF font found on runner.")
+    bold_candidates = (
+        font_path.with_name("DejaVuSans-Bold.ttf"),
+        font_path.with_name("NotoSansArabic-Bold.ttf"),
+        font_path.with_name("FreeSansBold.ttf"),
+    )
+    bold_path = next((path for path in bold_candidates if path.is_file()), font_path)
+    pdfmetrics.registerFont(TTFont("InvestorPersian", str(font_path)))
+    pdfmetrics.registerFont(TTFont("InvestorPersianBold", str(bold_path)))
+
+    def rtl(value):
+        plain = re.sub(r"\\*\\*(.*?)\\*\\*", r"\\1", str(value))
+        plain = plain.replace("`", "")
+        return get_display(arabic_reshaper.reshape(plain))
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "InvestorTitleFA", parent=styles["Title"], fontName="InvestorPersianBold",
+        fontSize=17, leading=24, alignment=TA_CENTER, textColor=colors.HexColor("#18324A"),
+        spaceAfter=12,
+    )
+    heading_style = ParagraphStyle(
+        "InvestorHeadingFA", parent=styles["Heading2"], fontName="InvestorPersianBold",
+        fontSize=13, leading=19, alignment=TA_RIGHT, textColor=colors.HexColor("#18324A"),
+        spaceBefore=8, spaceAfter=8,
+    )
+    body_style = ParagraphStyle(
+        "InvestorBodyFA", parent=styles["BodyText"], fontName="InvestorPersian",
+        fontSize=9, leading=15, alignment=TA_RIGHT, spaceAfter=8,
+    )
+    note_style = ParagraphStyle(
+        "InvestorNoteFA", parent=body_style, fontSize=8, leading=13,
+        textColor=colors.HexColor("#555555"),
+    )
+
+    output = root / "investor_report_fa.pdf"
+    doc = SimpleDocTemplate(
+        str(output), pagesize=A4, rightMargin=1.6 * cm, leftMargin=1.6 * cm,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm,
+        title="گزارش تحلیلی سرمایه‌گذار بورس تهران",
+        author="Tehran Stock Scanner",
+    )
+    story = [
+        Paragraph(rtl("گزارش تحلیلی سرمایه‌گذار — بورس تهران"), title_style),
+        Paragraph(rtl(f"تعداد نمادهای منتخب: {len(candidates)}"), body_style),
+        Paragraph(rtl(
+            "این گزارش بر پایه آخرین داده‌های دریافت‌شده در اجرای اسکنر تهیه شده است. "
+            "امتیازهای تکنیکال و کیفیت سیگنال، شاخص‌های تشخیصی و غیرکالیبره‌اند و "
+            "احتمال آماری سود یا توصیه قطعی خرید محسوب نمی‌شوند. ورود فقط پس از "
+            "تأیید شرایط معاملاتی، نقدشوندگی و حد ضرر معتبر بررسی شود."
+        ), note_style),
+        Spacer(1, 0.25 * cm),
+    ]
+    chart_by_symbol = {str(item.get("symbol", "")): item for item in charts}
+    for index, (candidate, paragraph_text) in enumerate(zip(candidates, paragraphs), start=1):
+        if index > 1:
+            story.append(PageBreak())
+        symbol = str(candidate.get("symbol", ""))
+        story.append(Paragraph(rtl(f"رتبه {candidate.get('rank', index)} — {symbol}"), heading_style))
+        story.append(Paragraph(rtl(paragraph_text), body_style))
+        chart = chart_by_symbol.get(symbol, {})
+        chart_path = root / str(chart.get("path", ""))
+        if chart_path.is_file():
+            story.append(Spacer(1, 0.15 * cm))
+            story.append(Image(str(chart_path), width=17.2 * cm, height=10.2 * cm, kind="proportional"))
+        else:
+            story.append(Paragraph(rtl("نمودار این نماد در این اجرا تولید نشده است."), note_style))
+    doc.build(story)
+    if not output.is_file() or output.stat().st_size < 1000:
+        raise RuntimeError("Persian investor PDF was not created or is unexpectedly small.")
+    return output
+
+
 def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir: str | Path) -> dict:
     """Write an investor-facing Markdown, JSON, CSV and one clear chart per top candidate."""
     root = Path(report_dir)
@@ -854,6 +951,18 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "Walk-forward backtesting is not executed in this scan; the research module exists but has not yet been integrated into the investor report.",
         ],
     }
+    pdf_status = "unavailable"
+    pdf_file = None
+    pdf_error = None
+    try:
+        pdf_file = _render_investor_pdf(root, candidates, paragraphs, charts)
+        pdf_status = "generated"
+    except Exception as exc:
+        # A PDF/font failure must never invalidate the market scan itself.
+        pdf_error = f"{type(exc).__name__}: {exc}"
+    payload["pdf_status"] = pdf_status
+    payload["pdf_file"] = pdf_file.name if pdf_file else None
+    payload["pdf_error"] = pdf_error
     (root / "investor_report.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return {
         "candidate_count": len(candidates),
@@ -866,6 +975,9 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
         "indicator_values_rows": len(indicator_rows),
         "trade_plans_file": str(root / "investor_trade_plans.csv"),
         "json_file": str(root / "investor_report.json"),
+        "pdf_file": str(pdf_file) if pdf_file else None,
+        "pdf_status": pdf_status,
+        "pdf_error": pdf_error,
         "chart_package_type": "investor_top20_ohlc_dashboards",
         "chart_directory": str(root / "investor_charts"),
         "charts_generated": len(charts),
