@@ -63,7 +63,7 @@ def test_current_trade_endpoint_returns_identity_checked_rows():
 
     fake_session = type("FakeSession", (), {})()
     fake_session.get = Mock(return_value=FakeResponse())
-    with patch("data.market_data._get_marketwatch_session", return_value=fake_session):
+    with patch("data.market_data._get_http_session", return_value=fake_session):
         rows = get_current_trade_history("12345")
 
     assert len(rows) == 1
@@ -84,7 +84,7 @@ def test_current_trade_endpoint_rejects_identity_mismatch():
 
     fake_session = type("FakeSession", (), {})()
     fake_session.get = Mock(return_value=FakeResponse())
-    with patch("data.market_data._get_marketwatch_session", return_value=fake_session):
+    with patch("data.market_data._get_http_session", return_value=fake_session):
         try:
             get_current_trade_history("12345")
         except ValueError as exc:
