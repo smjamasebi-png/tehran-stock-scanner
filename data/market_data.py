@@ -315,8 +315,8 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False, retries=1):
     for attempt in range(retries + 1):
         try:
             response = _http_get(
-                url, timeout=(5, 15), endpoint="daily_history",
-                instrument=ins_code,
+                url, timeout=(5, 12), endpoint="daily_history",
+                instrument=ins_code, no_retry=True,
             )
             response.raise_for_status()
             break
