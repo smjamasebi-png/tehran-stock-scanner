@@ -758,7 +758,9 @@ def test_daily_history_retries_transient_read_timeout():
     assert result.empty
     assert mocked.call_count == 2
     assert mocked_sleep.call_count == 1
-    print("Daily-history transient timeout retry: PASSED")
+    assert all(call.kwargs.get("no_retry") is True for call in mocked.call_args_list)
+    assert all(call.kwargs.get("timeout") == (5, 12) for call in mocked.call_args_list)
+    print("Daily-history transient timeout retry with bounded adapter policy: PASSED")
 
 
 test_data_quality_audit()
