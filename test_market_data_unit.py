@@ -644,7 +644,7 @@ def test_market_watch_filters_common_stocks_only():
         })
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         result = get_market_watch()
@@ -658,7 +658,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("Instrument type metadata was not preserved.")
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         all_types = get_market_watch(instrument_types=None)
@@ -666,7 +666,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("All-instrument mode did not preserve all three universes.")
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         selected = get_market_watch(instrument_types=(301, 303))
@@ -692,7 +692,7 @@ def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         result = get_market_watch()
@@ -716,7 +716,7 @@ def test_market_watch_fails_closed_without_type_metadata():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         try:
