@@ -712,13 +712,18 @@ def main():
                         default=DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES,
                         help="Stop the optional backtest after this many consecutive TSETMC transport failures.")
     args = parser.parse_args()
-    run_market_backtest(
+    report = run_market_backtest(
         args.max_per_universe, args.lookback, args.cost_bps,
         args.max_daily_participation, args.position_adv_fraction,
         args.portfolio_starting_capital, args.portfolio_max_positions,
         args.portfolio_max_position_pct, args.portfolio_risk_per_trade_pct,
         args.portfolio_sector_cap_pct, args.max_consecutive_transport_failures,
     )
+    if report.get("status") != "completed":
+        raise SystemExit(
+            "BACKTEST_INCOMPLETE: partial artifacts were saved, but data-source outage "
+            "prevented a complete walk-forward validation."
+        )
 
 
 if __name__ == "__main__":
