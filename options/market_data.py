@@ -1,6 +1,7 @@
 """TSETMC option-chain ingestion with conservative stale-quote handling."""
 from __future__ import annotations
 from datetime import datetime, time
+import time as time_module
 from typing import Any
 from zoneinfo import ZoneInfo
 import requests
@@ -78,9 +79,26 @@ def parse_option_rows(rows: list[dict], now: datetime | None = None) -> list[dic
         })
     return parsed
 
-def fetch_option_chain(timeout: int = 20) -> tuple[list[dict], dict]:
-    response = requests.get(BASE_URL + OPTION_CHAIN_PATH, headers=HEADERS, timeout=timeout)
-    response.raise_for_status()
+def fetch_option_chain(timeout: int = 15, attempts: int = 3) -> tuple[list[dict], dict]:
+    if attempts < 1:
+        raise ValueError("attempts must be at least one")
+    response = None
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            response = requests.get(
+                BASE_URL + OPTION_CHAIN_PATH, headers=HEADERS,
+                timeout=(5, timeout),
+            )
+            response.raise_for_status()
+            break
+        except requests.exceptions.RequestException as exc:
+            last_error = exc
+            if attempt + 1 >= attempts:
+                raise
+            time_module.sleep(2 ** attempt)
+    if response is None:
+        raise last_error or RuntimeError("option-chain request failed")
     rows = _rows_from_payload(response.json())
     parsed = parse_option_rows(rows)
     if not rows or not parsed: raise ValueError("No parseable contracts; refusing to emit signals")
