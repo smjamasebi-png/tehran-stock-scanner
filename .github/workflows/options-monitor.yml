@@ -37,25 +37,38 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
+          from requests.exceptions import RequestException
           from options.market_data import fetch_option_chain, filter_target_underlyings, summarize_pairs
           from options.candidates import enumerate_defined_risk_candidates
-          pairs, source = fetch_option_chain()
-          target_pairs = filter_target_underlyings(pairs)
-          candidates = enumerate_defined_risk_candidates(target_pairs)
-          report = {
-              "status": "research_candidates_only",
-              "source": source,
-              "summary": summarize_pairs(pairs),
-              "contracts": target_pairs,
-              "candidate_count": len(candidates),
-              "candidates": candidates,
-              "signals_enabled": False,
-          }
           Path("reports/options").mkdir(parents=True, exist_ok=True)
+          try:
+              pairs, source = fetch_option_chain()
+              target_pairs = filter_target_underlyings(pairs)
+              candidates = enumerate_defined_risk_candidates(target_pairs)
+              report = {
+                  "status": "research_candidates_only",
+                  "source": source,
+                  "summary": summarize_pairs(pairs),
+                  "contracts": target_pairs,
+                  "candidate_count": len(candidates),
+                  "candidates": candidates,
+                  "signals_enabled": False,
+              }
+              print("OPTIONS_FEED_OK", json.dumps(report["summary"], ensure_ascii=False))
+          except (RequestException, ValueError) as exc:
+              report = {
+                  "status": "feed_unavailable",
+                  "signals_enabled": False,
+                  "contracts": [],
+                  "candidate_count": 0,
+                  "candidates": [],
+                  "error_type": type(exc).__name__,
+                  "reason": "TSETMC unavailable after bounded retries; no stale data or signals used.",
+              }
+              print("OPTIONS_FEED_UNAVAILABLE", type(exc).__name__, str(exc))
           Path("reports/options/latest_chain_diagnostic.json").write_text(
               json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
           )
-          print("OPTIONS_FEED_OK", json.dumps(report["summary"], ensure_ascii=False))
           PY
       - name: Run scheduled options monitor
         if: github.event_name == 'schedule'
