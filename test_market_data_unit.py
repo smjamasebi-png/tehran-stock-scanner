@@ -569,6 +569,55 @@ def test_market_watch_retries_one_transient_read_timeout_before_failover():
     mocked_sleep.assert_called_once_with(1.0)
 
 
+def test_market_watch_retries_connect_timeout_once_without_nested_retries():
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "9002", "lva": "نماد_اتصال", "lvc": "نماد اتصال",
+                "pcl": 1000, "pf": 1000, "py": 990,
+                "pmn": 980, "pmx": 1010, "qtj": 10000,
+                "qtc": 10000000, "vc": 100, "yVal": 300,
+            }]}
+
+    with patch(
+        "data.market_data._http_get",
+        side_effect=[requests.ConnectTimeout("connect timed out"), FakeResponse()],
+    ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
+        result = get_market_watch()
+
+    assert len(result) == 1
+    assert result.iloc[0]["ins_code"] == "9002"
+    assert mocked_get.call_count == 2
+    assert all(call.kwargs.get("no_retry") is True for call in mocked_get.call_args_list)
+    mocked_sleep.assert_called_once_with(1.0)
+
+
+def test_market_watch_does_not_retry_dns_failure_on_same_host():
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "9003", "lva": "نماد_DNS", "lvc": "نماد DNS",
+                "pcl": 1000, "pf": 1000, "py": 990,
+                "pmn": 980, "pmx": 1010, "qtj": 10000,
+                "qtc": 10000000, "vc": 100, "yVal": 300,
+            }]}
+
+    with patch(
+        "data.market_data._http_get",
+        side_effect=[requests.ConnectionError("Name or service not known"), FakeResponse()],
+    ) as mocked_get:
+        result = get_market_watch()
+
+    assert len(result) == 1
+    assert result.iloc[0]["marketwatch_source"] == "cdn10.tsetmc.com"
+    assert mocked_get.call_count == 2
+    assert mocked_get.call_args_list[0].kwargs.get("no_retry") is True
+
+
 def test_market_watch_filters_common_stocks_only():
     """Only TSETMC yVal=300 common stocks enter the stock screener."""
     class FakeResponse:
@@ -595,7 +644,7 @@ def test_market_watch_filters_common_stocks_only():
         })
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         result = get_market_watch()
@@ -609,7 +658,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("Instrument type metadata was not preserved.")
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         all_types = get_market_watch(instrument_types=None)
@@ -617,7 +666,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("All-instrument mode did not preserve all three universes.")
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         selected = get_market_watch(instrument_types=(301, 303))
@@ -643,7 +692,7 @@ def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         result = get_market_watch()
@@ -667,7 +716,7 @@ def test_market_watch_fails_closed_without_type_metadata():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         try:
@@ -702,7 +751,7 @@ def test_market_watch_maps_open_close_and_last_correctly():
             captured.update({"url": url, "params": params, "timeout": timeout})
             return FakeResponse()
 
-    with patch("data.market_data._get_http_session", return_value=FakeSession()):
+    with patch("data.market_data._get_marketwatch_session", return_value=FakeSession()):
         result = get_market_watch(instrument_types=None)
 
     row = result.iloc[0]
@@ -713,7 +762,7 @@ def test_market_watch_maps_open_close_and_last_correctly():
     assert captured["params"]["market"] == 0
     assert captured["params"]["paperTypes[0]"] == 1
     assert captured["params"]["paperTypes[8]"] == 9
-    assert captured["timeout"] == (12, 25)
+    assert captured["timeout"] == (5, 12)
 
 
 def test_market_watch_uses_cdn10_mirror_after_primary_network_failure():
