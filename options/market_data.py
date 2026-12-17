@@ -60,14 +60,21 @@ def parse_option_rows(rows: list[dict], now: datetime | None = None) -> list[dic
         try: expiry = datetime.strptime(str(row.get("endDate") or ""), "%Y%m%d").date()
         except ValueError: continue
         if not underlying or strike is None: continue
-        spot_close, spot_last = _positive(row.get("pClosing_UA")), _positive(row.get("pDrCotVal_UA"))
+        spot_close = _positive(row.get("pClosing_UA"))
+        underlying_volume = _integer(row.get("qTotTran5J_UA")) or 0
+        underlying_trades = _integer(row.get("zTotTran_UA")) or 0
+        underlying_traded = underlying_volume > 0 and underlying_trades > 0
+        spot_last = _positive(row.get("pDrCotVal_UA")) if underlying_traded else None
         parsed.append({
             "underlying": underlying, "underlying_code": str(row.get("uaInsCode") or ""),
             "underlying_close_rial": spot_close, "underlying_last_rial": spot_last,
+            "underlying_traded_today": underlying_traded,
+            "underlying_spot_rial": spot_last or spot_close,
             "strike_rial": strike, "expiry": expiry.isoformat(),
             "days_to_expiry": max(0, (expiry - now.date()).days),
             "contract_size_units": _integer(row.get("contractSize")),
             "call": _parse_leg(row, "C"), "put": _parse_leg(row, "P"),
+            "quote_received_at": now.isoformat(),
         })
     return parsed
 
