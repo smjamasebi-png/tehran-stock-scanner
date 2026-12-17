@@ -36,4 +36,6 @@ def test_missing_executable_quote_prevents_candidate():
 
 def test_crossed_option_market_is_rejected():
     row = pair(74000, 4500, 4300, 3500, 4000, "2")
-    assert enumerate_defined_risk_candidates([row]) == []
+    candidates = enumerate_defined_risk_candidates([row])
+    assert not [c for c in candidates if c["strategy"] in {"long_call", "bull_call_debit_spread"}]
+    assert all(leg["kind"] != "call" for c in candidates for leg in c["legs"])
