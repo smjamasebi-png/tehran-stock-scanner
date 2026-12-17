@@ -17,7 +17,7 @@ def test_untraded_one_rial_placeholder_is_not_a_live_price():
     assert p["call"]["last_rial"] == 2100 and p["call"]["bid_rial"] == 2000
     assert p["put"]["last_rial"] is None and p["put"]["close_rial"] is None and p["put"]["bid_rial"] is None
     assert p["underlying_last_rial"] is None
-    assert p["underlying_spot_rial"] == 73900 if p["underlying_close_rial"] == 73900 else p["underlying_close_rial"]
+    assert p["underlying_spot_rial"] == 74000
 
 def test_target_filter_and_summary():
     rows = [sample_row(), {**sample_row(), "lval30_UA":"شستا"}]
