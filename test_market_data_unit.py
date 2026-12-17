@@ -32,10 +32,12 @@ def test_trade_history_transient_retry():
         FakeResponse(200, {"tradeHistory": [{"nTran": 1}]})
     ])
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._get_marketwatch_session",
         return_value=fake_session,
     ), patch("data.market_data.time.sleep") as mocked_sleep:
         rows = get_trade_history("12345", "20261129", mode="false")
+
+    assert fake_session.get.call_args.kwargs["timeout"] == (8, 20)
 
     if fake_session.get.call_count != 2:
         raise AssertionError("Transient 502 response was not retried exactly once.")
