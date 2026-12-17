@@ -46,4 +46,11 @@ ChatGPT recurring automations do not support 15-minute cadence. Therefore same-f
 7. Paper-trading shadow validation; no automatic orders.
 
 ## Current status
-First-pass feed adapter only. It has not yet been live-validated in GitHub Actions. No live signals or probability claims are enabled.
+- TSETMC option-chain feed was live-probed in GitHub Actions; the last verified snapshot identified 159 target option pairs across four of the five named funds, with 360 bid/ask quote sides having displayed depth. This is a historical test snapshot, not a current market view.
+- 11 tests passed on the previously verified commit. Additional stale-underlying and crossed-market safeguards have since been added and must pass CI before being treated as verified.
+- Candidate enumeration is research-only. The report explicitly marks probability as unvalidated and disables actionable alerts.
+- Underlying last price is used only when the feed reports underlying trading volume and trade count; otherwise the official close is used. Bid/ask snapshots are timestamped at retrieval and crossed/locked quotes are rejected.
+- The Narang alias accepts both "نارنج" and "نارنج اهرم"; live contract availability still needs verification.
+- No fees, taxes, slippage, exercise/settlement details, or broker execution constraints are yet included. Position sizing beyond a one-lot capital ceiling is disabled.
+- The scheduled workflow is present in the feature branch only. It does not become an active 15-minute production monitor until reviewed and merged to the default branch. Telegram secrets and delivery are not configured.
+- No probability-qualified live signal, automatic order, or profit guarantee is enabled.
