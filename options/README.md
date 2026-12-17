@@ -50,6 +50,7 @@ ChatGPT recurring automations do not support 15-minute cadence. Therefore same-f
 - 11 tests passed on the previously verified commit. Additional stale-underlying and crossed-market safeguards have since been added and must pass CI before being treated as verified.
 - Candidate enumeration is research-only. The report explicitly marks probability as unvalidated and disables actionable alerts.
 - Underlying last price is used only when the feed reports underlying trading volume and trade count; otherwise the official close is used. Bid/ask snapshots are timestamped at retrieval and crossed/locked quotes are rejected.
+- TSETMC connection failures use three bounded attempts with backoff. If the feed remains unavailable, the monitor writes an explicit feed_unavailable report and emits no candidate/signal rather than using cached prices.
 - The Narang alias accepts both "نارنج" and "نارنج اهرم"; live contract availability still needs verification.
 - No fees, taxes, slippage, exercise/settlement details, or broker execution constraints are yet included. Position sizing beyond a one-lot capital ceiling is disabled.
 - The scheduled workflow is present in the feature branch only. It does not become an active 15-minute production monitor until reviewed and merged to the default branch. Telegram secrets and delivery are not configured.
