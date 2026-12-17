@@ -31,3 +31,8 @@ def test_missing_executable_quote_prevents_candidate():
     row = pair(74000, 0, 0, 3500, 4000, "2")
     row["call"]["ask_rial"] = None
     assert not [c for c in enumerate_defined_risk_candidates([row]) if c["strategy"] == "long_call"]
+
+
+def test_crossed_option_market_is_rejected():
+    row = pair(74000, 4500, 4300, 3500, 4000, "2")
+    assert enumerate_defined_risk_candidates([row]) == []
