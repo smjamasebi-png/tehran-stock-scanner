@@ -5,12 +5,37 @@ from unittest.mock import patch
 
 import pandas as pd
 
+from requests import ConnectTimeout, ConnectionError, HTTPError
+
 from run_backtest import (_select_universe, _json_safe, DEFAULT_ROUND_TRIP_COST_BPS,
                           DEFAULT_MAX_DAILY_PARTICIPATION, DEFAULT_POSITION_ADV_FRACTION,
-                          _write_checkpoint)
+                          DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES,
+                          ConsecutiveTransportFailureCircuitBreaker, _write_checkpoint)
 
 
 class BacktestRunnerTests(unittest.TestCase):
+    def test_transport_circuit_breaker_stops_after_bounded_consecutive_failures(self):
+        breaker = ConsecutiveTransportFailureCircuitBreaker(threshold=3)
+        self.assertFalse(breaker.record_failure(ConnectTimeout("timeout 1")))
+        self.assertFalse(breaker.record_failure(ConnectionError("network 2")))
+        self.assertTrue(breaker.record_failure(ConnectTimeout("timeout 3")))
+        self.assertEqual(breaker.consecutive_failures, 3)
+
+    def test_transport_circuit_breaker_resets_after_success(self):
+        breaker = ConsecutiveTransportFailureCircuitBreaker(threshold=2)
+        self.assertFalse(breaker.record_failure(ConnectTimeout("timeout")))
+        breaker.record_success()
+        self.assertEqual(breaker.consecutive_failures, 0)
+        self.assertFalse(breaker.record_failure(ConnectTimeout("timeout again")))
+
+    def test_non_transport_errors_do_not_open_transport_circuit_breaker(self):
+        breaker = ConsecutiveTransportFailureCircuitBreaker(threshold=1)
+        self.assertFalse(breaker.record_failure(ValueError("bad payload")))
+        self.assertEqual(breaker.consecutive_failures, 0)
+
+    def test_default_transport_circuit_breaker_is_conservative(self):
+        self.assertEqual(DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES, 5)
+
     def test_default_cost_is_nonzero_research_stress_assumption(self):
         self.assertEqual(DEFAULT_ROUND_TRIP_COST_BPS, 100)
 
