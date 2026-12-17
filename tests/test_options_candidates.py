@@ -4,7 +4,8 @@ from options.candidates import enumerate_defined_risk_candidates
 def pair(strike, call_bid, call_ask, put_bid, put_ask, code_suffix):
     return {
         "underlying":"اهرم", "underlying_code":"UA1", "underlying_last_rial":74000,
-        "underlying_close_rial":73900, "strike_rial":strike, "expiry":"2026-12-30",
+        "underlying_close_rial":73900, "underlying_spot_rial":73900,
+        "underlying_traded_today":False, "strike_rial":strike, "expiry":"2026-12-30",
         "days_to_expiry":26, "contract_size_units":1000,
         "call":{"symbol":f"ضهرم{code_suffix}","ins_code":f"C{code_suffix}","bid_rial":call_bid,
                 "ask_rial":call_ask,"bid_qty_contracts":10,"ask_qty_contracts":10},
