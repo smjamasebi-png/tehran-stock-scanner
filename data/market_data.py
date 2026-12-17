@@ -35,11 +35,28 @@ def _get_http_session():
         _HTTP_LOCAL.session = session
     return session
 
-def _http_get(url, *, timeout, endpoint, instrument=None, params=None):
+def _get_marketwatch_session():
+    """Dedicated keep-alive session with no adapter retries for MarketWatch."""
+    session = getattr(_HTTP_LOCAL, "marketwatch_session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(
+            max_retries=Retry(total=0, connect=0, read=0, status=0),
+            pool_connections=2, pool_maxsize=2, pool_block=True,
+        )
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        session.headers.update(HEADERS)
+        _HTTP_LOCAL.marketwatch_session = session
+    return session
+
+
+def _http_get(url, *, timeout, endpoint, instrument=None, params=None, no_retry=False):
     """GET via a per-thread keep-alive session with bounded diagnostics."""
     started = time.monotonic()
     try:
-        response = _get_http_session().get(url, params=params, timeout=timeout)
+        session = _get_marketwatch_session() if no_retry else _get_http_session()
+        response = session.get(url, params=params, timeout=timeout)
         elapsed = time.monotonic() - started
         if elapsed >= 3.0:
             print("HTTP_TIMING: " + json.dumps({
@@ -105,8 +122,8 @@ def get_market_watch(instrument_types=(300,)):
         for attempt in range(2):
             try:
                 response = _http_get(
-                    url, params=params, timeout=(12, 25),
-                    endpoint=f"market_watch_{source_name}",
+                    url, params=params, timeout=(5, 12),
+                    endpoint=f"market_watch_{source_name}", no_retry=True,
                 )
                 response.raise_for_status()
                 payload = response.json()
@@ -118,17 +135,19 @@ def get_market_watch(instrument_types=(300,)):
                 break
             except (requests.RequestException, ValueError, TypeError) as exc:
                 source_error = exc
-                is_read_timeout = (
-                    isinstance(exc, requests.ReadTimeout)
+                is_transient_timeout = (
+                    isinstance(exc, (requests.ReadTimeout, requests.ConnectTimeout))
                     or "readtimeout" in str(exc).lower()
                     or "read timed out" in str(exc).lower()
+                    or "connecttimeout" in str(exc).lower()
+                    or "connection timed out" in str(exc).lower()
                 )
-                if attempt == 0 and is_read_timeout:
+                if attempt == 0 and is_transient_timeout:
                     print(
                         "MARKETWATCH_RETRY: "
                         + json.dumps({
                             "source": source_name,
-                            "reason": "transient_read_timeout",
+                            "reason": "transient_connect_or_read_timeout",
                             "next_attempt": 2,
                         }, ensure_ascii=False),
                         flush=True,
@@ -150,6 +169,8 @@ def get_market_watch(instrument_types=(300,)):
     if not rows:
         raise RuntimeError(
             "Both TSETMC MarketWatch sources failed or returned empty data; "
+            "each source was limited to two direct attempts with a 5s connect / 12s read timeout "
+            "and no nested adapter retries; "
             f"last_error={type(last_error).__name__}: {last_error}"
         )
 
@@ -315,8 +336,8 @@ def get_daily_history(ins_code, pause=0.2, preserve_invalid=False, retries=1):
     for attempt in range(retries + 1):
         try:
             response = _http_get(
-                url, timeout=(5, 15), endpoint="daily_history",
-                instrument=ins_code,
+                url, timeout=(5, 12), endpoint="daily_history",
+                instrument=ins_code, no_retry=True,
             )
             response.raise_for_status()
             break
@@ -470,7 +491,7 @@ def get_trade_history(ins_code, date, mode="false", *, timeout=(8, 20), retries=
     response = None
     for attempt in range(retries + 1):
         try:
-            response = _http_get(url, timeout=tuple(timeout), endpoint="trade_history", instrument=ins_code)
+            response = _http_get(url, timeout=tuple(timeout), endpoint="trade_history", instrument=ins_code, no_retry=True)
             if response.status_code in transient_statuses and attempt < retries:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
