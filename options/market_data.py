@@ -9,7 +9,7 @@ BASE_URL = "https://cdn.tsetmc.com/api"
 OPTION_CHAIN_PATH = "/Instrument/GetInstrumentOptionMarketWatch/0"
 TEHRAN = ZoneInfo("Asia/Tehran")
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "application/json, text/plain, */*"}
-TARGET_UNDERLYINGS = {"اهرم", "دوایکس", "نارنج", "موج", "توان"}
+TARGET_UNDERLYINGS = {"اهرم", "دوایکس", "نارنج", "نارنج اهرم", "موج", "توان"}
 
 def normalize_fa(value: Any) -> str:
     return " ".join(str(value or "").strip().replace("ك", "ک").replace("ي", "ی").split())
