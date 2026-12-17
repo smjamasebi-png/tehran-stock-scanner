@@ -11,7 +11,11 @@ def _leg(pair: dict, side: str, action: str) -> dict | None:
     price = quote["ask_rial"] if action == "buy" else quote["bid_rial"]
     qty = quote["ask_qty_contracts"] if action == "buy" else quote["bid_qty_contracts"]
     size = pair.get("contract_size_units")
-    if not price or not qty or not size or size <= 0 or not quote.get("ins_code"):
+    bid, ask = quote.get("bid_rial"), quote.get("ask_rial")
+    # Crossed/locked markets are not accepted as executable observations.
+    if bid is not None and ask is not None and bid >= ask:
+        return None
+    if not price or not qty or not size or size <= 0 or not quote.get("ins_code") or not quote.get("symbol"):
         return None
     return {
         "kind": side, "action": action, "strike": pair["strike_rial"],
@@ -45,12 +49,14 @@ def _make_candidate(name: str, pairs: list[dict], legs: list[dict | None], capit
     max_loss = abs(result["max_loss_rial"])
     if debit_rial <= 0 or max_loss <= 0 or max_loss > capital_rial: return None
     if result["max_profit_rial"] is not None and result["max_profit_rial"] <= 0: return None
-    spot = first.get("underlying_last_rial") or first.get("underlying_close_rial")
+    spot = first.get("underlying_spot_rial") or first.get("underlying_close_rial")
     if not spot or spot <= 0: return None
     return {
         "strategy": name, "underlying": first["underlying"],
         "underlying_code": first["underlying_code"], "expiry": first["expiry"],
         "days_to_expiry": first["days_to_expiry"], "spot_rial": spot,
+        "spot_source": "traded_last" if first.get("underlying_traded_today") else "official_close_fallback",
+        "quote_received_at": first.get("quote_received_at"),
         "contract_size_units": next(iter(sizes)), "legs": result["legs"],
         "entry_debit_rial": debit_rial, "max_loss_rial": max_loss,
         "max_profit_rial": result["max_profit_rial"],
