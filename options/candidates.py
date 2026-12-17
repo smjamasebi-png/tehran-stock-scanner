@@ -90,7 +90,8 @@ def enumerate_defined_risk_candidates(pairs: list[dict], capital_rial: int = CAP
             if lower["strike_rial"] >= upper["strike_rial"]: continue
             add("bull_call_debit_spread", [lower, upper], [_leg(lower, "call", "buy"), _leg(upper, "call", "sell")])
             add("bear_put_debit_spread", [upper, lower], [_leg(upper, "put", "buy"), _leg(lower, "put", "sell")])
-            if lower["strike_rial"] < (lower.get("underlying_last_rial") or lower.get("underlying_close_rial") or 0) < upper["strike_rial"]:
+            spot = lower.get("underlying_spot_rial") or lower.get("underlying_close_rial") or 0
+            if lower["strike_rial"] < spot < upper["strike_rial"]:
                 add("long_strangle", [lower, upper], [_leg(lower, "put", "buy"), _leg(upper, "call", "buy")])
         for low, mid, high in combinations(rows, 3):
             if not (low["strike_rial"] < mid["strike_rial"] < high["strike_rial"]): continue
