@@ -491,7 +491,7 @@ def get_trade_history(ins_code, date, mode="false", *, timeout=(8, 20), retries=
     response = None
     for attempt in range(retries + 1):
         try:
-            response = _http_get(url, timeout=tuple(timeout), endpoint="trade_history", instrument=ins_code)
+            response = _http_get(url, timeout=tuple(timeout), endpoint="trade_history", instrument=ins_code, no_retry=True)
             if response.status_code in transient_statuses and attempt < retries:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
