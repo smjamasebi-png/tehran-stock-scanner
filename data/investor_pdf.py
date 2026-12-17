@@ -27,6 +27,8 @@ _STATUS_FA = {
     "verified": "تأییدشده",
     "partial": "ناقص",
     "unavailable": "در دسترس نیست",
+    "within_prior_resistance": "در محدوده مقاومت قبلی",
+    "beyond_prior_resistance_requires_breakout_confirmation": "بالاتر از مقاومت قبلی؛ نیازمند تأیید شکست",
     "available": "در دسترس",
     "awaiting_verified_codal_statements": "در انتظار صورت‌های مالی تأییدشده کدال",
     "tsetmc_events_plus_reference_fallback_unverified": "رویدادهای تعدیل TSETMC به‌همراه مرجع جایگزین؛ تأییدنشده",
