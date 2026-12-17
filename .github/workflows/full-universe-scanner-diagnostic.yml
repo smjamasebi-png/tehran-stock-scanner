@@ -35,7 +35,7 @@ jobs:
       SCANNER_ENABLE_CODAL: 'false'
     steps:
       - name: Checkout tested scanner feature branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.scanner_ref || 'feature/investor-ready-multihorizon-report' }}
           persist-credentials: false
@@ -45,7 +45,7 @@ jobs:
           echo "SCANNER_SOURCE_REF: ${{ inputs.scanner_ref || 'feature/investor-ready-multihorizon-report' }}"
           git rev-parse HEAD
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
           cache: pip
@@ -99,7 +99,7 @@ jobs:
           free -h || true
       - name: Upload diagnostic reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: full-universe-scanner-diagnostic
           path: reports/
