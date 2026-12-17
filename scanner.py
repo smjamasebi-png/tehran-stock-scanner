@@ -433,6 +433,24 @@ def build_trade_plan(indicators: pd.DataFrame, lookback_sessions: int = 20) -> d
         "breakout_reward_risk_target_3": 4.0,
         "breakout_target_2_zone_low": round(b_t2 - exit_buffer, 4),
         "breakout_target_2_zone_high": round(b_t2 + exit_buffer, 4),
+        # Risk-multiple projections are scenarios, not chart-derived price targets.
+        # Keep the prior-window resistance visible so consumers can flag targets
+        # that require a confirmed breakout rather than presenting them as nearby
+        # structural resistance.
+        "target_interpretation": "risk_multiple_scenarios_not_structural_levels",
+        "legacy_targets_actionable": False,
+        "structural_resistance_reference": round(resistance, 4),
+        "pullback_target_1_structural_status": (
+            "within_prior_resistance" if pullback_available and p_t1 <= resistance
+            else "beyond_prior_resistance_requires_breakout_confirmation" if pullback_available
+            else "unavailable"
+        ),
+        "pullback_target_2_structural_status": (
+            "within_prior_resistance" if pullback_available and p_t2 <= resistance
+            else "beyond_prior_resistance_requires_breakout_confirmation" if pullback_available
+            else "unavailable"
+        ),
+        "breakout_targets_require_confirmation": True,
         "method": f"prior_{lookback_sessions}_session_support_resistance_atr{atr_period}_zones_v3",
         "disclaimer": "Conditional chart references; confirm regular trades, cancellation audit, liquidity and market regime.",
     }

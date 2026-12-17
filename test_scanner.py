@@ -194,6 +194,29 @@ def test_trade_plan_publishes_pullback_entry_and_exit_zones_near_support():
     assert plan["breakout_reward_risk_target_3"] == 4.0
 
 
+def test_trade_plan_labels_r_multiple_targets_as_scenarios_not_structural_levels():
+    rows = []
+    for i in range(25):
+        rows.append({
+            "open": 100 + i * 0.1,
+            "high": 102 + i * 0.1,
+            "low": 99 + i * 0.1,
+            "close": 101 + i * 0.1,
+            "ATR_14": 2.0,
+        })
+    plan = build_trade_plan(pd.DataFrame(rows))
+    assert plan is not None
+    assert plan["target_interpretation"] == "risk_multiple_scenarios_not_structural_levels"
+    assert plan["legacy_targets_actionable"] is False
+    assert plan["structural_resistance_reference"] == 104.3
+    assert plan["breakout_targets_require_confirmation"] is True
+    assert plan["pullback_target_1_structural_status"] in {
+        "within_prior_resistance",
+        "beyond_prior_resistance_requires_breakout_confirmation",
+        "unavailable",
+    }
+
+
 def test_trade_plan_requires_sufficient_history_and_atr():
     assert build_trade_plan(pd.DataFrame([{"close": 100, "ATR_14": 2}])) is None
     rows = pd.DataFrame([
