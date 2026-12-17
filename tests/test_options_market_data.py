@@ -1,5 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import requests
+import options.market_data as market_data
 from options.market_data import filter_target_underlyings, is_market_session, parse_option_rows, summarize_pairs
 
 TEHRAN = ZoneInfo("Asia/Tehran")
@@ -38,3 +40,41 @@ def test_underlying_last_is_used_only_when_underlying_traded_today():
     assert p["underlying_last_rial"] == 74100
     assert p["underlying_spot_rial"] == 74100
     assert p["quote_received_at"].startswith("2026-12-04T10:00:00")
+
+
+def test_fetch_option_chain_retries_transient_connection_error(monkeypatch):
+    calls = []
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return [sample_row()]
+
+    def fake_get(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) < 3:
+            raise requests.exceptions.ConnectTimeout("temporary network issue")
+        return FakeResponse()
+
+    monkeypatch.setattr(market_data.requests, "get", fake_get)
+    monkeypatch.setattr(market_data.time_module, "sleep", lambda _: None)
+    pairs, source = market_data.fetch_option_chain(timeout=1, attempts=3)
+    assert len(calls) == 3
+    assert len(pairs) == 1
+    assert source["http_status"] == 200
+
+
+def test_fetch_option_chain_fails_after_bounded_retries(monkeypatch):
+    calls = []
+    def fake_get(*args, **kwargs):
+        calls.append(kwargs)
+        raise requests.exceptions.ConnectTimeout("still unavailable")
+
+    monkeypatch.setattr(market_data.requests, "get", fake_get)
+    monkeypatch.setattr(market_data.time_module, "sleep", lambda _: None)
+    try:
+        market_data.fetch_option_chain(timeout=1, attempts=3)
+    except requests.exceptions.ConnectTimeout:
+        pass
+    else:
+        raise AssertionError("expected bounded retry failure")
+    assert len(calls) == 3
