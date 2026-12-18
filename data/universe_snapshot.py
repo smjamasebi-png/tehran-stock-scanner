@@ -122,9 +122,14 @@ def build_universe_snapshot(
          if column in frame.columns and frame[column].notna().any()),
         None,
     )
+    company_identity_fields = {"company_id", "company_code", "company_isin"}
+    company_identity_conflict = any(
+        company_identity_fields.intersection(item["differing_fields"])
+        for item in duplicate_identity_disagreements
+    )
     distinct_company_count = (
         len(_normalized_values(frame[company_id_column]))
-        if company_id_column else None
+        if company_id_column and not company_identity_conflict else None
     )
 
     audit = {
@@ -140,8 +145,11 @@ def build_universe_snapshot(
         "unique_ticker_symbols": symbol_count,
         "distinct_company_count": distinct_company_count,
         "company_identity_status": (
-            "verified_identifier_available"
-            if company_id_column else "unavailable_no_verified_company_identifier"
+            "identity_conflict"
+            if company_identity_conflict
+            else "recognized_identifier_available"
+            if company_id_column
+            else "unavailable_no_verified_company_identifier"
         ),
         "company_identity_column": company_id_column,
         "invalid_ins_code_rows_removed": int(invalid_ins_code_rows_removed),
@@ -152,8 +160,8 @@ def build_universe_snapshot(
         "duplicate_precedence": "regular_common_stock_before_special_variant",
         "identity_metric_note": (
             "insCode counts instruments; ticker symbols are not guaranteed to be "
-            "one-to-one with companies. Company count is null unless a verified "
-            "company identifier is supplied."
+            "one-to-one with companies. Company count is null unless a recognized "
+            "company identifier is supplied without conflicting duplicate identities."
         ),
     }
     return frame, audit
