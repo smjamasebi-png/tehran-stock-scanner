@@ -207,3 +207,148 @@ def build_universe_snapshot(
         ),
     }
     return frame, audit
+
+
+
+def audit_universe_history_archive(
+    snapshot_dir: str,
+    *,
+    minimum_unique_dates: int = 60,
+    minimum_span_days: int = 90,
+) -> dict:
+    """Audit whether archived after-close snapshots are sufficient for PIT research.
+
+    This is an archive-readiness gate only; it does not itself reconstruct a
+    point-in-time backtest. Every file must contain one scheduled after-close
+    capture date, one run ID, and unique exact instrument codes.
+    """
+    from pathlib import Path
+
+    root = Path(snapshot_dir)
+    files = sorted(root.glob("market-universe-*.csv")) if root.is_dir() else []
+    required = {
+        "ins_code", "snapshot_run_id", "snapshot_created_at_utc",
+        "snapshot_session_date_tehran", "snapshot_capture_type",
+    }
+    file_audits = []
+    dates = set()
+    all_codes = set()
+    invalid_files = []
+    for path in files:
+        try:
+            frame = pd.read_csv(path, dtype="string")
+        except Exception as exc:
+            invalid_files.append(path.name)
+            file_audits.append({
+                "file": path.name, "status": "unreadable",
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            continue
+        missing = sorted(required - set(frame.columns))
+        if missing or frame.empty:
+            invalid_files.append(path.name)
+            file_audits.append({
+                "file": path.name, "status": "invalid_schema_or_empty",
+                "missing_columns": missing, "rows": int(len(frame)),
+            })
+            continue
+        capture_types = set(frame["snapshot_capture_type"].dropna().astype(str))
+        session_dates = set(frame["snapshot_session_date_tehran"].dropna().astype(str))
+        run_ids = set(frame["snapshot_run_id"].dropna().astype(str))
+        codes = frame["ins_code"].astype("string").str.strip()
+        invalid_codes = int((codes.isna() | ~codes.str.fullmatch(r"\d+").fillna(False)).sum())
+        duplicate_codes = int(codes.duplicated(keep=False).sum())
+        metadata_columns = (
+            "snapshot_run_id", "snapshot_created_at_utc",
+            "snapshot_session_date_tehran", "snapshot_capture_type",
+        )
+        metadata_complete = all(
+            frame[column].notna().all()
+            and frame[column].astype("string").str.strip().ne("").all()
+            for column in metadata_columns
+        )
+        created_at = pd.to_datetime(
+            frame["snapshot_created_at_utc"], utc=True, errors="coerce"
+        )
+        timestamp_valid = bool(created_at.notna().all())
+        timestamp_session_match = False
+        if timestamp_valid:
+            tehran_dates = created_at.dt.tz_convert("Asia/Tehran").dt.strftime("%Y%m%d")
+            timestamp_session_match = bool(
+                tehran_dates.astype(str).eq(
+                    frame["snapshot_session_date_tehran"].astype(str)
+                ).all()
+            )
+        filename_run_id = path.stem.removeprefix("market-universe-")
+        run_id_matches_filename = run_ids == {filename_run_id}
+        valid_file = (
+            capture_types == {"scheduled_after_close"}
+            and len(session_dates) == 1
+            and len(run_ids) == 1
+            and metadata_complete
+            and timestamp_valid
+            and timestamp_session_match
+            and run_id_matches_filename
+            and invalid_codes == 0
+            and duplicate_codes == 0
+        )
+        if not valid_file:
+            invalid_files.append(path.name)
+        if len(session_dates) == 1:
+            dates.update(session_dates)
+        all_codes.update(codes.dropna().tolist())
+        file_audits.append({
+            "file": path.name,
+            "status": "valid" if valid_file else "invalid_provenance_or_identity",
+            "rows": int(len(frame)),
+            "capture_types": sorted(capture_types),
+            "session_dates": sorted(session_dates),
+            "run_ids": sorted(run_ids),
+            "invalid_ins_code_rows": invalid_codes,
+            "duplicate_ins_code_rows": duplicate_codes,
+            "metadata_complete": metadata_complete,
+            "timestamp_valid": timestamp_valid,
+            "timestamp_matches_tehran_session": timestamp_session_match,
+            "run_id_matches_filename": run_id_matches_filename,
+        })
+
+    parsed_dates = pd.to_datetime(sorted(dates), format="%Y%m%d", errors="coerce")
+    valid_dates = [value for value in parsed_dates if not pd.isna(value)]
+    span_days = (
+        int((max(valid_dates) - min(valid_dates)).days)
+        if len(valid_dates) >= 2 else 0
+    )
+    date_count = len(set(valid_dates))
+    reasons = []
+    if not files:
+        reasons.append("no_archived_snapshot_files")
+    if invalid_files:
+        reasons.append("invalid_snapshot_provenance_or_identity")
+    if date_count < minimum_unique_dates:
+        reasons.append("insufficient_distinct_after_close_dates")
+    if span_days < minimum_span_days:
+        reasons.append("insufficient_calendar_span")
+    ready = not reasons
+    return {
+        "status": "ready_for_point_in_time_reconstruction" if ready else "not_ready",
+        "archive_readiness_only": True,
+        "point_in_time_backtest_performed": False,
+        "snapshot_files": int(len(files)),
+        "valid_snapshot_files": int(sum(item.get("status") == "valid" for item in file_audits)),
+        "invalid_snapshot_files": int(len(invalid_files)),
+        "distinct_after_close_dates": int(date_count),
+        "minimum_required_dates": int(minimum_unique_dates),
+        "calendar_span_days": int(span_days),
+        "minimum_required_span_days": int(minimum_span_days),
+        "first_snapshot_date": min(dates) if dates else None,
+        "last_snapshot_date": max(dates) if dates else None,
+        "unique_instrument_codes_across_archive": int(len(all_codes)),
+        "failure_reasons": reasons,
+        "files": file_audits,
+        "interpretation": (
+            "Archive has sufficient date density and provenance to begin a point-in-time universe reconstruction; "
+            "the reconstruction and historical signal membership test are still separate required steps."
+            if ready else
+            "Do not claim point-in-time universe validation. Continue collecting verified scheduled after-close snapshots."
+        ),
+    }

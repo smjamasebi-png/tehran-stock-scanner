@@ -21,6 +21,7 @@ from data.historical_analysis import apply_inferred_price_adjustments
 from data.indicators import calculate_indicators
 from data.market_data import get_corporate_action_events, get_daily_history
 from data.scoring import add_volume_average, score_latest_signal
+from data.universe_snapshot import audit_universe_history_archive
 
 REPORT_DIR = Path("reports")
 REQUIRED_HISTORY_COLUMNS = ("date", "open", "high", "low", "close", "volume")
@@ -786,6 +787,7 @@ def run_universe_validation(
         "corporate_action_feed_status": corporate_snapshot.get("status", "unavailable"),
         "corporate_action_adjustments": "provider events/reference-price inference; unverified, not exchange-certified",
         "point_in_time_universe": False,
+        "point_in_time_archive_audit": audit_universe_history_archive(REPORT_DIR / "universe_history"),
         "survivorship_bias": "present: current constituents are tested historically; delisted/past constituents are not reconstructed",
         "shortlist_selection_bias": "reduced: all regular current common stocks are included, not only the top-150 shortlist",
         "errors": errors,
