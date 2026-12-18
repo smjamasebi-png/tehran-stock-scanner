@@ -620,6 +620,42 @@ def test_market_watch_does_not_retry_dns_failure_on_same_host():
     assert mocked_get.call_args_list[0].kwargs.get("no_retry") is True
 
 
+def test_market_watch_retries_one_bounded_full_failover_cycle():
+    """Retry both TSETMC hosts once after a transient outage, then succeed."""
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"marketwatch": [{
+                "insCode": "9004", "lva": "نماد_بازیابی", "lvc": "نماد بازیابی",
+                "pcl": 1000, "pf": 1000, "py": 990,
+                "pmn": 980, "pmx": 1010, "qtj": 10000,
+                "qtc": 10000000, "vc": 100, "yVal": 300,
+            }]}
+
+    failures = [
+        requests.ConnectTimeout("primary connect timeout 1"),
+        requests.ConnectTimeout("primary connect timeout 2"),
+        requests.ConnectionError("mirror DNS resolution failed"),
+        FakeResponse(),
+    ]
+    with patch("data.market_data._http_get", side_effect=failures) as mocked_get, \
+         patch("data.market_data.time.sleep") as mocked_sleep:
+        result = get_market_watch()
+
+    assert len(result) == 1
+    assert result.iloc[0]["ins_code"] == "9004"
+    assert result.iloc[0]["marketwatch_source"] == "cdn.tsetmc.com"
+    assert mocked_get.call_count == 4
+    urls = [call.args[0] for call in mocked_get.call_args_list]
+    assert "cdn.tsetmc.com" in urls[0]
+    assert "cdn.tsetmc.com" in urls[1]
+    assert "cdn10.tsetmc.com" in urls[2]
+    assert "cdn.tsetmc.com" in urls[3]
+    assert all(call.kwargs.get("no_retry") is True for call in mocked_get.call_args_list)
+    assert [call.args[0] for call in mocked_sleep.call_args_list] == [1.0, 5.0]
+
+
 def test_market_watch_filters_common_stocks_only():
     """Only TSETMC yVal=300 common stocks enter the stock screener."""
     class FakeResponse:
