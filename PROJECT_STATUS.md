@@ -2032,3 +2032,19 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   `95677f4bd2b1bab535de8b8cef9432db43baf6a4`; do not treat it as validated.
 - PR #108 remains open/draft/unmerged. Recheck latest-head CI before further
   code edits or merge consideration. Main remains untouched.
+
+
+### PR #108 ticker-placeholder audit — validated
+- Latest code/test commits at this checkpoint:
+  - `305070fbe45103432de5ca24cc6405770cc3102a`: shared null-like sentinel
+    normalization for ticker/symbol identity and company identifiers.
+  - `95677f4bd2b1bab535de8b8cef9432db43baf6a4`: regression test that
+    excludes five placeholder ticker values from the unique-symbol count.
+- PR regression run `50286713929` completed successfully. The job checked
+  out GitHub's PR merge ref `b45238bc03e66747d16441336788313e0fecc9cf`,
+  which includes the PR head at that time; Python compile passed and
+  **331 tests passed in 17.26s**.
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50286713929
+- This validates deterministic code behavior only. It does not prove complete
+  exchange coverage, live TSETMC recovery, or independent issuer count.
+- PR #108 remains draft/open/unmerged. Main remains untouched.
