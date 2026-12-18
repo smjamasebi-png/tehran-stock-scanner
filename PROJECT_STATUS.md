@@ -1954,3 +1954,19 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   **328 tests passed in 20.20s**.
 - This is deterministic code/test validation, not live TSETMC coverage proof.
 - PR #108 remains draft/open/unmerged pending explicit user approval.
+
+
+### PR #108 final identity-coverage hardening
+- Added coverage metrics for recognized company-ID columns:
+  `company_identity_rows_with_id` and `company_identity_coverage_pct`.
+- A distinct-company total is now emitted only if one recognized identifier
+  column covers every deduplicated instrument and there are no duplicate-code
+  identity conflicts. Partial coverage is explicitly labeled
+  `partial_identifier_coverage`; its company count remains null.
+- Added regression test proving partial company-ID coverage is never
+  misreported as a complete company total.
+- Latest code/test revision `0cdc5a81e6e153262fc61a1fa8e847938cdda950`
+  passed compile and **329 tests in 14.71s** (run `50272924767`).
+- This latest result supersedes earlier 327/328-test results. The subsequent
+  status-document update itself requires its own CI check; PR remains draft
+  and unmerged.
