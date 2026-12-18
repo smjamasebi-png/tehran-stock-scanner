@@ -162,8 +162,8 @@ class UniverseSnapshotTests(unittest.TestCase):
             for index, date in enumerate(("20261201", "20261203")):
                 pd.DataFrame([{
                     "ins_code": str(100 + index),
-                    "snapshot_run_id": str(index + 1),
-                    "snapshot_created_at_utc": "2026-12-03T10:00:00+00:00",
+                    "snapshot_run_id": str(index),
+                    "snapshot_created_at_utc": f"{date[:4]}-{date[4:6]}-{date[6:]}T10:00:00+00:00",
                     "snapshot_session_date_tehran": date,
                     "snapshot_capture_type": "scheduled_after_close",
                 }]).to_csv(root / f"market-universe-{index}.csv", index=False)
@@ -202,7 +202,7 @@ class UniverseSnapshotTests(unittest.TestCase):
                 pd.DataFrame([{
                     "ins_code": str(100 + index),
                     "snapshot_run_id": str(index + 1),
-                    "snapshot_created_at_utc": date.isoformat() + "T10:00:00+00:00",
+                    "snapshot_created_at_utc": date.strftime("%Y-%m-%dT10:00:00+00:00"),
                     "snapshot_session_date_tehran": date.strftime("%Y%m%d"),
                     "snapshot_capture_type": "scheduled_after_close",
                 }]).to_csv(root / f"market-universe-{index}.csv", index=False)
