@@ -1821,3 +1821,12 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - Adds a deterministic test for primary connect timeouts, mirror DNS failure, and successful recovery on the second cycle.
 - PR regression run #50271438202 was observed queued at the time of this checkpoint. Do not mark the change tested/passed until the run completes and its result is inspected.
 - PR is draft and unmerged. Do not merge automatically. Next action: inspect run #50271438202, fix any test failures, and then review the PR diff before deciding whether to mark ready for review.
+
+
+### PR #107 validation update — 2026-12-18
+- Full GitHub Actions regression run #50271438202 completed successfully on PR head `edfc5d52ef43d9766ee364f816e97cada547c265`.
+- Exact pytest result from job log: **326 passed in 15.29s**; Python compile step also passed.
+- GitHub PR API reports `mergeable=true`, `mergeable_state=clean`; compare indicates the PR branch is one documentation-only main commit behind and two commits ahead. The code diff remains limited to the two intended files.
+- Keep PR #107 open and unmerged pending owner review; passing deterministic tests does not establish live TSETMC recovery. Next live scan must verify MarketWatch source, row counts, symbol coverage, and freshness before trusting reports.
+- Review note: PR #101's nested validation implementation keeps the outer test partition separate and derives its inner split from outer training rows only. It remains unmerged and needs its own regression run plus artifact-level review; do not tune against the failed outer holdout.
+- PR #102's OHLC close-range filter is a narrow data-quality correction with a targeted regression test; it also remains draft/unmerged pending its complete test run.
