@@ -201,7 +201,7 @@ class UniverseSnapshotTests(unittest.TestCase):
             for index, date in enumerate(dates):
                 pd.DataFrame([{
                     "ins_code": str(100 + index),
-                    "snapshot_run_id": str(index + 1),
+                    "snapshot_run_id": str(index),
                     "snapshot_created_at_utc": date.strftime("%Y-%m-%dT10:00:00+00:00"),
                     "snapshot_session_date_tehran": date.strftime("%Y%m%d"),
                     "snapshot_capture_type": "scheduled_after_close",
@@ -211,6 +211,7 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(audit["distinct_after_close_dates"], 60)
         self.assertGreaterEqual(audit["calendar_span_days"], 90)
         self.assertFalse(audit["point_in_time_backtest_performed"])
+        self.assertEqual(audit["valid_snapshot_files"], 60)
 
 
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
