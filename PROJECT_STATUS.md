@@ -2015,3 +2015,20 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - This remains deterministic validation only. Live TSETMC recovery and
   full-market coverage remain separate unresolved validation tasks.
   Keep all PRs unmerged without explicit owner approval.
+
+
+### PR #108 ticker sentinel normalization — pending latest-head CI
+- Code commit `305070fbe45103432de5ca24cc6405770cc3102a` now applies the
+  same null-like sentinel filter (`nan`, `none`, `null`, `<na>`, `nat`)
+  to ticker/symbol identity counting and duplicate-field normalization.
+  This prevents literal placeholder strings from inflating unique ticker counts.
+- Test commit `95677f4bd2b1bab535de8b8cef9432db43baf6a4` adds a regression
+  with one real ticker and five null-like placeholders; expected unique ticker
+  count is one.
+- The previous validated head `f072c324971c79833d48c1dd468a88fa39d70173`
+  passed compile and 330 tests in run `50285387398`. That run predates these
+  two latest commits and does not validate this new ticker test.
+- No Actions run or commit status was returned yet for current head
+  `95677f4bd2b1bab535de8b8cef9432db43baf6a4`; do not treat it as validated.
+- PR #108 remains open/draft/unmerged. Recheck latest-head CI before further
+  code edits or merge consideration. Main remains untouched.
