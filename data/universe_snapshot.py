@@ -118,19 +118,52 @@ def build_universe_snapshot(
     symbol_count = None
     if "symbol" in frame.columns:
         symbol_count = len(_normalized_values(frame["symbol"]))
+    company_identity_fields = ("company_id", "company_code", "company_isin")
+    available_company_fields = [
+        column for column in company_identity_fields if column in frame.columns
+    ]
+
+    def _identifier_mask(column: str) -> pd.Series:
+        values = frame[column].astype("string").str.strip()
+        return (
+            values.notna()
+            & values.ne("")
+            & values.str.lower().ne("nan")
+            & values.str.lower().ne("none")
+        )
+
+    # Prefer a complete identifier column. If none is complete, retain the
+    # best available field for diagnostics but never present its partial
+    # unique-value count as the total number of companies.
     company_id_column = next(
-        (column for column in ("company_id", "company_code", "company_isin")
-         if column in frame.columns and frame[column].notna().any()),
-        None,
+        (column for column in available_company_fields
+         if len(frame) and bool(_identifier_mask(column).all())),
+        next(
+            (column for column in available_company_fields
+             if bool(_identifier_mask(column).any())),
+            None,
+        ),
     )
-    company_identity_fields = {"company_id", "company_code", "company_isin"}
+    company_id_coverage_count = (
+        int(_identifier_mask(company_id_column).sum())
+        if company_id_column else 0
+    )
+    company_id_coverage_pct = (
+        round(100.0 * company_id_coverage_count / len(frame), 2)
+        if len(frame) else 0.0
+    )
     company_identity_conflict = any(
-        company_identity_fields.intersection(item["differing_fields"])
+        set(company_identity_fields).intersection(item["differing_fields"])
         for item in duplicate_identity_disagreements
+    )
+    company_identity_complete = (
+        bool(company_id_column)
+        and company_id_coverage_count == len(frame)
+        and len(frame) > 0
     )
     distinct_company_count = (
         len(_normalized_values(frame[company_id_column]))
-        if company_id_column and not company_identity_conflict else None
+        if company_identity_complete and not company_identity_conflict else None
     )
 
     audit = {
@@ -149,10 +182,14 @@ def build_universe_snapshot(
             "identity_conflict"
             if company_identity_conflict
             else "recognized_identifier_available"
+            if company_identity_complete
+            else "partial_identifier_coverage"
             if company_id_column
             else "unavailable_no_recognized_company_identifier"
         ),
         "company_identity_column": company_id_column,
+        "company_identity_rows_with_id": company_id_coverage_count,
+        "company_identity_coverage_pct": company_id_coverage_pct,
         "invalid_ins_code_rows_removed": int(invalid_ins_code_rows_removed),
         "duplicate_codes_removed": int(duplicate_codes_removed),
         "duplicate_identity_disagreement_groups": int(len(duplicate_identity_disagreements)),
@@ -162,7 +199,7 @@ def build_universe_snapshot(
         "identity_metric_note": (
             "insCode counts instruments; ticker symbols are not guaranteed to be "
             "one-to-one with companies. Company count is null unless a recognized company "
-            "identifier is supplied without conflicting duplicate identities."
+            "identifier is supplied for every instrument without conflicting duplicate identities."
         ),
     }
     return frame, audit
