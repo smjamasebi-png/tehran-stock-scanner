@@ -31,6 +31,17 @@ class UniverseValidationTests(unittest.TestCase):
         self.assertEqual(audit["input_rows"], 125)
         self.assertEqual(audit["usable_rows"], 123)
 
+    def test_prepare_history_excludes_close_outside_ohlc_range(self):
+        frame = self.make_history(125)
+        frame.loc[2, "close"] = frame.loc[2, "high"] + 1
+        frame.loc[3, "close"] = frame.loc[3, "low"] - 1
+        cleaned, audit = validation.prepare_validation_history(frame)
+        self.assertEqual(len(cleaned), 123)
+        self.assertEqual(audit["close_outside_high_low_rows"], 2)
+        self.assertTrue(
+            cleaned["close"].between(cleaned["low"], cleaned["high"]).all()
+        )
+
     def test_score_uses_only_causal_indicator_row_at_each_signal_date(self):
         history = self.make_history(150)
         indicator_frame = pd.DataFrame({"dummy": range(len(history))})
