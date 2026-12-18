@@ -59,66 +59,8 @@ jobs:
         timeout-minutes: 10
         run: python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
 
-      - name: Test TSETMC primary and mirror connections
-        run: |
-          python - <<'PY'
-          import json
-          import requests
-
-          endpoints = (
-              ("primary", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"),
-              ("mirror", "https://cdn10.tsetmc.com/api/ClosingPrice/GetMarketWatch"),
-          )
-          params = {
-              "market": 0,
-              "industrialGroup": "",
-              **{f"paperTypes[{i}]": i + 1 for i in range(9)},
-              "showTraded": "false",
-              "withBestLimits": "false",
-              "hEven": 0,
-              "RefID": 0,
-          }
-          headers = {
-              "User-Agent": "Mozilla/5.0",
-              "Accept": "application/json",
-              "Accept-Encoding": "identity",
-          }
-          valid_sources = []
-          for name, url in endpoints:
-              try:
-                  response = requests.get(
-                      url, params=params, headers=headers, timeout=(8, 12)
-                  )
-                  byte_count = len(response.content)
-                  response.raise_for_status()
-                  payload = response.json()
-                  rows = payload.get("marketwatch") if isinstance(payload, dict) else None
-                  valid = isinstance(rows, list) and len(rows) > 0
-                  print(
-                      f"TSETMC_PROBE source={name} status={response.status_code} "
-                      f"bytes={byte_count} marketwatch_rows={len(rows) if isinstance(rows, list) else 0} "
-                      f"valid={str(valid).lower()}",
-                      flush=True,
-                  )
-                  if valid:
-                      valid_sources.append(name)
-              except (requests.RequestException, ValueError, TypeError) as exc:
-                  print(
-                      f"TSETMC_PROBE source={name} valid=false "
-                      f"error={type(exc).__name__}: {exc}",
-                      flush=True,
-                  )
-          if valid_sources:
-              print("TSETMC_PROBE_RESULT=PASS sources=" + ",".join(valid_sources), flush=True)
-          else:
-              print(
-                  "::warning title=TSETMC connectivity::Both primary and mirror health probes failed validation; "
-                  "the scanner will continue and report its own endpoint diagnostics.",
-                  flush=True,
-              )
-              print("TSETMC_PROBE_RESULT=DEGRADED", flush=True)
-          PY
-
+      # The scanner owns bounded MarketWatch diagnostics and retries.
+      # Avoid a duplicate preflight request to the same two hosts on every run.
       # Restore the verified exact-insCode market-variant metadata cache.
       # Each run gets a unique key; restore-keys reuse the newest prior snapshot.
       - name: Restore market metadata cache
