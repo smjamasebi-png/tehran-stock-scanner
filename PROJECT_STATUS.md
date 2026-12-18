@@ -2271,3 +2271,46 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   evaluated as a transport fallback, not an independent price confirmation.
   No stale quote fallback; core scanner still fails closed and
   `entry_review_enabled=false` remains unchanged.
+
+
+### BrsApi policy clarification and integration gate — 2026-12-18
+- Rechecked the provider's own API landing page and key-request/terms page
+  directly. The provider explicitly says its live TSETMC feed is collected from
+  TSETMC; therefore BrsApi is a transport/cache intermediary, not an independent
+  quote source or independent validation source.
+- Official API guide says `type=1` contains shares in TSE/IFB, ETF funds,
+  and subscription rights. It does not establish a scanner-ready stock-only
+  universe. The returned `time` field is only a clock time (HH:MM:SS), with no
+  per-row calendar date in the documented schema. Current-session freshness
+  must therefore be independently established before accepting any quote.
+- Official sample endpoint is a large JSON array; examples include ordinary
+  shares, equity funds, fixed-income funds and gold funds. Rows expose `id`,
+  `isin`, `l18`, `l30`, `pc`, `pl`, `py`, `pf`, volume/value and order-book
+  fields, but no documented `yVal`. Use exact ID/ISIN crosswalk against the
+  verified scanner metadata and reject unresolved or ambiguous rows.
+- Official terms page expressly prohibits API proxy/CORS-proxy/third-party
+  intermediary services that hide the user's actual IP; prohibits use of free
+  APIs in Google Sheets, Cloudflare Workers, Supabase and similar platforms;
+  limits a standard key to 300 requests per five minutes and at least 300ms
+  between request starts; and makes keys personal/non-transferable. The terms
+  do not explicitly name GitHub Actions. Direct GitHub-hosted runner requests
+  are not a proxy in our proposed design, but provider confirmation is still
+  required because the cloud-hosting clause is broad/ambiguous.
+- The provider's public docs display an example key in the URL. It is a
+  documentation example and must never be copied into scanner code or used for
+  testing. No key was accessed, copied, stored, or requested.
+- Before integration, ask provider support in writing whether a personal free
+  key may be used directly from a public GitHub Actions workflow, whether the
+  key may be stored as an encrypted GitHub Actions Secret, and whether the
+  user's intended low-frequency scanner schedule is within the free quota.
+  If permission is not explicit, do not integrate. If allowed, request one
+  AllSymbols snapshot per scan, no per-symbol polling, respect 300ms spacing,
+  and validate response shape, identity, freshness, price semantics and
+  coverage before any fallback can be enabled.
+- GitHub documents that standard hosted runners have public internet access by
+  default, but outbound network policy and IP assignment can vary; eligible
+  Linux runners can use multi-cloud compute pools. Do not treat successful
+  access to one external host as proof all Iranian endpoints should be reachable.
+- Current integration gate remains closed: no key, no provider permission,
+  no alternate adapter in production, no stale-price substitution, and
+  `entry_review_enabled=false`.
