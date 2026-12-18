@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from data.universe_snapshot import build_universe_snapshot
+from data.universe_snapshot import audit_universe_history_archive, build_universe_snapshot
 
 
 class UniverseSnapshotTests(unittest.TestCase):
@@ -153,6 +153,63 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(audit["company_identity_status"], "partial_identifier_coverage")
         self.assertEqual(audit["company_identity_rows_with_id"], 2)
         self.assertAlmostEqual(audit["company_identity_coverage_pct"], 28.57)
+
+    def test_archive_audit_fails_closed_when_history_is_too_short(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for index, date in enumerate(("20261201", "20261203")):
+                pd.DataFrame([{
+                    "ins_code": str(100 + index),
+                    "snapshot_run_id": str(index + 1),
+                    "snapshot_created_at_utc": "2026-12-03T10:00:00+00:00",
+                    "snapshot_session_date_tehran": date,
+                    "snapshot_capture_type": "scheduled_after_close",
+                }]).to_csv(root / f"market-universe-{index}.csv", index=False)
+            audit = audit_universe_history_archive(root)
+        self.assertEqual(audit["status"], "not_ready")
+        self.assertIn("insufficient_distinct_after_close_dates", audit["failure_reasons"])
+        self.assertIn("insufficient_calendar_span", audit["failure_reasons"])
+        self.assertFalse(audit["point_in_time_backtest_performed"])
+
+    def test_archive_audit_requires_scheduled_provenance_and_unique_codes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pd.DataFrame([
+                {
+                    "ins_code": "100", "snapshot_run_id": "1",
+                    "snapshot_created_at_utc": "2026-12-03T10:00:00+00:00",
+                    "snapshot_session_date_tehran": "20261203",
+                    "snapshot_capture_type": "manual_dispatch",
+                },
+                {
+                    "ins_code": "100", "snapshot_run_id": "1",
+                    "snapshot_created_at_utc": "2026-12-03T10:00:00+00:00",
+                    "snapshot_session_date_tehran": "20261203",
+                    "snapshot_capture_type": "manual_dispatch",
+                },
+            ]).to_csv(root / "market-universe-1.csv", index=False)
+            audit = audit_universe_history_archive(root)
+        self.assertEqual(audit["invalid_snapshot_files"], 1)
+        self.assertIn("invalid_snapshot_provenance_or_identity", audit["failure_reasons"])
+
+    def test_archive_audit_marks_sufficient_scheduled_history_ready_for_reconstruction(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dates = pd.date_range("2026-01-01", periods=60, freq="2D")
+            for index, date in enumerate(dates):
+                pd.DataFrame([{
+                    "ins_code": str(100 + index),
+                    "snapshot_run_id": str(index + 1),
+                    "snapshot_created_at_utc": date.isoformat() + "T10:00:00+00:00",
+                    "snapshot_session_date_tehran": date.strftime("%Y%m%d"),
+                    "snapshot_capture_type": "scheduled_after_close",
+                }]).to_csv(root / f"market-universe-{index}.csv", index=False)
+            audit = audit_universe_history_archive(root)
+        self.assertEqual(audit["status"], "ready_for_point_in_time_reconstruction")
+        self.assertEqual(audit["distinct_after_close_dates"], 60)
+        self.assertGreaterEqual(audit["calendar_span_days"], 90)
+        self.assertFalse(audit["point_in_time_backtest_performed"])
+
 
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
         snapshot, audit = build_universe_snapshot(
