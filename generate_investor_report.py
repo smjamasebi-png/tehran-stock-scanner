@@ -80,11 +80,47 @@ def generate_report(report_dir: str | Path = "reports", history_fetcher: Callabl
 
     pack = generate_investor_pack(candidates, history_cache, root)
     pdf = generate_investor_pdf(root)
+
+    candidate_count = len(candidates)
+    histories_recovered = len(history_cache)
+    charts_expected = int(pack.get("charts_expected", candidate_count) or 0)
+    charts_generated = int(pack.get("charts_generated", 0) or 0)
+    charts_validated = int(pack.get("charts_validated", 0) or 0)
+    charts_missing = int(pack.get("charts_missing", 0) or 0)
+    charts_failed = int(pack.get("charts_failed", 0) or 0)
+    pdf_cards = int(pdf.get("candidate_cards", 0) or 0)
+
+    # A non-empty PDF is not sufficient: a report with missing histories,
+    # absent/invalid charts, missing candidate cards, or an unreadable
+    # fallback font must never be published as the latest investor report.
+    report_complete = (
+        candidate_count > 0
+        and histories_recovered == candidate_count
+        and not errors
+        and charts_expected == candidate_count
+        and charts_generated == candidate_count
+        and charts_validated == candidate_count
+        and charts_missing == 0
+        and charts_failed == 0
+        and pdf.get("pdf_exists") is True
+        and pdf_cards == candidate_count
+        and pdf.get("rtl_shaping") is True
+    )
+    status = "success" if report_complete else ("partial" if pdf.get("pdf_exists") else "failed")
     result = {
-        "status": "success" if pdf.get("pdf_exists") else "failed",
+        "status": status,
+        "report_complete": report_complete,
         "source_scan_summary": str(summary_path),
-        "candidate_count": len(candidates),
-        "histories_recovered": len(history_cache),
+        "candidate_count": candidate_count,
+        "histories_recovered": histories_recovered,
+        "history_coverage_pct": round(100.0 * histories_recovered / candidate_count, 2) if candidate_count else 0.0,
+        "charts_expected": charts_expected,
+        "charts_generated": charts_generated,
+        "charts_validated": charts_validated,
+        "charts_missing": charts_missing,
+        "charts_failed": charts_failed,
+        "pdf_candidate_cards": pdf_cards,
+        "pdf_rtl_shaping": bool(pdf.get("rtl_shaping")),
         "history_errors": errors,
         "investor_pack": pack,
         "pdf_report": pdf,
@@ -94,7 +130,13 @@ def generate_report(report_dir: str | Path = "reports", history_fetcher: Callabl
         encoding="utf-8",
     )
     if result["status"] != "success":
-        raise RuntimeError("Investor PDF was not created; see investor_report_job.json")
+        raise RuntimeError(
+            "Investor report is incomplete "
+            f"(status={result['status']}, histories={histories_recovered}/{candidate_count}, "
+            f"charts_validated={charts_validated}/{candidate_count}, "
+            f"pdf_cards={pdf_cards}/{candidate_count}, rtl_shaping={pdf.get('rtl_shaping')}); "
+            "partial artifacts were retained for diagnosis in investor_report_job.json"
+        )
     print("INVESTOR_REPORT_JOB_RESULT=" + json.dumps({
         "status": result["status"],
         "candidate_count": len(candidates),
