@@ -1970,3 +1970,25 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - This latest result supersedes earlier 327/328-test results. The subsequent
   status-document update itself requires its own CI check; PR remains draft
   and unmerged.
+
+
+### PR #108 null-like identifier sentinel hardening — 2026-12-18
+- Hardened recognized company-ID validation so string sentinels
+  `nan`, `none`, `null`, `<NA>`, and `NaT` are not counted as real IDs.
+- Added regression test `test_null_like_company_identifier_sentinels_do_not_count_as_ids`:
+  two real identifiers plus two null-like sentinels must produce 50% identifier
+  coverage, a null distinct-company count, and
+  `partial_identifier_coverage`.
+- Latest code/test head: `c83e71e4be6beea301de2bf52ae380fc11bcedae`.
+- PR regression run #50273706961 completed successfully:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50273706961
+  Python compilation passed; complete deterministic suite: **330 passed in
+  14.93s**. This supersedes the earlier 329-test result for PR #108.
+- This remains deterministic validation only. It does not prove a live
+  TSETMC recovery, complete exchange coverage, or the number of independent
+  listed companies. PR #108 remains draft/open/unmerged; do not merge without
+  explicit user approval.
+- Next: inspect the PR diff and current head metadata; then verify the next
+  documentation-only CI checkpoint. On the next Tehran trading session,
+  inspect a real main-branch MarketWatch run rather than dispatching a scan
+  on a market holiday.
