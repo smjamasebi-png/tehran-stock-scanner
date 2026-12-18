@@ -21,8 +21,14 @@ PRICE_COLUMNS = ("open", "high", "low", "last", "close")
 def apply_inferred_price_adjustments(
     history: pd.DataFrame,
     corporate_events: dict | None = None,
+    *,
+    as_of_date: int | str | None = None,
 ) -> tuple[pd.DataFrame, dict]:
-    """Apply TSETMC event ratios plus a clearly labelled reference-price fallback.
+    """Apply event adjustments using only observations and events known by an optional cutoff.
+
+    When as_of_date is supplied, history is truncated to that session and
+    provider events after that session are excluded. This is a safe primitive
+    for point-in-time predictors; callers must explicitly pass the cutoff.
 
     PriceAdjustList supplies pClosing/pClosingNotAdjusted ratios (dividend and
     other price-adjustment records); share-change events supply old/new share
@@ -36,6 +42,23 @@ def apply_inferred_price_adjustments(
         }
 
     data = history.copy().sort_values("date").reset_index(drop=True)
+    cutoff = None
+    if as_of_date is not None:
+        try:
+            cutoff = int(as_of_date)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("as_of_date must be a positive YYYYMMDD integer") from exc
+        if cutoff <= 0:
+            raise ValueError("as_of_date must be a positive YYYYMMDD integer")
+        numeric_dates = pd.to_numeric(data["date"], errors="coerce")
+        data = data.loc[numeric_dates.le(cutoff)].copy().reset_index(drop=True)
+        if data.empty:
+            return data, {
+                "status": "unavailable_as_of_cutoff",
+                "as_of_date": cutoff,
+                "events": [],
+                "event_count": 0,
+            }
     for col in PRICE_COLUMNS:
         if col in data.columns:
             data[f"raw_{col}"] = pd.to_numeric(data[col], errors="coerce")
@@ -58,6 +81,8 @@ def apply_inferred_price_adjustments(
     for row in price_rows:
         try:
             event_date = int(row.get("dEven"))
+            if cutoff is not None and event_date > cutoff:
+                continue
             adjusted = as_positive(row.get("pClosing"))
             unadjusted = as_positive(row.get("pClosingNotAdjusted"))
             ratio = adjusted / unadjusted if adjusted and unadjusted else None
@@ -76,6 +101,8 @@ def apply_inferred_price_adjustments(
     for row in share_rows:
         try:
             event_date = int(row.get("dEven"))
+            if cutoff is not None and event_date > cutoff:
+                continue
             old_shares = as_positive(row.get("numberOfShareOld"))
             new_shares = as_positive(row.get("numberOfShareNew"))
             ratio = old_shares / new_shares if old_shares and new_shares else None
@@ -118,6 +145,8 @@ def apply_inferred_price_adjustments(
             if abs(ratio - 1.0) <= 0.005 or ratio < 0.2 or ratio > 5.0:
                 continue
             event_date = int(data.loc[index, "date"])
+            if cutoff is not None and event_date > cutoff:
+                continue
             official_event_dates = {int(event["date"]) for event in applied_events}
             if any(abs(event_date - source_date) <= 7 for source_date in official_event_dates):
                 continue
@@ -189,6 +218,8 @@ def apply_inferred_price_adjustments(
 
     return data, {
         "status": status,
+        "as_of_date": cutoff,
+        "temporal_scope": "history_and_events_truncated_to_as_of_date" if cutoff is not None else "full_supplied_history_and_event_bundle",
         "price_adjustment_events": len(price_dates),
         "share_change_events": sum(event["source"] == "tsetmc_share_change" for event in applied_events),
         "inferred_reference_breaks": len(inferred_events),
