@@ -42,7 +42,7 @@ def prepare_validation_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         data[column] = pd.to_numeric(data[column], errors="coerce")
     input_rows = int(len(data))
     data = data.dropna(subset=list(REQUIRED_HISTORY_COLUMNS))
-    data = data[
+    structurally_valid = data[
         (data["date"] > 0)
         & (data["open"] > 0)
         & (data["high"] > 0)
@@ -51,8 +51,15 @@ def prepare_validation_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         & (data["volume"] > 0)
         & (data["high"] >= data["low"])
         & data["open"].between(data["low"], data["high"])
-    ]
-    close_outside_range = int((~data["close"].between(data["low"], data["high"])).sum())
+    ].copy()
+    # A valid OHLC candle must contain its close as well as its open.
+    # Previously close-out-of-range rows were counted but still retained,
+    # allowing malformed provider bars into indicators and forward returns.
+    close_in_range = structurally_valid["close"].between(
+        structurally_valid["low"], structurally_valid["high"]
+    )
+    close_outside_range = int((~close_in_range).sum())
+    data = structurally_valid.loc[close_in_range].copy()
     data = (
         data.sort_values("date")
         .drop_duplicates("date", keep="last")
