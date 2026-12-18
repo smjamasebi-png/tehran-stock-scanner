@@ -1874,9 +1874,9 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   - report duplicate identity disagreement groups and a bounded sample of
     fields that disagree;
   - report ticker-symbol count separately;
-  - report distinct company count only when a verified company identifier is
-    explicitly present; otherwise keep it null with an explicit unavailable
-    status;
+  - report distinct company count only when a recognized company-identifier
+    field is explicitly present and duplicate identities do not conflict;
+    otherwise keep it null with an explicit unavailable/conflict status;
   - add regression tests for conflicting duplicate identities and metric
     separation.
 - Commits on the branch:
@@ -1902,3 +1902,18 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
    codes, ticker symbols, and distinct companies as separate measures.
 5. Keep `entry_review_enabled=false` until a new untouched future holdout
    and point-in-time universe validation pass.
+
+
+### PR #108 follow-up terminology and test hardening
+- First complete regression run for PR #108 passed: compile succeeded and
+  **327 tests passed in 18.31s** (run `50272171238`).
+- Review found the phrase "verified company identifier" overstated what the
+  function can establish from an input column. Updated audit wording to
+  `recognized_identifier_available` / `unavailable_no_recognized_company_identifier`;
+  a company count remains null when duplicate instrument rows disagree on a
+  company identifier.
+- Added a positive regression case: three instrument codes sharing two
+  recognized company IDs must report 3 instruments and 2 distinct companies.
+- New branch head now includes these follow-up commits and requires a fresh
+  complete regression run; the earlier 327-pass run does not cover the newest
+  head. PR remains draft and unmerged.
