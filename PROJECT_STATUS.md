@@ -1757,3 +1757,55 @@ regression workflow completed successfully.
      point-in-time universe test pass.
   4. Continue market-universe reconciliation independently; identical
      MarketWatch filters are not proof of full-market coverage.
+
+
+## Continuity checkpoint — 2026-12-18 (verified from GitHub)
+
+This checkpoint supersedes earlier "latest state" statements where they conflict.
+
+### Current repository and latest main commit
+- Repository: `smjamasebi-png/tehran-stock-scanner` (public); GitHub connection verified with admin/push permission.
+- Default branch: `main`.
+- Latest main HEAD: `e5f2e17da768f578351a6ed86155bcc0d44c7d65`
+  — `Bound TSETMC market and history request retries` (2026-12-17 18:45 UTC).
+- The commit bounds MarketWatch requests to two direct attempts per host with 5s connect / 12s read timeouts, disables nested adapter retries for these requests, handles connect/read timeouts, bounds daily-history attempts, and pins workflow actions to reviewed SHAs.
+- PR regression workflow run `50129906924` on this commit succeeded. This verifies the regression suite, not a successful live scan.
+
+### Latest production scanner run — verified failure
+- Run #50129907100:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50129907100
+- Tested main commit: `e5f2e17da768f578351a6ed86155bcc0d44c7d65`.
+- Dependency installation and the separate primary/mirror connectivity probe succeeded.
+- The actual scanner later failed at `get_market_watch(instrument_types=None)`: the primary `cdn.tsetmc.com` had two connection timeouts; the mirror `cdn10.tsetmc.com` failed DNS resolution. The scanner correctly failed closed before generating candidate reports; it did not use stale prices or issue unsupported signals.
+- Scanner job ID: `154576358266`. Runner had about 14 GiB available memory and 87 GiB disk available at start; this failure is not evidence of memory exhaustion or the historical native crash.
+- The independent universe-validation and optional report/backtest dispatches were skipped because the core scan failed.
+- Therefore, the latest verified successful full production scan remains the Dec 14 scan #167 recorded above. Do not describe the Dec 17 run as successful.
+
+### Latest diagnostic-branch run — do not confuse with production
+- Full market scanner diagnostic run #50251544161 (Dec 18):
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50251544161
+- Branch: `feature/investor-ready-multihorizon-report`, head `769b308009b3ed1faf2b7b3ab29d65a7caabdb58`.
+- Full test suite passed; the separate TSETMC probe failed at the primary host and the scanner step was skipped.
+- Indicator regression run #50251544243 on that branch succeeded.
+- This branch is substantially diverged from main (compare reports 206 commits ahead and 261 behind; merge base `3489ea404540bda1429f2dfefc7a09c12c1f5d32`). Its old diagnostic workflow/code must not be merged wholesale into main. Main already contains the newer bounded-retry implementation.
+
+### Current open PRs observed
+- PR #106 `fix/backtest-network-circuit-breaker`: open, draft, optional backtest only; stops an optional walk-forward run after repeated transport failures and preserves explicitly partial outputs. It does not repair the live scanner's MarketWatch outage. Review tests before any merge.
+- PR #102: excludes malformed close-outside-range OHLC bars from validation.
+- PR #101: nested training-only validation for score research; outer holdout must remain untouched.
+- PR #54: first-stage leveraged ETF options scanner foundation. This is secondary and must not delay or interfere with the Tehran stock scanner.
+- PRs #48, #47, #45, #44, #4, and #1 also remain open. Do not merge experimental PRs without explicit user approval; preserve PR #1 open/unmerged.
+
+### Outstanding research and safety gates
+- Market coverage is still unresolved. The Dec 14 checkpoint reports 650 exact instrument codes (360 regular common-stock rows + 290 special-market variants) and explicitly does not establish coverage of approximately 700 distinct listed companies. Continue independent reconciliation against authoritative exchange/market listings; identical MarketWatch filter payloads are not proof of completeness.
+- The Dec 14 chronological holdout failed directional score governance. Keep `entry_review_enabled=false`; do not reverse score direction or tune weights against the failed outer holdout. Use training-only nested temporal validation and require a new untouched future holdout before reconsidering entry approval.
+- The user-approved fund scope remains equity, leveraged, and saffron funds only, with the user's explicit exclusions and symbol/insCode verification. Do not spend disproportionate time on block/cancellation research.
+- Preserve the manual workflow trigger, twice-daily Sat–Wed schedule, non-overlap concurrency, 30-minute scanner-step cap, zero-cost constraint, and independent optional backtest/report workflows.
+
+### Next actions (priority order)
+1. On the next appropriate trading-day run, verify the live main-branch scan end-to-end. If TSETMC is unavailable again, inspect source-specific logs and assess a short, strictly bounded retry cycle across primary/mirror; never substitute stale MarketWatch prices for live signals.
+2. Continue the independent full-market coverage audit and report instrument IDs separately from distinct companies and special-market variants.
+3. Review PR #101's training-only validation methodology without touching the outer holdout; preserve the entry gate until independent validation passes.
+4. Review PR #102 and PR #106 on their own merits and test results; do not merge without the user's approval.
+5. Keep options work isolated and secondary.
+6. Update this checkpoint with the next exact main commit, workflow run, conclusion, and artifact IDs after verification.
