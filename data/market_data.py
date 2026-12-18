@@ -105,72 +105,105 @@ def get_market_watch(instrument_types=(300,)):
         "RefID": 0,
     }
 
-    # Try the primary CDN first, then its documented mirror. A mirror is
-    # accepted only when it returns a non-empty, structurally valid MarketWatch.
-    # A successful lightweight health probe does not guarantee that this larger
-    # payload will finish downloading. Retry one stalled/read-timeout response
-    # on the same host before failing over, with a strict attempt bound.
+    # Try the primary CDN first, then its documented mirror. A successful
+    # lightweight health probe does not guarantee that the larger MarketWatch
+    # payload will finish downloading. Each host gets at most two direct
+    # attempts per cycle; after both hosts fail transiently, allow one short
+    # second cycle to recover from a brief provider/network interruption.
     rows = None
     marketwatch_source = None
     last_error = None
-    for source_name, base_url in (
+    sources = (
         ("cdn.tsetmc.com", BASE_URL),
         ("cdn10.tsetmc.com", MIRROR_BASE_URL),
-    ):
-        url = f"{base_url}/ClosingPrice/GetMarketWatch"
-        source_error = None
-        for attempt in range(2):
-            try:
-                response = _http_get(
-                    url, params=params, timeout=(5, 12),
-                    endpoint=f"market_watch_{source_name}", no_retry=True,
-                )
-                response.raise_for_status()
-                payload = response.json()
-                candidate_rows = payload.get("marketwatch", []) if isinstance(payload, dict) else []
-                if not candidate_rows:
-                    raise ValueError(f"{source_name} returned an empty MarketWatch.")
-                rows = candidate_rows
-                marketwatch_source = source_name
-                break
-            except (requests.RequestException, ValueError, TypeError) as exc:
-                source_error = exc
-                is_transient_timeout = (
-                    isinstance(exc, (requests.ReadTimeout, requests.ConnectTimeout))
-                    or "readtimeout" in str(exc).lower()
-                    or "read timed out" in str(exc).lower()
-                    or "connecttimeout" in str(exc).lower()
-                    or "connection timed out" in str(exc).lower()
-                )
-                if attempt == 0 and is_transient_timeout:
-                    print(
-                        "MARKETWATCH_RETRY: "
-                        + json.dumps({
-                            "source": source_name,
-                            "reason": "transient_connect_or_read_timeout",
-                            "next_attempt": 2,
-                        }, ensure_ascii=False),
-                        flush=True,
+    )
+    for cycle in range(2):
+        cycle_had_transient_failure = False
+        for source_name, base_url in sources:
+            url = f"{base_url}/ClosingPrice/GetMarketWatch"
+            source_error = None
+            for attempt in range(2):
+                try:
+                    response = _http_get(
+                        url, params=params, timeout=(5, 12),
+                        endpoint=f"market_watch_{source_name}", no_retry=True,
                     )
-                    time.sleep(1.0)
-                    continue
+                    response.raise_for_status()
+                    payload = response.json()
+                    candidate_rows = payload.get("marketwatch", []) if isinstance(payload, dict) else []
+                    if not candidate_rows:
+                        raise ValueError(f"{source_name} returned an empty MarketWatch.")
+                    rows = candidate_rows
+                    marketwatch_source = source_name
+                    break
+                except (requests.RequestException, ValueError, TypeError) as exc:
+                    source_error = exc
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    is_transient = (
+                        status in {429, 500, 502, 503, 504}
+                        or isinstance(exc, (requests.Timeout, requests.ConnectionError))
+                        or "readtimeout" in str(exc).lower()
+                        or "read timed out" in str(exc).lower()
+                        or "connecttimeout" in str(exc).lower()
+                        or "connection timed out" in str(exc).lower()
+                    )
+                    cycle_had_transient_failure = cycle_had_transient_failure or is_transient
+                    is_timeout = (
+                        isinstance(exc, (requests.ReadTimeout, requests.ConnectTimeout))
+                        or "readtimeout" in str(exc).lower()
+                        or "read timed out" in str(exc).lower()
+                        or "connecttimeout" in str(exc).lower()
+                        or "connection timed out" in str(exc).lower()
+                    )
+                    if attempt == 0 and is_timeout:
+                        print(
+                            "MARKETWATCH_RETRY: "
+                            + json.dumps({
+                                "source": source_name,
+                                "reason": "transient_connect_or_read_timeout",
+                                "next_attempt": 2,
+                                "cycle": cycle + 1,
+                            }, ensure_ascii=False),
+                            flush=True,
+                        )
+                        time.sleep(1.0)
+                        continue
+                    break
+            if rows:
                 break
+            if source_error is not None:
+                last_error = source_error
+                print(
+                    "MARKETWATCH_SOURCE_FAILED: "
+                    + json.dumps({
+                        "source": source_name,
+                        "cycle": cycle + 1,
+                        "error": f"{type(source_error).__name__}: {source_error}",
+                    }, ensure_ascii=False),
+                    flush=True,
+                )
         if rows:
             break
-        if source_error is not None:
-            last_error = source_error
+        if cycle == 0 and cycle_had_transient_failure:
             print(
-                "MARKETWATCH_SOURCE_FAILED: "
-                + json.dumps({"source": source_name, "error": f"{type(source_error).__name__}: {source_error}"},
-                             ensure_ascii=False),
+                "MARKETWATCH_FAILOVER_CYCLE_RETRY: "
+                + json.dumps({
+                    "reason": "both_sources_unavailable_or_transiently_failed",
+                    "next_cycle": 2,
+                    "delay_seconds": 5,
+                    "max_cycles": 2,
+                }, ensure_ascii=False),
                 flush=True,
             )
+            time.sleep(5.0)
+            continue
+        break
 
     if not rows:
         raise RuntimeError(
             "Both TSETMC MarketWatch sources failed or returned empty data; "
-            "each source was limited to two direct attempts with a 5s connect / 12s read timeout "
-            "and no nested adapter retries; "
+            "at most two bounded source cycles were allowed, with two direct attempts "
+            "per host, 5s connect / 12s read timeouts, and no nested adapter retries; "
             f"last_error={type(last_error).__name__}: {last_error}"
         )
 
