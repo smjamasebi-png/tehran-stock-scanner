@@ -256,6 +256,22 @@ jobs:
           name: tehran-stock-screener-reports
           path: reports/
 
+      - name: Download archived point-in-time universe snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p reports/universe_history
+          snapshot_year="$(TZ=Asia/Tehran date +%Y)"
+          snapshot_tag="universe-history-${snapshot_year}"
+          if gh release view "${snapshot_tag}" >/dev/null 2>&1; then
+            gh release download "${snapshot_tag}" --dir reports/universe_history --pattern 'market-universe-*.csv'
+            echo "POINT_IN_TIME_ARCHIVE_DOWNLOAD=SUCCESS"
+          else
+            echo "POINT_IN_TIME_ARCHIVE_DOWNLOAD=UNAVAILABLE tag=${snapshot_tag}"
+          fi
+
       - name: Validate technical score across all current regular common stocks
         timeout-minutes: 40
         run: python -u -X faulthandler run_universe_validation.py --lookback 500 --min-history 120 --cost-bps 100
