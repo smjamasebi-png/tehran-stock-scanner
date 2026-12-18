@@ -1917,3 +1917,40 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - New branch head now includes these follow-up commits and requires a fresh
   complete regression run; the earlier 327-pass run does not cover the newest
   head. PR remains draft and unmerged.
+
+
+### Historical universe-count reconciliation — 2026-12-18
+- Reviewed actual successful scanner job logs for runs `49271738901` (14 Dec,
+  after close), `49523824336` (15 Dec, after close), and `49753192453`
+  (16 Dec, intraday).
+- Observed counts:
+  - 14 Dec: 650 yVal=300 instrument rows = 360 regular common stocks +
+    290 special variants (282 compensation variants and 8 odd-lot variants).
+  - 15 Dec: 639 yVal=300 instrument rows = 364 regular common stocks +
+    275 special variants (269 compensation variants and 6 odd-lot variants).
+  - 16 Dec intraday: 374 yVal=300 instrument rows = 365 regular common stocks
+    + 9 special variants (all 9 odd-lot variants).
+- Important correction: the intraday reduction is in special trading
+  variants, not in the regular common-stock scoring universe. The number of
+  regular common stocks queued for scoring remained stable at 360–365 across
+  these three runs. Therefore the 16 Dec run is not evidence that 265 regular
+  shares were omitted; it is evidence that intraday MarketWatch may not expose
+  all special/compensation variants. The special-variant audit is
+  time-dependent and should not be used as a proxy for independent company
+  coverage.
+- The previous shorthand of "650 companies" is not justified: 650 was an
+  instrument-code count, much of it special trading variants. Available
+  historical rows do not include a verified issuer/company identifier, so
+  distinct legal-company coverage remains unproven. Do not claim ~700
+  independent companies from the instrument count.
+- No arbitrary universe hard-stop threshold was added: the observed regular
+  scoring universe is stable, and a threshold based on total yVal=300 rows
+  would incorrectly reject a valid intraday scan because special variants
+  are not part of regular-stock scoring.
+
+### PR #108 latest validation
+- Latest head: `3471458d2b23cd4869f0d3e894cb6b7955cd58cf`.
+- Full PR regression run `50272630551` passed: compile succeeded and
+  **328 tests passed in 20.20s**.
+- This is deterministic code/test validation, not live TSETMC coverage proof.
+- PR #108 remains draft/open/unmerged pending explicit user approval.
