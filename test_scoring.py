@@ -124,6 +124,34 @@ def test_pullback_quality_is_bounded_before_family_aggregation():
     assert 0.0 <= result["family_scores"]["trend"]["score"] <= 100.0
 
 
+def test_component_coverage_is_weighted_by_actual_available_evidence():
+    row = bullish_row()
+    for column in ("close", "SMA_20", "SMA_50", "EMA_12", "EMA_26"):
+        row.loc[0, column] = float("nan")
+    result = score_latest_signal(row)
+    expected_trend_coverage = 2 / 7
+    assert result["family_scores"]["trend"]["coverage_fraction"] == round(expected_trend_coverage, 4)
+    assert result["available_points"] < 100
+    assert result["score_coverage_pct"] == result["available_points"]
+    assert result["ready"] is False
+
+
+def test_missing_core_family_evidence_fails_closed_even_when_other_families_are_complete():
+    row = bullish_row()
+    for column in (
+        "close", "SMA_20", "SMA_50", "EMA_12", "EMA_26",
+        "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW", "ICHIMOKU_TENKAN",
+        "ICHIMOKU_KIJUN", "SUPERTREND_DIRECTION", "SAR_DIRECTION",
+        "ANCHORED_VWAP_60L", "PULLBACK_QUALITY",
+    ):
+        row.loc[0, column] = float("nan")
+    result = score_latest_signal(row)
+    assert result["available_points"] >= 60
+    assert result["core_family_coverage_passed"] is False
+    assert result["ready"] is False
+    assert result["score"] is None
+
+
 def test_volume_average_uses_twenty_sessions():
     frame = pd.DataFrame({"volume": range(1, 26)})
     result = add_volume_average(frame)
