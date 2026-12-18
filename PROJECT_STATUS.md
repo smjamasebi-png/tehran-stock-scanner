@@ -1,6 +1,6 @@
 # Tehran Stock Scanner — Project Status
 
-Last updated: 2026-12-01 (UTC)
+Last updated: 2026-12-18 (UTC; see latest chronological checkpoint at end of file)
 Repository: https://github.com/smjamasebi-png/tehran-stock-scanner
 
 This file is the handoff record for continuing work across ChatGPT conversations.
