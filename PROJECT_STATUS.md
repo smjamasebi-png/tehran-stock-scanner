@@ -1809,3 +1809,15 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 4. Review PR #102 and PR #106 on their own merits and test results; do not merge without the user's approval.
 5. Keep options work isolated and secondary.
 6. Update this checkpoint with the next exact main commit, workflow run, conclusion, and artifact IDs after verification.
+
+
+### Follow-up work started — PR #107 (2026-12-18)
+- Created draft PR #107:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/107
+- Branch: `fix/marketwatch-bounded-failover-retry`; head commit:
+  `edfc5d52ef43d9766ee364f816e97cada547c265`.
+- Changes are limited to `data/market_data.py` and `test_market_data_unit.py`.
+- Adds exactly one additional bounded primary/mirror retry cycle only after transient transport/provider failures. Existing 5s connect / 12s read timeouts, two attempts per host per cycle, no nested adapter retries, and fail-closed behavior are preserved. Malformed/empty payloads do not trigger a network retry cycle.
+- Adds a deterministic test for primary connect timeouts, mirror DNS failure, and successful recovery on the second cycle.
+- PR regression run #50271438202 was observed queued at the time of this checkpoint. Do not mark the change tested/passed until the run completes and its result is inspected.
+- PR is draft and unmerged. Do not merge automatically. Next action: inspect run #50271438202, fix any test failures, and then review the PR diff before deciding whether to mark ready for review.
