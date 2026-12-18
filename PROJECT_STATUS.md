@@ -1992,3 +1992,23 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   documentation-only CI checkpoint. On the next Tehran trading session,
   inspect a real main-branch MarketWatch run rather than dispatching a scan
   on a market holiday.
+
+
+### PR #108 expanded sentinel regression — pending CI
+- Follow-up test-only commit: `f8a83d02c29f95197f0b5d65607867fb3ce01096`.
+- Expanded `test_null_like_company_identifier_sentinels_do_not_count_as_ids`
+  to cover all five spellings handled by the code: `null`, `<NA>`,
+  `NaN`, `None`, and `NaT`. With two real IDs among seven rows, expected
+  coverage is 28.57%, and distinct-company count remains null.
+- The previous head `c83e71e4be6beea301de2bf52ae380fc11bcedae` passed
+  compile and 330 tests in run `50273706961`; that result does not cover this
+  expanded test-only commit.
+- As of this checkpoint, no Actions run or commit status was returned for
+  `f8a83d02c29f95197f0b5d65607867fb3ce01096`. PR #108 metadata confirms
+  head SHA `f8a83d02c29f95197f0b5d65607867fb3ce01096`, open, draft,
+  unmerged, and mergeable. Its description was corrected to state the
+  330-test result applies to the previous code head and the expanded test
+  remains pending.
+- Next: recheck the PR head's Actions result before any further code edits.
+  Keep all PRs unmerged. Live TSETMC recovery and full-market coverage remain
+  separate unresolved validation tasks.
