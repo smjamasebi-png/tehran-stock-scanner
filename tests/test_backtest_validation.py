@@ -4,9 +4,9 @@ import pandas as pd
 from data.backtest_validation import chronological_holdout_validation
 
 
-def trade_rows():
+def trade_rows(days=20):
     rows = []
-    for day in range(1, 21):
+    for day in range(1, days + 1):
         for symbol, offset in (("AAA", 0.1), ("BBB", -0.1)):
             rows.append({
                 "signal_date": 20260000 + day,
@@ -37,6 +37,19 @@ class ChronologicalHoldoutValidationTests(unittest.TestCase):
             audit["embargo_rule"],
             "training exit_date must be strictly earlier than first test signal_date",
         )
+
+    def test_nested_validation_uses_only_outer_training_period_with_embargo(self):
+        result = chronological_holdout_validation(trade_rows(days=60), test_fraction=0.30)
+        nested = result["audit"]["nested_training_validation"]
+        self.assertEqual(nested["status"], "completed")
+        self.assertTrue(nested["embargo_verified"])
+        self.assertTrue(nested["validation_is_subset_of_outer_train"])
+        self.assertLess(nested["max_fit_exit_date"], nested["min_validation_signal_date"])
+        self.assertLess(nested["max_validation_signal_date"], result["audit"]["split_signal_date"])
+        partitions = {row["partition"] for row in result["summary"]}
+        self.assertIn("train_fit", partitions)
+        self.assertIn("train_validation", partitions)
+        self.assertIn("test", partitions)
 
     def test_trade_exiting_on_split_date_is_purged(self):
         rows = []
