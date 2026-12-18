@@ -43,6 +43,47 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(audit["duplicate_codes_removed"], 1)
         self.assertEqual(audit["invalid_ins_code_rows_removed"], 1)
         self.assertEqual(audit["snapshot_capture_type"], "push_triggered")
+        self.assertEqual(audit["duplicate_identity_disagreement_groups"], 1)
+        self.assertIsNone(audit["distinct_company_count"])
+        self.assertEqual(audit["company_identity_status"], "unavailable_no_verified_company_identifier")
+
+    def test_duplicate_identity_disagreements_are_audited_not_silently_hidden(self):
+        regular = pd.DataFrame([
+            {"ins_code": "100", "symbol": "AAA", "name": "Alpha", "company_id": "CO-1"},
+        ])
+        special = pd.DataFrame([
+            {"ins_code": "100", "symbol": "BBB3", "name": "Beta", "company_id": "CO-2",
+             "special_market_classification": "odd_lot_variant"},
+        ])
+        snapshot, audit = build_universe_snapshot(
+            regular, special, run_id=7,
+            captured_at_utc=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(len(snapshot), 1)
+        self.assertEqual(snapshot.iloc[0]["symbol"], "AAA")
+        self.assertEqual(audit["duplicate_identity_disagreement_groups"], 1)
+        disagreement = audit["duplicate_identity_disagreements_sample"][0]
+        self.assertEqual(disagreement["ins_code"], "100")
+        self.assertEqual(disagreement["differing_fields"]["symbol"], ["AAA", "BBB3"])
+        self.assertEqual(disagreement["differing_fields"]["company_id"], ["CO-1", "CO-2"])
+        self.assertEqual(audit["distinct_company_count"], 1)
+        self.assertEqual(audit["company_identity_status"], "verified_identifier_available")
+
+    def test_ticker_count_is_not_mislabeled_as_company_count(self):
+        snapshot, audit = build_universe_snapshot(
+            pd.DataFrame([
+                {"ins_code": "100", "symbol": "AAA"},
+                {"ins_code": "200", "symbol": "AAA"},
+                {"ins_code": "300", "symbol": "BBB"},
+            ]),
+            pd.DataFrame(columns=["ins_code", "symbol"]),
+            run_id=8,
+            captured_at_utc=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(audit["unique_instrument_codes"], 3)
+        self.assertEqual(audit["unique_ticker_symbols"], 2)
+        self.assertIsNone(audit["distinct_company_count"])
+        self.assertIn("not guaranteed", audit["identity_metric_note"])
 
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
         snapshot, audit = build_universe_snapshot(
