@@ -2409,3 +2409,33 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   that are not verified scheduled after-close captures.
 - No code or runtime behavior changed. PR #118's documentation-only change
   passed compile and the complete deterministic test suite before merge.
+
+
+### Historical corporate-action adjustment look-ahead audit — 2026-12-18
+- Source inspection found a temporal leakage risk in the current technical
+  universe validation path. `run_universe_validation.py` fetches the present-day
+  bulk corporate-action event bundle, applies all accepted event ratios to the
+  historical price series, and then calculates indicators across that adjusted
+  series before scoring every historical signal date.
+- `data/historical_analysis.py::apply_inferred_price_adjustments` applies each
+  event ratio to bars preceding its effective date. It does not currently accept
+  an as-of date. Therefore a corporate action that occurred after a historical
+  signal date can rescale bars used by that earlier signal's indicators. The
+  same adjusted series is also used to measure forward outcomes.
+- The current score loop is causal with respect to row access (the scorer sees
+  one indicator row at a time), but this does not by itself guarantee temporal
+  causality of the upstream adjustment inputs. Existing tests verify adjustment
+  mechanics and causal row scoring separately; they do not test event-knowledge
+  cutoffs at each signal date.
+- This is a research-validity risk, not evidence that every reported score is
+  wrong. Do not approve entry-review eligibility or describe the validation as
+  fully point-in-time until it is resolved.
+- Required design before implementation: maintain separate predictor and
+  realized-outcome price paths; predictor adjustments may use only events known
+  on/before each signal date, while outcome accounting may include realized
+  events through the exit date. Preserve explicit unverified labels, avoid
+  double-counting event feeds/reference breaks, and add tests proving that a
+  future event cannot change any earlier signal's predictor features or score.
+  Benchmark runtime on the full universe before enabling it in scheduled jobs.
+- No production code, report, scan workflow, data source, or trading gate was
+  changed by this audit. `entry_review_enabled=false` remains unchanged.
