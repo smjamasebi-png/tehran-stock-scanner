@@ -69,6 +69,22 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertIsNone(audit["distinct_company_count"])
         self.assertEqual(audit["company_identity_status"], "identity_conflict")
 
+    def test_null_like_ticker_values_are_not_counted_as_symbols(self):
+        _, audit = build_universe_snapshot(
+            pd.DataFrame([
+                {"ins_code": "100", "symbol": "AAA"},
+                {"ins_code": "200", "symbol": "null"},
+                {"ins_code": "300", "symbol": "<NA>"},
+                {"ins_code": "400", "symbol": "NaN"},
+                {"ins_code": "500", "symbol": "None"},
+                {"ins_code": "600", "symbol": "NaT"},
+            ]),
+            pd.DataFrame(columns=["ins_code", "symbol"]),
+            run_id=12,
+            captured_at_utc=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(audit["unique_ticker_symbols"], 1)
+
     def test_ticker_count_is_not_mislabeled_as_company_count(self):
         snapshot, audit = build_universe_snapshot(
             pd.DataFrame([
