@@ -84,5 +84,45 @@ class InvestorPdfTests(unittest.TestCase):
             self.assertEqual(result["candidate_cards"], 1)
 
 
+
+    def test_real_pdf_embeds_existing_chart_and_reports_rtl_support(self):
+        from PIL import Image as PILImage
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            chart = root / "test-chart.png"
+            PILImage.new("RGB", (320, 180), "white").save(chart)
+            (root / "investor_report.json").write_text(json.dumps({
+                "score_governance": {"entry_review_enabled": False},
+                "paragraphs": ["**TEST** — گزارش آزمایشی فارسی برای کنترل PDF."],
+                "charts": [{"symbol": "TEST", "path": chart.name}],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            result = generate_investor_pdf(root)
+            output = root / "investor_mobile_report.pdf"
+            self.assertTrue(result["pdf_exists"])
+            self.assertGreater(result["pdf_size_bytes"], 1000)
+            self.assertTrue(output.read_bytes().startswith(b"%PDF-"))
+            self.assertEqual(result["candidate_cards"], 1)
+            self.assertEqual(result["font"], "PersianSans")
+            self.assertTrue(result["rtl_shaping"])
+
+    def test_real_pdf_handles_missing_chart_without_crashing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "investor_report.json").write_text(json.dumps({
+                "score_governance": {"entry_review_enabled": False},
+                "paragraphs": ["**TEST** — نمودار در این آزمون موجود نیست."],
+                "charts": [],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            result = generate_investor_pdf(root)
+            output = root / "investor_mobile_report.pdf"
+            self.assertTrue(result["pdf_exists"])
+            self.assertGreater(result["pdf_size_bytes"], 1000)
+            self.assertTrue(output.read_bytes().startswith(b"%PDF-"))
+            self.assertEqual(result["candidate_cards"], 1)
+            self.assertTrue(result["rtl_shaping"])
+
 if __name__ == "__main__":
     unittest.main()
