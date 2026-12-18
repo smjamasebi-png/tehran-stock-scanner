@@ -2197,3 +2197,19 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   Artifact 17231491938 was inspected; it contains no live quotes or reports.
 - No real-market scan, investor PDF, or candidate list has yet been validated.
   The 343 passing tests validate code paths only, not TSETMC live reachability.
+
+
+### Duplicate-preflight removal merged — 2026-12-18
+- PR #115 was merged to main as efebe6a9ffc6260264cd147ad8d9f610221c079a:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/115
+- It removes the separate workflow-level TSETMC connectivity probe. The scanner
+  itself remains the single owner of bounded primary/mirror attempts and emits
+  definitive diagnostics. This avoids duplicate requests and removes the
+  warning-only preflight step that was green even when both endpoints were down.
+- PR regression run 50309319553 passed compile and all 343 tests in 20.72 seconds.
+- Merge triggered main scan run 50309514710 and regression run 50309514737.
+  The regression run passed compile and all 343 tests in 14.68 seconds.
+  The main scan was still running at this checkpoint; inspect its final logs,
+  artifacts, and report freshness before declaring any live scan successful.
+- No new MarketWatch fallback, no extra retries, and no stale-price substitution
+  were introduced. `entry_review_enabled=false` remains in force.
