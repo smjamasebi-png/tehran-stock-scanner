@@ -187,6 +187,13 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
             for row in csv.DictReader(handle):
                 plans[str(row.get("symbol", ""))] = row
 
+    try:
+        import arabic_reshaper  # noqa: F401
+        from bidi.algorithm import get_display  # noqa: F401
+        shaping_available = True
+    except ImportError:
+        shaping_available = False
+
     font_candidates = [
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
         Path("/usr/share/fonts/dejavu/DejaVuSans.ttf"),
@@ -324,5 +331,5 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
         "pdf_size_bytes": output.stat().st_size if output.exists() else 0,
         "candidate_cards": len(paragraphs),
         "font": font_name,
-        "rtl_shaping": bool(font_path and font_name != "Helvetica"),
+        "rtl_shaping": bool(font_path and font_name != "Helvetica" and shaping_available),
     }
