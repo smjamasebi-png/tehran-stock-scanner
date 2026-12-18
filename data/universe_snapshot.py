@@ -20,12 +20,16 @@ def _capture_type(event_name: str | None, schedule: str | None) -> str:
     return event or "unknown"
 
 
+_NULL_LIKE_IDENTIFIERS = {"nan", "none", "null", "<na>", "nat"}
+
+
 def _normalized_values(series: pd.Series) -> list[str]:
     """Return stable non-empty text identities without fuzzy ticker matching."""
     values = {
         str(value).strip()
         for value in series.dropna().tolist()
-        if str(value).strip() and str(value).strip().lower() != "nan"
+        if str(value).strip()
+        and str(value).strip().lower() not in _NULL_LIKE_IDENTIFIERS
     }
     return sorted(values)
 
