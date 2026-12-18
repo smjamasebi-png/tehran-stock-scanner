@@ -97,3 +97,76 @@ def test_price_yesterday_reference_break_is_adjusted_but_not_certified():
     assert adjusted.loc[1, "close"] == 100.0
     assert audit["inferred_reference_breaks"] == 1
     assert audit["adjustment_verification_status"] == "unverified_provider_events_and_or_reference_inference"
+
+
+
+def test_as_of_adjustment_excludes_future_corporate_actions_and_future_bars():
+    history = pd.DataFrame({
+        "date": [20260101, 20260102, 20260103],
+        "open": [198.0, 99.0, 104.0],
+        "high": [202.0, 101.0, 106.0],
+        "low": [196.0, 98.0, 103.0],
+        "last": [200.0, 100.0, 105.0],
+        "close": [200.0, 100.0, 105.0],
+        "price_yesterday": [198.0, 100.0, 100.0],
+        "volume": [1000.0, 1200.0, 1300.0],
+    })
+    events = {
+        "price_adjustments": [{
+            "dEven": 20260102,
+            "pClosing": 100.0,
+            "pClosingNotAdjusted": 200.0,
+        }],
+        "share_changes": [],
+    }
+
+    before_event, before_audit = apply_inferred_price_adjustments(
+        history, events, as_of_date=20260101
+    )
+    after_event, after_audit = apply_inferred_price_adjustments(
+        history, events, as_of_date=20260102
+    )
+
+    assert before_event["date"].tolist() == [20260101]
+    assert before_event.loc[0, "close"] == 200.0
+    assert before_audit["event_count"] == 0
+    assert before_audit["as_of_date"] == 20260101
+    assert before_audit["temporal_scope"] == "history_and_events_truncated_to_as_of_date"
+
+    assert after_event["date"].tolist() == [20260101, 20260102]
+    assert after_event.loc[0, "close"] == 100.0
+    assert after_event.loc[1, "close"] == 100.0
+    assert after_audit["event_count"] == 1
+    assert after_audit["as_of_date"] == 20260102
+
+
+def test_as_of_adjustment_does_not_infer_reference_breaks_from_future_sessions():
+    history = pd.DataFrame({
+        "date": [20260101, 20260102, 20260103],
+        "open": [198.0, 99.0, 104.0],
+        "high": [202.0, 101.0, 106.0],
+        "low": [196.0, 98.0, 103.0],
+        "last": [200.0, 100.0, 105.0],
+        "close": [200.0, 100.0, 105.0],
+        "price_yesterday": [198.0, 100.0, 100.0],
+        "volume": [1000.0, 1200.0, 1300.0],
+    })
+
+    adjusted, audit = apply_inferred_price_adjustments(
+        history, {}, as_of_date=20260101
+    )
+
+    assert adjusted["date"].tolist() == [20260101]
+    assert adjusted.loc[0, "close"] == 200.0
+    assert audit["inferred_reference_breaks"] == 0
+    assert audit["as_of_date"] == 20260101
+
+
+def test_as_of_adjustment_rejects_invalid_cutoff():
+    history = _history(3)
+    try:
+        apply_inferred_price_adjustments(history, {}, as_of_date="not-a-date")
+    except ValueError as exc:
+        assert "as_of_date" in str(exc)
+    else:
+        raise AssertionError("invalid as_of_date must be rejected")
