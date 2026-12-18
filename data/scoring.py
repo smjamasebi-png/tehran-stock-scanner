@@ -40,6 +40,9 @@ COMPONENT_DESCRIPTIONS = {
 }
 
 MAX_SCORE = 100
+MINIMUM_SCORE_COVERAGE = 70.0
+CORE_SCORE_FAMILY_MINIMUM_COVERAGE = 0.40
+CORE_SCORE_FAMILIES = ("trend", "momentum", "participation")
 
 
 def _number(value):
@@ -219,11 +222,16 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
             }
             continue
         fraction = sum(usable) / len(usable)
-        earned = FAMILY_WEIGHTS[family] * fraction
+        component_coverage = len(usable) / len(component_names)
+        available_weight = FAMILY_WEIGHTS[family] * component_coverage
+        earned = available_weight * fraction
         points += earned
-        available_points += FAMILY_WEIGHTS[family]
+        available_points += available_weight
         family_scores[family] = {
-            "weight": FAMILY_WEIGHTS[family], "available": True,
+            "weight": FAMILY_WEIGHTS[family],
+            "available_weight": round(available_weight, 2),
+            "coverage_fraction": round(component_coverage, 4),
+            "available": True,
             "score": round(fraction * 100, 2),
             "earned_points": round(earned, 2),
             "components_available": len(usable),
@@ -234,7 +242,13 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
             if value is not None and value >= 0.60:
                 reasons.append(COMPONENT_DESCRIPTIONS[name])
 
-    ready = available_points >= 60
+    core_coverage_passed = all(
+        (family_scores.get(family) or {}).get("coverage_fraction", 0.0)
+        >= CORE_SCORE_FAMILY_MINIMUM_COVERAGE
+        for family in CORE_SCORE_FAMILIES
+    )
+    coverage_passed = available_points >= MINIMUM_SCORE_COVERAGE
+    ready = coverage_passed and core_coverage_passed
     normalized = round(points / available_points * 100, 2) if ready else None
     if not ready:
         rating = "insufficient_data"
@@ -271,6 +285,10 @@ def score_latest_signal(indicators: pd.DataFrame, excluded_rules=None) -> dict:
         "breakout_status": breakout_status,
         "points": round(points, 2),
         "available_points": round(available_points, 2),
+        "score_coverage_pct": round(available_points / MAX_SCORE * 100, 2),
+        "minimum_score_coverage_pct": MINIMUM_SCORE_COVERAGE,
+        "core_family_coverage_threshold": CORE_SCORE_FAMILY_MINIMUM_COVERAGE,
+        "core_family_coverage_passed": core_coverage_passed,
         "max_points": MAX_SCORE, "rating": rating,
         "reasons": reasons, "unavailable": unavailable,
         "family_scores": family_scores, "components": values,
