@@ -2048,3 +2048,44 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - This validates deterministic code behavior only. It does not prove complete
   exchange coverage, live TSETMC recovery, or independent issuer count.
 - PR #108 remains draft/open/unmerged. Main remains untouched.
+
+
+### Main integration and live-run diagnosis — 2026-12-18
+- Integrated PRs #109, #110, #111, #112, and #108 into main by squash merge.
+  Main integration commits, in order: #109 `e935f52822f03e0b80728f28790bf0b11a9d3c9c`,
+  #110 `f0d0742319fcdfd0072bd3cebcb215ab86db14e0`,
+  #111 `b36007e8b51f6a52e888409de5050d973055a601`,
+  #112 `7f6d15bc4718fac40faed12092729552ea289ced`,
+  #108 `305b2d78bc2870af37a914d419d81fc8c1bcdeaa`.
+- Final integrated-main regression run `50289828870` checked out exactly
+  `305b2d78bc2870af37a914d419d81fc8c1bcdeaa`, Python compilation passed,
+  and the complete deterministic suite passed: **338 tests in 11.81s**.
+  This is code/test validation, not live-market proof.
+- Scanner run `50289727539` (main at #109 merge commit) failed at the live
+  MarketWatch stage. The workflow's explicit endpoint probe correctly reported
+  both sources invalid: primary `cdn.tsetmc.com` ConnectTimeout (8s probe),
+  mirror `cdn10.tsetmc.com` DNS NameResolutionError. The scanner then made
+  its bounded retry policy: two direct attempts per host over two cycles;
+  primary repeatedly timed out and mirror DNS resolution repeatedly failed.
+  It failed closed with RuntimeError rather than using stale quotes.
+- Resource telemetry before scanner start showed ~15.47 GB MemAvailable and
+  87 GB free disk; therefore this run provides no evidence of RAM or disk
+  exhaustion. The failure is attributable to source reachability from the
+  GitHub runner, not to the scanner's ranking/indicator pipeline.
+- The workflow uploaded a small diagnostic artifact (run `50289727539`,
+  artifact ID `17222682750`); critical reports, universe validation,
+  optional backtest and investor report were correctly skipped because the
+  live scan did not succeed. The uploaded artifact is not a valid market report.
+- Do not increase retries or timeouts further: the existing bounded retries
+  already exhausted and DNS failure cannot be repaired by retrying. Do not
+  add an unverified proxy or stale-data fallback. A third independent data
+  source would require a separately verified schema, freshness, coverage,
+  and reconciliation tests before it can be trusted.
+- Current main at this checkpoint: `305b2d78bc2870af37a914d419d81fc8c1bcdeaa`.
+  Workflow dispatch and the twice-daily Saturday–Wednesday schedule remain
+  enabled; scanner timeout remains 30 minutes and job timeout 40 minutes.
+- Remaining release blockers: successful live TSETMC MarketWatch retrieval;
+  independent official-universe reconciliation for listed issuers; successful
+  critical Persian report/PDF verification; and untouched future chronological
+  holdout validation before enabling executable buy signals. Keep
+  `entry_review_enabled=false` until the independent holdout passes.
