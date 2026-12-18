@@ -655,8 +655,9 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
     quality_score = candidate.get("signal_quality_score")
     technical_score = candidate.get("score")
     available_points = candidate.get("available_points")
+    score_coverage_pct = candidate.get("score_coverage_pct", available_points)
     try:
-        quality_coverage = float(available_points) / 100.0
+        quality_coverage = float(score_coverage_pct) / 100.0
         available_family_values = [
             float((value or {}).get("score"))
             for value in family_scores.values()
@@ -683,7 +684,16 @@ def _paragraph(candidate: dict, technical_windows: list[dict], trade_horizons: l
                 else "moderate_heuristic" if quality_score >= 65
                 else "low_heuristic"
             )
+        core_coverage_status = candidate.get("core_family_coverage_passed")
+        core_coverage_text = (
+            "کافی" if core_coverage_status is True
+            else "ناکافی" if core_coverage_status is False
+            else "ثبت‌نشده"
+        )
         quality_parts = (
+            f"پوشش واقعی مؤلفه‌ها={_fmt(score_coverage_pct, 1)}٪ "
+            f"(حداقل {_fmt(candidate.get('minimum_score_coverage_pct', 70), 1)}٪؛ "
+            f"پوشش خانواده‌های اصلی: {core_coverage_text})؛ "
             f"سهم قدرت تکنیکال ۶۰٪={_fmt(float(technical_score) * 0.60, 1)}؛ "
             f"پوشش داده ۲۵٪={_fmt(quality_coverage * 25, 1)}؛ "
             f"هم‌گرایی خانواده‌ها ۱۵٪={_fmt(quality_confluence * 15, 1)}"
@@ -897,7 +907,11 @@ def generate_investor_pack(scored: pd.DataFrame, history_cache: dict, report_dir
             "plan_freshness_note": quote_context.get("plan_freshness_note"),
             "entry_review_eligible": False,
             "entry_review_status": "غیرفعال؛ مدل امتیازدهی هنوز اعتبارسنجی مستقل را نگذرانده است",
-            "technical_score": candidate.get("score"), "signal_quality_score": candidate.get("signal_quality_score"),
+            "technical_score": candidate.get("score"),
+            "score_coverage_pct": candidate.get("score_coverage_pct", candidate.get("available_points")),
+            "minimum_score_coverage_pct": candidate.get("minimum_score_coverage_pct"),
+            "core_family_coverage_passed": candidate.get("core_family_coverage_passed"),
+            "signal_quality_score": candidate.get("signal_quality_score"),
             "entry_low": short_plan.get("breakout_retest_zone_low"), "entry_high": short_plan.get("breakout_retest_zone_high"),
             "breakout_trigger": short_plan.get("breakout_trigger"), "stop_loss": short_plan.get("breakout_stop_loss"),
             "target1_low": short_plan.get("breakout_target_1_zone_low"), "target1_high": short_plan.get("breakout_target_1_zone_high"),
