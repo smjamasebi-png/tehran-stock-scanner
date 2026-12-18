@@ -45,7 +45,7 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(audit["snapshot_capture_type"], "push_triggered")
         self.assertEqual(audit["duplicate_identity_disagreement_groups"], 1)
         self.assertIsNone(audit["distinct_company_count"])
-        self.assertEqual(audit["company_identity_status"], "unavailable_no_verified_company_identifier")
+        self.assertEqual(audit["company_identity_status"], "unavailable_no_recognized_company_identifier")
 
     def test_duplicate_identity_disagreements_are_audited_not_silently_hidden(self):
         regular = pd.DataFrame([
@@ -84,6 +84,22 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(audit["unique_ticker_symbols"], 2)
         self.assertIsNone(audit["distinct_company_count"])
         self.assertIn("not guaranteed", audit["identity_metric_note"])
+
+
+    def test_distinct_company_count_uses_recognized_identifier_not_instrument_count(self):
+        snapshot, audit = build_universe_snapshot(
+            pd.DataFrame([
+                {"ins_code": "100", "symbol": "AAA", "company_id": "CO-1"},
+                {"ins_code": "200", "symbol": "AAA2", "company_id": "CO-1"},
+                {"ins_code": "300", "symbol": "BBB", "company_id": "CO-2"},
+            ]),
+            pd.DataFrame(columns=["ins_code", "symbol", "company_id"]),
+            run_id=9,
+            captured_at_utc=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(audit["unique_instrument_codes"], 3)
+        self.assertEqual(audit["distinct_company_count"], 2)
+        self.assertEqual(audit["company_identity_status"], "recognized_identifier_available")
 
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
         snapshot, audit = build_universe_snapshot(
