@@ -76,6 +76,113 @@ class UniverseValidationTests(unittest.TestCase):
         self.assertTrue(all(row["family_trend_score"] == 70.0 for row in rows))
         self.assertTrue(all(row["family_momentum_score"] == 60.0 for row in rows))
 
+    def test_asof_predictor_score_is_invariant_to_future_corporate_events(self):
+        dates = pd.bdate_range("2025-01-01", periods=155)
+        close = [200.0] * 130 + [100.0] * 25
+        history = pd.DataFrame({
+            "date": dates.strftime("%Y%m%d").astype(int),
+            "open": close,
+            "high": [value * 1.02 for value in close],
+            "low": [value * 0.98 for value in close],
+            "close": close,
+            "volume": [10000.0] * len(close),
+        })
+        event_date = int(history.iloc[130]["date"])
+        events = {
+            "price_adjustments": [{
+                "dEven": event_date,
+                "pClosing": 100.0,
+                "pClosingNotAdjusted": 200.0,
+            }],
+            "share_changes": [],
+        }
+
+        def fake_indicators(frame):
+            return pd.DataFrame({"dummy": frame["close"].tolist()})
+
+        def fake_score(frame):
+            return {
+                "ready": True,
+                "score": float(frame["dummy"].iloc[-1]),
+                "available_points": 100,
+                "family_scores": {},
+            }
+
+        with patch.object(validation, "calculate_indicators", side_effect=fake_indicators), \
+             patch.object(validation, "add_volume_average", side_effect=lambda frame: frame), \
+             patch.object(validation, "score_latest_signal", side_effect=fake_score):
+            without_future_event, _ = validation.score_symbol_history(
+                history, "نماد", "123", min_history=120, horizons=(5,), corporate_events={}
+            )
+            with_future_event, audit = validation.score_symbol_history(
+                history, "نماد", "123", min_history=120, horizons=(5,), corporate_events=events
+            )
+
+        before_date = int(history.iloc[125]["date"])
+        before_a = {row["signal_date"]: row["technical_score"] for row in without_future_event
+                    if row["signal_date"] <= before_date}
+        before_b = {row["signal_date"]: row["technical_score"] for row in with_future_event
+                    if row["signal_date"] <= before_date}
+        self.assertEqual(before_a, before_b)
+        self.assertEqual(audit["predictor_temporal_scope"],
+                         "events_and_observations_known_through_each_signal_date")
+        self.assertEqual(audit["outcome_adjustment_status"],
+                         "tsetmc_events_applied_source_unverified")
+        self.assertGreater(audit["indicator_calculation_passes"], 1)
+        self.assertTrue(all(row["predictor_as_of_date"] == row["signal_date"]
+                            for row in with_future_event))
+
+    def test_reference_break_after_signal_does_not_change_earlier_predictor(self):
+        dates = pd.bdate_range("2025-01-01", periods=155)
+        close = [200.0] * 130 + [100.0] * 25
+        history = pd.DataFrame({
+            "date": dates.strftime("%Y%m%d").astype(int),
+            "open": close,
+            "high": [value * 1.02 for value in close],
+            "low": [value * 0.98 for value in close],
+            "close": close,
+            "price_yesterday": [200.0] * 130 + [100.0] * 25,
+            "volume": [10000.0] * len(close),
+        })
+
+        def fake_indicators(frame):
+            return pd.DataFrame({"dummy": frame["close"].tolist()})
+
+        def fake_score(frame):
+            return {
+                "ready": True, "score": float(frame["dummy"].iloc[-1]),
+                "available_points": 100, "family_scores": {},
+            }
+
+        with patch.object(validation, "calculate_indicators", side_effect=fake_indicators), \
+             patch.object(validation, "add_volume_average", side_effect=lambda frame: frame), \
+             patch.object(validation, "score_latest_signal", side_effect=fake_score):
+            rows, audit = validation.score_symbol_history(
+                history, "نماد", "123", min_history=120, horizons=(5,), corporate_events={}
+            )
+        before_date = int(history.iloc[125]["date"])
+        self.assertTrue(all(row["technical_score"] == 200.0 for row in rows
+                            if row["signal_date"] <= before_date))
+        self.assertGreater(audit["predictor_event_regime_count"], 1)
+
+    def test_event_regime_limit_fails_closed_instead_of_slow_unsafe_fallback(self):
+        history = self.make_history(150)
+        events = {
+            "price_adjustments": [
+                {"dEven": int(history.iloc[index]["date"]),
+                 "pClosing": 100.0, "pClosingNotAdjusted": 200.0}
+                for index in range(1, 45)
+            ],
+            "share_changes": [],
+        }
+        rows, audit = validation.score_symbol_history(
+            history, "نماد", "123", min_history=120, horizons=(5,),
+            corporate_events=events, max_event_regimes=10,
+        )
+        self.assertEqual(rows, [])
+        self.assertEqual(audit["status"], "too_many_event_regimes")
+        self.assertTrue(audit["event_regime_limit_exceeded"])
+
     def test_unready_scores_do_not_create_forward_observations(self):
         history = self.make_history(150)
         indicator_frame = pd.DataFrame({"dummy": range(len(history))})

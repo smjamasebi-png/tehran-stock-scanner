@@ -73,6 +73,95 @@ def prepare_validation_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     }
 
 
+def _event_regime_ranges(data: pd.DataFrame, corporate_events: dict | None) -> list[tuple[int, int]]:
+    """Partition history at every known price/share/reference event boundary.
+
+    The boundaries are used only to batch calculations. Each segment's feature
+    frame is still cut off at that segment's final session, and the adjustment
+    primitive independently filters events after that cutoff.
+    """
+    if data.empty:
+        return []
+    event_bundle = corporate_events if isinstance(corporate_events, dict) else {}
+    price_rows = event_bundle.get("price_adjustments", []) or []
+    share_rows = event_bundle.get("share_changes", []) or []
+    official_dates: set[int] = set()
+    price_dates: set[int] = set()
+
+    def positive(value):
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if math.isfinite(number) and number > 0 else None
+
+    for row in price_rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            event_date = int(row.get("dEven"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        adjusted = positive(row.get("pClosing"))
+        unadjusted = positive(row.get("pClosingNotAdjusted"))
+        ratio = adjusted / unadjusted if adjusted and unadjusted else None
+        if ratio is not None and 0.2 <= ratio <= 5.0:
+            official_dates.add(event_date)
+            price_dates.add(event_date)
+
+    seen_share_events = set()
+    for row in share_rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            event_date = int(row.get("dEven"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        old_shares = positive(row.get("numberOfShareOld"))
+        new_shares = positive(row.get("numberOfShareNew"))
+        ratio = old_shares / new_shares if old_shares and new_shares else None
+        key = (event_date, old_shares, new_shares)
+        if key in seen_share_events or ratio is None or not 0.2 <= ratio <= 5.0:
+            continue
+        seen_share_events.add(key)
+        if any(abs(event_date - price_date) <= 7 for price_date in price_dates):
+            continue
+        official_dates.add(event_date)
+
+    # Reproduce the conservative reference-price break trigger used by the
+    # adjustment function. A later reference break creates a new regime but
+    # cannot affect a predictor frame ending before that date.
+    if "price_yesterday" in data.columns and "close" in data.columns:
+        reference = pd.to_numeric(data["price_yesterday"], errors="coerce")
+        close = pd.to_numeric(data["close"], errors="coerce")
+        for index in range(1, len(data)):
+            previous_close = close.iloc[index - 1]
+            current_reference = reference.iloc[index]
+            if pd.isna(previous_close) or pd.isna(current_reference):
+                continue
+            if previous_close <= 0 or current_reference <= 0:
+                continue
+            ratio = float(current_reference / previous_close)
+            if abs(ratio - 1.0) <= 0.005 or ratio < 0.2 or ratio > 5.0:
+                continue
+            event_date = int(data.iloc[index]["date"])
+            if any(abs(event_date - source_date) <= 7 for source_date in official_dates):
+                continue
+            official_dates.add(event_date)
+
+    dates = pd.to_numeric(data["date"], errors="coerce")
+    positions = sorted({
+        int(dates.searchsorted(event_date, side="left"))
+        for event_date in official_dates
+    })
+    starts = [0] + [position for position in positions if 0 < position < len(data)]
+    starts = sorted(set(starts))
+    return [
+        (start, (starts[index + 1] - 1) if index + 1 < len(starts) else len(data) - 1)
+        for index, start in enumerate(starts)
+    ]
+
+
 def score_symbol_history(
     history: pd.DataFrame,
     symbol: str,
@@ -81,12 +170,16 @@ def score_symbol_history(
     min_history: int = 120,
     horizons: tuple[int, ...] = DEFAULT_HORIZONS,
     round_trip_cost_bps: float = 100.0,
+    corporate_events: dict | None = None,
+    max_event_regimes: int = 40,
 ) -> tuple[list[dict], dict]:
-    """Score each historical date using causal indicators, then measure long returns.
+    """Score signals with as-of predictors and a separate realized-outcome path.
 
-    calculate_indicators uses trailing rolling/EMA values. The scorer receives
-    only the single already-computed row for that signal date; it never receives
-    future OHLCV rows. Entries are next-session open, exits are N-session close.
+    Event dates divide the history into eras. For each era, only its own
+    prefix is adjusted using events known by the era's final session. Trailing
+    indicators are causal within that prefix, and only signal rows inside the
+    era are scored. Forward returns use a separate fully realized adjusted
+    series so corporate actions between entry and exit are reflected in P&L.
     """
     data, audit = prepare_validation_history(history)
     if len(data) < min_history + max(horizons):
@@ -94,86 +187,135 @@ def score_symbol_history(
         audit["minimum_required_rows"] = int(min_history + max(horizons))
         return [], audit
 
+    regimes = _event_regime_ranges(data, corporate_events)
+    audit["predictor_event_regime_count"] = len(regimes)
+    audit["predictor_adjustment_mode"] = "event_regime_asof_prefixes"
+    audit["predictor_temporal_scope"] = "events_and_observations_known_through_each_signal_date"
+    if len(regimes) > max_event_regimes:
+        audit.update({
+            "status": "too_many_event_regimes",
+            "maximum_event_regimes": int(max_event_regimes),
+            "event_regime_limit_exceeded": True,
+        })
+        return [], audit
+
+    # Realized outcomes are adjusted independently from predictor features.
+    # Events after an exit multiply both entry and exit prices by the same
+    # factor and therefore cancel in the return ratio; events between entry
+    # and exit correctly place both prices on a comparable basis.
     try:
-        indicators = add_volume_average(calculate_indicators(data))
+        outcome_data, outcome_adjustment_audit = apply_inferred_price_adjustments(
+            data, corporate_events
+        )
     except Exception as exc:
         audit.update({
-            "status": "indicator_error",
+            "status": "outcome_adjustment_error",
             "error": f"{type(exc).__name__}: {exc}",
         })
+        return [], audit
+    if len(outcome_data) != len(data) or not outcome_data["date"].reset_index(drop=True).equals(
+        data["date"].reset_index(drop=True)
+    ):
+        audit["status"] = "outcome_history_alignment_error"
         return [], audit
 
     rows: list[dict] = []
     skipped_scores = 0
-    for signal_idx in range(min_history - 1, len(data) - max(horizons)):
-        signal_row = indicators.iloc[[signal_idx]]
+    indicator_passes = 0
+    for regime_start, regime_end in regimes:
+        regime_end_date = int(data.iloc[regime_end]["date"])
+        predictor_prefix = data.iloc[:regime_end + 1].copy().reset_index(drop=True)
         try:
-            score = score_latest_signal(signal_row)
-        except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
-            skipped_scores += 1
-            continue
-        if not score.get("ready") or score.get("score") is None:
-            skipped_scores += 1
-            continue
-
-        entry_idx = signal_idx + 1
-        entry_open = float(data.iloc[entry_idx]["open"])
-        if not math.isfinite(entry_open) or entry_open <= 0:
-            continue
-        signal_date = int(data.iloc[signal_idx]["date"])
-        entry_date = int(data.iloc[entry_idx]["date"])
-        technical_score = float(score["score"])
-        family_scores = score.get("family_scores") or {}
-        family_score_values = {}
-        for family in ("trend", "momentum", "participation", "trend_strength"):
-            family_item = family_scores.get(family) or {}
-            family_value = family_item.get("score") if isinstance(family_item, dict) else None
-            try:
-                family_value = float(family_value)
-                if not math.isfinite(family_value):
-                    family_value = None
-            except (TypeError, ValueError, OverflowError):
-                family_value = None
-            family_score_values[f"family_{family}_score"] = family_value
-
-        for horizon in horizons:
-            exit_idx = entry_idx + int(horizon) - 1
-            if exit_idx >= len(data):
-                continue
-            exit_close = float(data.iloc[exit_idx]["close"])
-            if not math.isfinite(exit_close) or exit_close <= 0:
-                continue
-            gross_return = (exit_close / entry_open - 1.0) * 100.0
-            net_return = gross_return - float(round_trip_cost_bps) / 100.0
-            rows.append({
-                "symbol": str(symbol),
-                "ins_code": str(ins_code),
-                "signal_date": signal_date,
-                "entry_date": entry_date,
-                "exit_date": int(data.iloc[exit_idx]["date"]),
-                "horizon_sessions": int(horizon),
-                "entry_open": entry_open,
-                "exit_close": exit_close,
-                "technical_score": technical_score,
-                # The shared validator expects a generic score field. This
-                # alias is explicit: this run tests the technical score only.
-                "composite_score": technical_score,
-                "net_return_pct": round(net_return, 6),
-                "round_trip_cost_bps": float(round_trip_cost_bps),
-                "score_coverage_pct": float(score.get("available_points", 0)),
-                **family_score_values,
+            adjusted_prefix, predictor_adjustment_audit = apply_inferred_price_adjustments(
+                predictor_prefix, corporate_events, as_of_date=regime_end_date
+            )
+            indicators = add_volume_average(calculate_indicators(adjusted_prefix))
+            indicator_passes += 1
+        except Exception as exc:
+            audit.update({
+                "status": "predictor_indicator_error",
+                "error": f"{type(exc).__name__}: {exc}",
+                "failed_regime_end_date": regime_end_date,
             })
+            return [], audit
+
+        first_signal = max(min_history - 1, regime_start)
+        last_signal = min(regime_end, len(data) - max(horizons) - 1)
+        for signal_idx in range(first_signal, last_signal + 1):
+            signal_row = indicators.iloc[[signal_idx]]
+            try:
+                score = score_latest_signal(signal_row)
+            except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
+                skipped_scores += 1
+                continue
+            if not score.get("ready") or score.get("score") is None:
+                skipped_scores += 1
+                continue
+
+            entry_idx = signal_idx + 1
+            entry_open = float(outcome_data.iloc[entry_idx]["open"])
+            if not math.isfinite(entry_open) or entry_open <= 0:
+                continue
+            signal_date = int(data.iloc[signal_idx]["date"])
+            entry_date = int(data.iloc[entry_idx]["date"])
+            technical_score = float(score["score"])
+            family_scores = score.get("family_scores") or {}
+            family_score_values = {}
+            for family in ("trend", "momentum", "participation", "trend_strength"):
+                family_item = family_scores.get(family) or {}
+                family_value = family_item.get("score") if isinstance(family_item, dict) else None
+                try:
+                    family_value = float(family_value)
+                    if not math.isfinite(family_value):
+                        family_value = None
+                except (TypeError, ValueError, OverflowError):
+                    family_value = None
+                family_score_values[f"family_{family}_score"] = family_value
+
+            for horizon in horizons:
+                exit_idx = entry_idx + int(horizon) - 1
+                if exit_idx >= len(outcome_data):
+                    continue
+                exit_close = float(outcome_data.iloc[exit_idx]["close"])
+                if not math.isfinite(exit_close) or exit_close <= 0:
+                    continue
+                gross_return = (exit_close / entry_open - 1.0) * 100.0
+                net_return = gross_return - float(round_trip_cost_bps) / 100.0
+                rows.append({
+                    "symbol": str(symbol),
+                    "ins_code": str(ins_code),
+                    "signal_date": signal_date,
+                    "entry_date": entry_date,
+                    "exit_date": int(data.iloc[exit_idx]["date"]),
+                    "horizon_sessions": int(horizon),
+                    "entry_open": entry_open,
+                    "exit_close": exit_close,
+                    "technical_score": technical_score,
+                    "composite_score": technical_score,
+                    "net_return_pct": round(net_return, 6),
+                    "round_trip_cost_bps": float(round_trip_cost_bps),
+                    "score_coverage_pct": float(score.get("available_points", 0)),
+                    "predictor_as_of_date": signal_date,
+                    "predictor_regime_end_date": regime_end_date,
+                    **family_score_values,
+                })
 
     audit.update({
         "status": "completed",
         "scored_signal_dates": int(len({row["signal_date"] for row in rows})),
         "trade_observations": int(len(rows)),
         "skipped_or_unready_scores": int(skipped_scores),
+        "indicator_calculation_passes": int(indicator_passes),
+        "outcome_adjustment_status": outcome_adjustment_audit.get("status"),
+        "outcome_adjustment_verification_status": outcome_adjustment_audit.get(
+            "adjustment_verification_status", "unavailable"
+        ),
+        "outcome_adjustment_event_count": outcome_adjustment_audit.get("event_count", 0),
+        "outcome_temporal_scope": "realized_corporate_actions_applied_for_forward_return_accounting",
         "score_under_test": "technical_score",
-        "lookahead_policy": "causal trailing indicators through signal_date; next-session open; N-session close",
+        "lookahead_policy": "as-of event-regime predictor prefixes; causal trailing indicators; next-session open; separately adjusted realized outcomes",
     })
     return rows, audit
-
 
 def summarize_market_filter_payloads(
     payloads: dict[int, list[dict]],
@@ -553,24 +695,24 @@ def run_universe_validation(
                 })
                 continue
             raw = raw.tail(lookback).reset_index(drop=True)
-            adjusted, adjustment_audit = apply_inferred_price_adjustments(
-                raw, event_index.get(code, {})
-            )
             rows, history_audit = score_symbol_history(
-                adjusted, symbol, code,
+                raw, symbol, code,
                 min_history=min_history,
                 round_trip_cost_bps=round_trip_cost_bps,
+                corporate_events=event_index.get(code, {}),
             )
             all_rows.extend(rows)
             instrument_audits.append({
                 "symbol": symbol,
                 "ins_code": code,
                 **history_audit,
-                "adjustment_status": adjustment_audit.get("status"),
-                "adjustment_verification_status": adjustment_audit.get(
-                    "adjustment_verification_status", "unavailable"
+                "adjustment_status": history_audit.get("outcome_adjustment_status"),
+                "adjustment_verification_status": history_audit.get(
+                    "outcome_adjustment_verification_status", "unavailable"
                 ),
-                "adjustment_event_count": adjustment_audit.get("event_count", 0),
+                "adjustment_event_count": history_audit.get("outcome_adjustment_event_count", 0),
+                "predictor_event_regime_count": history_audit.get("predictor_event_regime_count", 0),
+                "predictor_temporal_scope": history_audit.get("predictor_temporal_scope"),
             })
         except Exception as exc:
             errors.append({
