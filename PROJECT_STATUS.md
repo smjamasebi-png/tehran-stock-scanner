@@ -2344,3 +2344,48 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   point-in-time universe snapshots and design an independent validation job
   that consumes only a verified historical snapshot plus explicitly dated
   price history, with clear survivorship-bias and freshness disclosures.
+
+
+### Point-in-time universe archive provenance audit — 2026-12-18
+- PR #117 was merged after its deterministic regression run completed
+  successfully (run 50314400111); merge commit:
+  `36ed16e2080b7a4ad88c5793ac8dad575de762b1`.
+- Inspected the production snapshot writer in `data/universe_snapshot.py`
+  and the archive-publishing step in `.github/workflows/main.yml`. On a
+  successful after-close scan, it combines regular common-stock rows with
+  special-market variants, deduplicates by exact `ins_code`, and records
+  `snapshot_run_id`, UTC capture timestamp, Tehran session date, and capture
+  type in each CSV row. The annual release is named
+  `universe-history-YYYY`; this archive is separate from the live report.
+- Verified the actual GitHub Release `universe-history-2026`: it currently
+  contains 9 uploaded CSV snapshots, created between 2026-12-12 and
+  2026-12-15. File sizes range from 191,998 to 218,476 bytes. This proves the
+  archive mechanism is active, but the observed sample covers only four
+  calendar dates and is not yet a sufficient multi-month point-in-time
+  universe for robust out-of-sample validation.
+- Inspected `run_universe_validation.py`: it currently reads the latest
+  successful scan's `regular_common_stocks.csv`, then calls
+  `get_daily_history(ins_code)` for each constituent. It also calls the live
+  corporate-action event endpoints and a live MarketWatch market-filter audit.
+  The historical OHLCV endpoint is
+  `ClosingPrice/GetClosingPriceDailyList/{insCode}/0` on the TSETMC CDN.
+  The validation job therefore still has live network dependencies even
+  though the constituent snapshot itself is an artifact.
+- Important limitation: simply removing `needs: scan` or feeding the latest
+  archived CSV to the current script would not create a truly independent,
+  survivorship-safe backtest. The current script scores each currently selected
+  instrument across its historical price series; it does not yet select
+  constituents by each historical signal date. A dated snapshot is not a
+  substitute for dated OHLCV, and current TSETMC daily-history retrieval is
+  still required. No stale cache or historical snapshot may be used as live
+  quotes.
+- Safe next phase: allow the daily archive to accumulate over a meaningful
+  period; implement a dedicated point-in-time validator that reads a chosen
+  immutable snapshot (or a series of dated snapshots), checks its embedded
+  capture metadata and exact instrument identities, and joins only price bars
+  available on/before each signal date plus forward outcome bars. Corporate
+  action adjustments must be time-bounded and auditable. Keep this validator
+  informational until chronological outer holdout passes independently.
+- No production code, live scanner behavior, schedule, data-source list,
+  trading gate, or report publication behavior was changed in this audit.
+  `entry_review_enabled=false` remains unchanged.
