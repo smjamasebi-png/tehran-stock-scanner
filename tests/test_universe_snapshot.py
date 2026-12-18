@@ -118,6 +118,23 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(audit["company_identity_rows_with_id"], 2)
         self.assertAlmostEqual(audit["company_identity_coverage_pct"], 66.67)
 
+    def test_null_like_company_identifier_sentinels_do_not_count_as_ids(self):
+        snapshot, audit = build_universe_snapshot(
+            pd.DataFrame([
+                {"ins_code": "100", "symbol": "AAA", "company_id": "CO-1"},
+                {"ins_code": "200", "symbol": "BBB", "company_id": "null"},
+                {"ins_code": "300", "symbol": "CCC", "company_id": "CO-2"},
+                {"ins_code": "400", "symbol": "DDD", "company_id": "<NA>"},
+            ]),
+            pd.DataFrame(columns=["ins_code", "symbol", "company_id"]),
+            run_id=11,
+            captured_at_utc=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertIsNone(audit["distinct_company_count"])
+        self.assertEqual(audit["company_identity_status"], "partial_identifier_coverage")
+        self.assertEqual(audit["company_identity_rows_with_id"], 2)
+        self.assertEqual(audit["company_identity_coverage_pct"], 50.0)
+
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
         snapshot, audit = build_universe_snapshot(
             pd.DataFrame([{"ins_code": "100"}]),
