@@ -94,6 +94,36 @@ def test_failed_breakout_reduces_signal_quality_not_raw_technical_score():
     assert result["signal_quality_calibration"] == "uncalibrated_not_probability"
 
 
+def test_adx_direction_is_symmetric_around_neutral_and_strength_scales_it():
+    row = bullish_row()
+    bullish = score_latest_signal(row)["components"]["adx_trend_confirmed"]
+    row.loc[0, "PLUS_DI_14"] = 12.0
+    row.loc[0, "MINUS_DI_14"] = 30.0
+    bearish = score_latest_signal(row)["components"]["adx_trend_confirmed"]
+    assert bullish > 0.5
+    assert bearish < 0.5
+    assert abs((bullish - 0.5) - (0.5 - bearish)) < 1e-12
+
+    row.loc[0, "ADX_14"] = 0.0
+    neutral_strength = score_latest_signal(row)["components"]["adx_trend_confirmed"]
+    assert neutral_strength == 0.5
+
+
+def test_invalid_di_inputs_are_not_scored_as_neutral_or_bullish():
+    row = bullish_row()
+    row.loc[0, "PLUS_DI_14"] = -1.0
+    result = score_latest_signal(row)
+    assert result["components"]["adx_trend_confirmed"] is None
+
+
+def test_pullback_quality_is_bounded_before_family_aggregation():
+    row = bullish_row()
+    row.loc[0, "PULLBACK_QUALITY"] = 4.0
+    result = score_latest_signal(row)
+    assert result["components"]["pullback_quality"] == 1.0
+    assert 0.0 <= result["family_scores"]["trend"]["score"] <= 100.0
+
+
 def test_volume_average_uses_twenty_sessions():
     frame = pd.DataFrame({"volume": range(1, 26)})
     result = add_volume_average(frame)
