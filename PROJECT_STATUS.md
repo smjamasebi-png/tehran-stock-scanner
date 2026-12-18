@@ -2089,3 +2089,44 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   critical Persian report/PDF verification; and untouched future chronological
   holdout validation before enabling executable buy signals. Keep
   `entry_review_enabled=false` until the independent holdout passes.
+
+
+### Third-source research — 2026-12-18
+- Researched possible no-cost alternatives after the failed 2026-12-18 live
+  MarketWatch run. The strongest candidate for a different network delivery
+  path is BrsApi's free TSETMC-derived all-symbol endpoint:
+  https://brsapi.ir/ (documented endpoint:
+  https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=...&type=1).
+- Provider documentation claims live Tehran/IFB quotes and JSON fields
+  including symbol, company name, ISIN, last-update time, last/closing prices,
+  volume, value, and investor/order-book fields. The provider explicitly says
+  it collects this data from TSETMC. Therefore it is **not an independent
+  market-data authority**; at most it can be evaluated as an alternate
+  transport/cache path when TSETMC CDN is unreachable from GitHub runners.
+- Provider key is personal and non-transferable. Its published rules require
+  a 300 ms minimum interval between sequential requests, default 300 requests
+  per 5 minutes, per-service daily quotas visible in the account panel, and
+  prohibit proxy/CORS-proxy use and some cloud-platform use cases. Do not
+  embed the public demo key shown in docs, do not create an account on the
+  user's behalf, and do not add a secret/key to the repository.
+- Before any integration: obtain the user's own key through the provider's
+  official page, confirm directly with provider support that a private
+  GitHub Actions workflow for personal/internal scanner use is permitted,
+  then test one bounded all-symbol request and validate schema, timestamp
+  freshness, market coverage, symbol/ISIN identity, and reconciliation with
+  TSETMC. If permission or freshness cannot be established, reject it.
+- A separate official webgw.tse.ir gateway is documented as offering a
+  market-wide cash watch, but community endpoint research reports it is
+  reachable only from Iranian IPs and not from GitHub Actions. Treat that
+  reachability claim as community evidence, not official SLA. Do not make it
+  the runner fallback unless a real runner test proves access.
+- The Tehran Stock Exchange has also announced a free historical-data portal
+  with extraction limits (100-variable panels and up to 17 years in described
+  examples). This may help historical research/universe reconciliation, but
+  it is not established as a live MarketWatch API and does not solve the
+  current real-time source outage.
+- No third source has been integrated and no live scan was dispatched during
+  this research. entry_review_enabled=false remains unchanged.
+- Next action: validate the BrsApi permission/credential path with the user
+  before using any key; independently continue static report/PDF validation
+  and official listed-universe reconciliation without fabricating live data.
