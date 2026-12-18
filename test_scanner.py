@@ -5,7 +5,7 @@ import pandas as pd
 import scanner
 from unittest.mock import patch
 from data.trade_data import audit_trade_history
-from data.scoring import score_latest_signal
+from data.scoring import FAMILY_COMPONENTS, FAMILY_WEIGHTS, score_latest_signal
 
 from scanner import build_trade_plan, prepare_valid_history, _write_reports, count_instrument_universes
 
@@ -459,7 +459,8 @@ def test_volume_audit_excludes_volume_rule_when_canceled_volume_breaks_match():
     assert result["volume_audit_status"] == "unverified"
     assert result["volume_rule_included"] is False
     assert "volume_expansion" in result["unavailable"]
-    assert result["available_points"] == initial["available_points"] - 15  # entire participation family becomes unavailable
+    expected_removed_weight = FAMILY_WEIGHTS["participation"] / len(FAMILY_COMPONENTS["participation"])
+    assert result["available_points"] == initial["available_points"] - expected_removed_weight
 
 
 def test_volume_audit_excludes_volume_rule_when_status_is_unknown():
