@@ -42,8 +42,9 @@ def build_universe_snapshot(
     """Combine regular and special yVal=300 rows with Tehran-local snapshot metadata.
 
     Exact insCode remains the instrument identity. It is not a company identity:
-    company counts are reported only when a verified company identifier is
-    explicitly present in the input; ticker counts are labeled as ticker counts.
+    company counts are reported only when a recognized company-identifier field is
+    explicitly present and duplicate identities do not conflict; ticker counts
+    are labeled separately.
     """
     regular_frame = regular.copy() if isinstance(regular, pd.DataFrame) else pd.DataFrame()
     special_frame = special.copy() if isinstance(special, pd.DataFrame) else pd.DataFrame()
@@ -149,7 +150,7 @@ def build_universe_snapshot(
             if company_identity_conflict
             else "recognized_identifier_available"
             if company_id_column
-            else "unavailable_no_verified_company_identifier"
+            else "unavailable_no_recognized_company_identifier"
         ),
         "company_identity_column": company_id_column,
         "invalid_ins_code_rows_removed": int(invalid_ins_code_rows_removed),
@@ -160,8 +161,8 @@ def build_universe_snapshot(
         "duplicate_precedence": "regular_common_stock_before_special_variant",
         "identity_metric_note": (
             "insCode counts instruments; ticker symbols are not guaranteed to be "
-            "one-to-one with companies. Company count is null unless a recognized "
-            "company identifier is supplied without conflicting duplicate identities."
+            "one-to-one with companies. Company count is null unless a recognized company "
+            "identifier is supplied without conflicting duplicate identities."
         ),
     }
     return frame, audit
