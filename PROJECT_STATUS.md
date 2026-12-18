@@ -2151,3 +2151,28 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   artifacts and freshness checks are inspected.
 - The core scan, live fail-closed policy, scoring/ranking, and
   entry_review_enabled=false were not changed by PR #113.
+
+
+### Live-run postmortem and PDF rendering test — 2026-12-18
+- Scanner run 50306696346 completed with failure at `Run market scanner with RAM and disk telemetry`.
+  The workflow preflight was marked step-success because its failure is intentionally
+  warning-only; its explicit diagnostics show primary CDN ConnectTimeout and mirror
+  DNS NameResolutionError. The scanner then independently exhausted its bounded
+  MarketWatch attempts and raised RuntimeError. This is a source-reachability failure,
+  not a memory/disk failure. Telemetry showed about 14.8 GB MemAvailable and 89 GB
+  free disk at start, with no meaningful pressure before the fetch failed.
+- Downloaded and inspected artifact 17231491938. It contains only the metadata cache,
+  `operations/runtime_telemetry.log`, and `scan_progress.json`; progress stopped at
+  `market_watch_start`. No live prices, rankings, charts, or investor PDF were produced.
+  The metadata cache snapshot itself is dated 2026-12-16 and contains instrument
+  metadata only; it is not used as a substitute for live quote data.
+- Added two real-render smoke tests to the existing `tests/test_investor_pdf.py` in
+  PR #114. Unlike the prior report-job tests, these call ReportLab directly and check
+  a generated PDF, Persian font/RTL support, chart embedding, and graceful rendering
+  when a chart is missing. PR Regression run 50309061603 was queued; do not merge
+  until the complete test suite confirms the real render path.
+- The workflow currently performs a separate MarketWatch preflight and then the
+  scanner repeats its own bounded source checks. This adds a small duplicate network
+  cost but preserves useful early diagnostics; no retry budget was expanded.
+- Core scanner remains fail-closed. No fallback to stale prices, no third provider
+  integration, and no activation of `entry_review_enabled` were made.
