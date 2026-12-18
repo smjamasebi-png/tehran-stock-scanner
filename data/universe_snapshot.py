@@ -258,10 +258,37 @@ def audit_universe_history_archive(
         codes = frame["ins_code"].astype("string").str.strip()
         invalid_codes = int((codes.isna() | ~codes.str.fullmatch(r"\d+").fillna(False)).sum())
         duplicate_codes = int(codes.duplicated(keep=False).sum())
+        metadata_columns = (
+            "snapshot_run_id", "snapshot_created_at_utc",
+            "snapshot_session_date_tehran", "snapshot_capture_type",
+        )
+        metadata_complete = all(
+            frame[column].notna().all()
+            and frame[column].astype("string").str.strip().ne("").all()
+            for column in metadata_columns
+        )
+        created_at = pd.to_datetime(
+            frame["snapshot_created_at_utc"], utc=True, errors="coerce"
+        )
+        timestamp_valid = bool(created_at.notna().all())
+        timestamp_session_match = False
+        if timestamp_valid:
+            tehran_dates = created_at.dt.tz_convert("Asia/Tehran").dt.strftime("%Y%m%d")
+            timestamp_session_match = bool(
+                tehran_dates.astype(str).eq(
+                    frame["snapshot_session_date_tehran"].astype(str)
+                ).all()
+            )
+        filename_run_id = path.stem.removeprefix("market-universe-")
+        run_id_matches_filename = run_ids == {filename_run_id}
         valid_file = (
             capture_types == {"scheduled_after_close"}
             and len(session_dates) == 1
             and len(run_ids) == 1
+            and metadata_complete
+            and timestamp_valid
+            and timestamp_session_match
+            and run_id_matches_filename
             and invalid_codes == 0
             and duplicate_codes == 0
         )
@@ -279,6 +306,10 @@ def audit_universe_history_archive(
             "run_ids": sorted(run_ids),
             "invalid_ins_code_rows": invalid_codes,
             "duplicate_ins_code_rows": duplicate_codes,
+            "metadata_complete": metadata_complete,
+            "timestamp_valid": timestamp_valid,
+            "timestamp_matches_tehran_session": timestamp_session_match,
+            "run_id_matches_filename": run_id_matches_filename,
         })
 
     parsed_dates = pd.to_datetime(sorted(dates), format="%Y%m%d", errors="coerce")
