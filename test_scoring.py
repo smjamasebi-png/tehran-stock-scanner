@@ -139,14 +139,13 @@ def test_component_coverage_is_weighted_by_actual_available_evidence():
 def test_missing_core_family_evidence_fails_closed_even_when_other_families_are_complete():
     row = bullish_row()
     for column in (
-        "close", "SMA_20", "SMA_50", "EMA_12", "EMA_26",
+        "SMA_20", "SMA_50", "EMA_12", "EMA_26",
         "ICHIMOKU_CLOUD_A_NOW", "ICHIMOKU_CLOUD_B_NOW", "ICHIMOKU_TENKAN",
-        "ICHIMOKU_KIJUN", "SUPERTREND_DIRECTION", "SAR_DIRECTION",
-        "ANCHORED_VWAP_60L", "PULLBACK_QUALITY",
+        "ICHIMOKU_KIJUN", "ANCHORED_VWAP_60L",
     ):
         row.loc[0, column] = float("nan")
     result = score_latest_signal(row)
-    assert result["available_points"] >= 60
+    assert result["available_points"] >= 70
     assert result["core_family_coverage_passed"] is False
     assert result["ready"] is False
     assert result["score"] is None
