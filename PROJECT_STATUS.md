@@ -2389,3 +2389,23 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - No production code, live scanner behavior, schedule, data-source list,
   trading gate, or report publication behavior was changed in this audit.
   `entry_review_enabled=false` remains unchanged.
+
+
+### Universe snapshot metadata field-name correction — 2026-12-18
+- Follow-up source inspection of `data/universe_snapshot.py` found that the
+  CSV column names are exactly `snapshot_run_id`,
+  `snapshot_created_at_utc`, `snapshot_session_date_tehran`,
+  `snapshot_year_tehran`, and `snapshot_capture_type`. The previous archive
+  provenance note described these fields conceptually but used shortened names
+  for the UTC timestamp and Tehran session date. This entry records the exact
+  schema names to prevent a future loader from depending on nonexistent columns.
+- The snapshot builder also documents `ins_code` as an instrument identity,
+  not a company identity; ticker and verified company counts are separate.
+  Conflicting duplicate identity metadata is explicitly audited before
+  first-row precedence is applied.
+- The snapshot CSV's capture type distinguishes scheduled after-close,
+  manual dispatch, push-triggered, and other event types. Any future
+  point-in-time research loader must reject or separately classify snapshots
+  that are not verified scheduled after-close captures.
+- No code or runtime behavior changed. PR #118's documentation-only change
+  passed compile and the complete deterministic test suite before merge.
