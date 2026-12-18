@@ -66,8 +66,8 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertEqual(disagreement["ins_code"], "100")
         self.assertEqual(disagreement["differing_fields"]["symbol"], ["AAA", "BBB3"])
         self.assertEqual(disagreement["differing_fields"]["company_id"], ["CO-1", "CO-2"])
-        self.assertEqual(audit["distinct_company_count"], 1)
-        self.assertEqual(audit["company_identity_status"], "verified_identifier_available")
+        self.assertIsNone(audit["distinct_company_count"])
+        self.assertEqual(audit["company_identity_status"], "identity_conflict")
 
     def test_ticker_count_is_not_mislabeled_as_company_count(self):
         snapshot, audit = build_universe_snapshot(
