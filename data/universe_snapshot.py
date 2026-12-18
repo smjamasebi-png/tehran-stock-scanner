@@ -129,7 +129,7 @@ def build_universe_snapshot(
             values.notna()
             & values.ne("")
             & values.str.lower().ne("nan")
-            & values.str.lower().ne("none")
+            & ~values.str.lower().isin({"nan", "none", "null", "<na>", "nat"})
         )
 
     # Prefer a complete identifier column. If none is complete, retain the
