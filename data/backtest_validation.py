@@ -86,9 +86,32 @@ def chronological_holdout_validation(
     train = before[before["exit_date"] < test_start].copy()
     purged = before[before["exit_date"] >= test_start].copy()
 
+    # Create an inner chronological validation slice using ONLY the outer
+    # training period. The outer test partition is never inspected when
+    # forming this split and remains available as a future untouched holdout.
+    inner_dates = sorted(train["signal_date"].astype(int).unique().tolist())
+    train_fit = train.iloc[0:0].copy()
+    train_validation = train.iloc[0:0].copy()
+    inner_purged = train.iloc[0:0].copy()
+    inner_validation_start = None
+    if len(inner_dates) >= min_unique_dates:
+        inner_split_index = int(math.floor(len(inner_dates) * 0.70))
+        inner_split_index = min(max(inner_split_index, 1), len(inner_dates) - 1)
+        inner_validation_start = int(inner_dates[inner_split_index])
+        inner_before = train[train["signal_date"] < inner_validation_start].copy()
+        train_validation = train[train["signal_date"] >= inner_validation_start].copy()
+        train_fit = inner_before[inner_before["exit_date"] < inner_validation_start].copy()
+        inner_purged = inner_before[inner_before["exit_date"] >= inner_validation_start].copy()
+
     summary_rows = []
     bucket_rows = []
-    for partition, frame in (("train", train), ("test", test)):
+    partitions = (
+        ("train", train),
+        ("train_fit", train_fit),
+        ("train_validation", train_validation),
+        ("test", test),
+    )
+    for partition, frame in partitions:
         if frame.empty:
             continue
         for horizon, group in frame.groupby("horizon_sessions", sort=True):
@@ -191,6 +214,33 @@ def chronological_holdout_validation(
     train_max_exit = int(train["exit_date"].max()) if not train.empty else None
     test_min_signal = int(test["signal_date"].min()) if not test.empty else None
     embargo_violations = int((train["exit_date"] >= test_start).sum())
+    fit_max_exit = int(train_fit["exit_date"].max()) if not train_fit.empty else None
+    validation_min_signal = int(train_validation["signal_date"].min()) if not train_validation.empty else None
+    validation_max_signal = int(train_validation["signal_date"].max()) if not train_validation.empty else None
+    inner_embargo_violations = int((train_fit["exit_date"] >= inner_validation_start).sum()) if inner_validation_start is not None else 0
+    nested_training_validation = {
+        "status": "completed" if not train_fit.empty and not train_validation.empty else "insufficient_training_dates",
+        "fit_rows_after_exit_embargo": int(len(train_fit)),
+        "validation_rows": int(len(train_validation)),
+        "purged_fit_rows": int(len(inner_purged)),
+        "split_signal_date": inner_validation_start,
+        "max_fit_exit_date": fit_max_exit,
+        "min_validation_signal_date": validation_min_signal,
+        "max_validation_signal_date": validation_max_signal,
+        "exit_embargo_violations": inner_embargo_violations,
+        "embargo_verified": bool(
+            inner_validation_start is not None
+            and not train_fit.empty and not train_validation.empty
+            and fit_max_exit < validation_min_signal
+            and inner_embargo_violations == 0
+        ),
+        "validation_is_subset_of_outer_train": bool(
+            not train_validation.empty
+            and (validation_max_signal is not None)
+            and validation_max_signal < test_start
+        ),
+        "purpose": "training-only feature/family diagnostics; do not fit against outer test",
+    }
     return {
         "status": "completed" if not train.empty and not test.empty else "incomplete_partition",
         "summary": summary_rows,
@@ -212,6 +262,7 @@ def chronological_holdout_validation(
                 and train_max_exit < test_min_signal
                 and embargo_violations == 0
             ),
+            "nested_training_validation": nested_training_validation,
             "embargo_rule": "training exit_date must be strictly earlier than first test signal_date",
             "overlapping_holding_periods_note": "Trades within each partition may still overlap across symbols and dates; this is not a portfolio simulation.",
             "universe_note": "Input comes from the current scanner shortlist and is subject to shortlist and survivorship selection bias.",
