@@ -62,7 +62,8 @@ class InvestorPdfTests(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
             with (root / "investor_trade_plans.csv").open("w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=[
-                    "symbol", "close", "technical_score", "signal_quality_score",
+                    "symbol", "close", "technical_score", "score_coverage_pct",
+                    "minimum_score_coverage_pct", "core_family_coverage_passed", "signal_quality_score",
                     "overall_entry_decision", "buy_now", "pullback_entry_status",
                     "breakout_status", "entry_low", "entry_high", "stop_loss",
                     "target1_low", "target2_low", "target3", "support20",
@@ -72,7 +73,8 @@ class InvestorPdfTests(unittest.TestCase):
                 writer.writeheader()
                 writer.writerow({
                     "symbol": "TEST", "close": "1000", "technical_score": "75",
-                    "signal_quality_score": "70", "overall_entry_decision": "wait",
+                    "score_coverage_pct": "92", "minimum_score_coverage_pct": "70",
+                    "core_family_coverage_passed": "True", "signal_quality_score": "70", "overall_entry_decision": "wait",
                     "buy_now": "False", "pullback_entry_status": "wait",
                     "breakout_status": "wait", "volume_audit_status": "verified",
                 })
