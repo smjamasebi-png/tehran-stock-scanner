@@ -2234,3 +2234,40 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   TSETMC-derived transport candidate only; it needs the user's own key and
   provider confirmation that GitHub Actions use is allowed. No credential has
   been requested or stored, and no unverified fallback has been enabled.
+
+
+### Alternate route diagnostics from GitHub-hosted runner — 2026-12-18
+- PR #116 merged as 495ddacd0333a3d40683098eecd8774475221ed9:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/116
+- New isolated workflow `.github/workflows/source-diagnostics.yml` probes five
+  public routes without credentials or publishing scanner output: TSETMC primary
+  CDN MarketWatch, TSETMC mirror MarketWatch, legacy `old.tsetmc.com` MarketWatch,
+  official `webgw.tse.ir` MarketWatch, and BrsApi host (without an API key).
+- Diagnostic run 50310405071 completed successfully. Results from the actual
+  GitHub-hosted ubuntu-latest runner:
+  * `cdn.tsetmc.com`: URL timeout after 36.34 seconds.
+  * `cdn10.tsetmc.com`: DNS NameResolutionError after 0.319 seconds.
+  * `old.tsetmc.com`: URL timeout after 24.337 seconds.
+  * `webgw.tse.ir`: URL timeout after 14.807 seconds.
+  * `api.brsapi.ir`: host reachable; returned HTTP 400 without a key (expected
+    unauthenticated request rejection; this does not prove authenticated API
+    access or data validity).
+- PR Regression run 50310405190 passed compile and all 343 deterministic tests
+  in 11.22 seconds.
+- BrsApi public docs describe `AllSymbols.php?key=...&type=1` as a bulk live
+  feed for shares, ETFs and rights, with fields including `time`, `l18`, `l30`,
+  `isin`, `id`, `pc`, `pl`, `py`, `pf`, `pmin`, `pmax`, volume/value, investor
+  flows, and five-level order book. Its sample mixes equities and funds and
+  does not expose a documented `yVal`; any adapter must map exact `id` to the
+  scanner's verified instrument metadata and reject unknown IDs.
+- BrsApi's terms require a personal, non-transferable key; default limits are
+  300 requests per 5 minutes, at least 300ms between consecutive requests, and
+  20 requests/second per IP. The terms prohibit proxy services and name some
+  cloud platforms as disallowed; GitHub Actions is not explicitly named.
+  Obtain provider confirmation that GitHub Actions use is permitted before
+  asking the user to create/store a key. Never use the example key shown in
+  public documentation. See provider terms and API guide.
+- No alternate source is integrated. BrsApi is TSETMC-derived and can only be
+  evaluated as a transport fallback, not an independent price confirmation.
+  No stale quote fallback; core scanner still fails closed and
+  `entry_review_enabled=false` remains unchanged.
