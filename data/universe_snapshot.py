@@ -256,7 +256,7 @@ def audit_universe_history_archive(
         session_dates = set(frame["snapshot_session_date_tehran"].dropna().astype(str))
         run_ids = set(frame["snapshot_run_id"].dropna().astype(str))
         codes = frame["ins_code"].astype("string").str.strip()
-        invalid_codes = int((codes.isna() | ~codes.str.fullmatch(r"\\d+").fillna(False)).sum())
+        invalid_codes = int((codes.isna() | ~codes.str.fullmatch(r"\d+").fillna(False)).sum())
         duplicate_codes = int(codes.duplicated(keep=False).sum())
         valid_file = (
             capture_types == {"scheduled_after_close"}
