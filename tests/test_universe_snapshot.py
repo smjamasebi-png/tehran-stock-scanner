@@ -125,6 +125,9 @@ class UniverseSnapshotTests(unittest.TestCase):
                 {"ins_code": "200", "symbol": "BBB", "company_id": "null"},
                 {"ins_code": "300", "symbol": "CCC", "company_id": "CO-2"},
                 {"ins_code": "400", "symbol": "DDD", "company_id": "<NA>"},
+                {"ins_code": "500", "symbol": "EEE", "company_id": "NaN"},
+                {"ins_code": "600", "symbol": "FFF", "company_id": "None"},
+                {"ins_code": "700", "symbol": "GGG", "company_id": "NaT"},
             ]),
             pd.DataFrame(columns=["ins_code", "symbol", "company_id"]),
             run_id=11,
@@ -133,7 +136,7 @@ class UniverseSnapshotTests(unittest.TestCase):
         self.assertIsNone(audit["distinct_company_count"])
         self.assertEqual(audit["company_identity_status"], "partial_identifier_coverage")
         self.assertEqual(audit["company_identity_rows_with_id"], 2)
-        self.assertEqual(audit["company_identity_coverage_pct"], 50.0)
+        self.assertAlmostEqual(audit["company_identity_coverage_pct"], 28.57)
 
     def test_manual_dispatch_is_not_mislabeled_as_after_close(self):
         snapshot, audit = build_universe_snapshot(
