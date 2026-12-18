@@ -255,6 +255,12 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
                 ("قیمت پایانی آخرین روز کامل", f"{row.get('close') or '—'} (تاریخ {row.get('daily_history_date') or 'نامشخص'})"),
                 *_live_quote_rows(row),
                 ("امتیاز تکنیکال", row.get("technical_score")),
+                ("پوشش واقعی مؤلفه‌های تکنیکال", f"{row.get('score_coverage_pct') if row.get('score_coverage_pct') not in (None, '') else '—'}٪ (حداقل {row.get('minimum_score_coverage_pct') if row.get('minimum_score_coverage_pct') not in (None, '') else '—'}٪)"),
+                ("پوشش خانواده‌های اصلی", (
+                    "کافی" if str(row.get("core_family_coverage_passed")).strip().lower() in {"true", "1"}
+                    else "ناکافی" if str(row.get("core_family_coverage_passed")).strip().lower() in {"false", "0"}
+                    else "ثبت‌نشده"
+                )),
                 ("کیفیت سیگنال (نه احتمال سود)", f"{row.get('signal_quality_score') if row.get('signal_quality_score') is not None else '—'} ({_signal_quality_label(row)})"),
                 ("مجوز بررسی ورود", row.get("entry_review_status", "غیرفعال؛ اعتبارسنجی امتیازها تکمیل نشده است")),
                 ("تصمیم ورود", _display_status(row.get("overall_entry_decision"))),
