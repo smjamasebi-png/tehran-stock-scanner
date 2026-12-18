@@ -20,6 +20,16 @@ def _capture_type(event_name: str | None, schedule: str | None) -> str:
     return event or "unknown"
 
 
+def _normalized_values(series: pd.Series) -> list[str]:
+    """Return stable non-empty text identities without fuzzy ticker matching."""
+    values = {
+        str(value).strip()
+        for value in series.dropna().tolist()
+        if str(value).strip() and str(value).strip().lower() != "nan"
+    }
+    return sorted(values)
+
+
 def build_universe_snapshot(
     regular: pd.DataFrame,
     special: pd.DataFrame,
@@ -29,7 +39,12 @@ def build_universe_snapshot(
     schedule: str | None = None,
     captured_at_utc: datetime | None = None,
 ) -> tuple[pd.DataFrame, dict]:
-    """Combine regular and special yVal=300 rows with Tehran-local snapshot metadata."""
+    """Combine regular and special yVal=300 rows with Tehran-local snapshot metadata.
+
+    Exact insCode remains the instrument identity. It is not a company identity:
+    company counts are reported only when a verified company identifier is
+    explicitly present in the input; ticker counts are labeled as ticker counts.
+    """
     regular_frame = regular.copy() if isinstance(regular, pd.DataFrame) else pd.DataFrame()
     special_frame = special.copy() if isinstance(special, pd.DataFrame) else pd.DataFrame()
     regular_count = int(len(regular_frame))
@@ -55,6 +70,32 @@ def build_universe_snapshot(
     ].copy()
     invalid_ins_code_rows_removed = input_rows - len(frame)
     valid_rows_before_deduplication = int(len(frame))
+
+    # Do not silently hide conflicting metadata when the same instrument code
+    # occurs in both input universes. Regular rows retain precedence, but every
+    # disagreement is surfaced in the audit for manual reconciliation.
+    identity_columns = [
+        column for column in (
+            "symbol", "name", "company_id", "company_code", "company_isin",
+            "special_market_classification", "universe_class",
+        )
+        if column in frame.columns
+    ]
+    duplicate_identity_disagreements = []
+    duplicate_rows = frame[frame.duplicated("ins_code", keep=False)]
+    for ins_code, group in duplicate_rows.groupby("ins_code", sort=True):
+        differing_fields = {
+            column: _normalized_values(group[column])
+            for column in identity_columns
+            if len(_normalized_values(group[column])) > 1
+        }
+        if differing_fields:
+            duplicate_identity_disagreements.append({
+                "ins_code": str(ins_code),
+                "row_count": int(len(group)),
+                "differing_fields": differing_fields,
+            })
+
     frame = frame.drop_duplicates("ins_code", keep="first").reset_index(drop=True)
     duplicate_codes_removed = valid_rows_before_deduplication - len(frame)
 
@@ -71,6 +112,21 @@ def build_universe_snapshot(
     frame["snapshot_year_tehran"] = tehran_now.strftime("%Y")
     frame["snapshot_capture_type"] = capture_type
 
+    # These are deliberately separate metrics. A ticker is not a verified
+    # legal/company identity, and insCode is an instrument identifier.
+    symbol_count = None
+    if "symbol" in frame.columns:
+        symbol_count = len(_normalized_values(frame["symbol"]))
+    company_id_column = next(
+        (column for column in ("company_id", "company_code", "company_isin")
+         if column in frame.columns and frame[column].notna().any()),
+        None,
+    )
+    distinct_company_count = (
+        len(_normalized_values(frame[company_id_column]))
+        if company_id_column else None
+    )
+
     audit = {
         "status": "available" if not frame.empty else "empty",
         "snapshot_run_id": str(run_id),
@@ -81,9 +137,23 @@ def build_universe_snapshot(
         "regular_input_rows": regular_count,
         "special_input_rows": special_count,
         "unique_instrument_codes": int(frame["ins_code"].nunique()),
+        "unique_ticker_symbols": symbol_count,
+        "distinct_company_count": distinct_company_count,
+        "company_identity_status": (
+            "verified_identifier_available"
+            if company_id_column else "unavailable_no_verified_company_identifier"
+        ),
+        "company_identity_column": company_id_column,
         "invalid_ins_code_rows_removed": int(invalid_ins_code_rows_removed),
         "duplicate_codes_removed": int(duplicate_codes_removed),
+        "duplicate_identity_disagreement_groups": int(len(duplicate_identity_disagreements)),
+        "duplicate_identity_disagreements_sample": duplicate_identity_disagreements[:25],
         "identity_key": "exact_ins_code",
         "duplicate_precedence": "regular_common_stock_before_special_variant",
+        "identity_metric_note": (
+            "insCode counts instruments; ticker symbols are not guaranteed to be "
+            "one-to-one with companies. Company count is null unless a verified "
+            "company identifier is supplied."
+        ),
     }
     return frame, audit
