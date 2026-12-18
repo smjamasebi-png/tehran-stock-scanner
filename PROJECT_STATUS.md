@@ -2003,12 +2003,15 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - The previous head `c83e71e4be6beea301de2bf52ae380fc11bcedae` passed
   compile and 330 tests in run `50273706961`; that result does not cover this
   expanded test-only commit.
-- As of this checkpoint, no Actions run or commit status was returned for
-  `f8a83d02c29f95197f0b5d65607867fb3ce01096`. PR #108 metadata confirms
-  head SHA `f8a83d02c29f95197f0b5d65607867fb3ce01096`, open, draft,
-  unmerged, and mergeable. Its description was corrected to state the
-  330-test result applies to the previous code head and the expanded test
-  remains pending.
-- Next: recheck the PR head's Actions result before any further code edits.
-  Keep all PRs unmerged. Live TSETMC recovery and full-market coverage remain
-  separate unresolved validation tasks.
+- The first run for the test-only commit (`50285318263`) was cancelled
+  during dependency installation after a subsequent branch update; it did
+  not reach compilation or tests.
+- The latest branch-head regression run `50285387398` completed successfully:
+  compile passed and **330 tests passed in 18.16s**. This run includes the
+  expanded five-sentinel test and the current branch head at that checkpoint.
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50285387398
+- PR #108 remains open, draft, unmerged; the latest verified head at this
+  checkpoint is `f072c324971c79833d48c1dd468a88fa39d70173`.
+- This remains deterministic validation only. Live TSETMC recovery and
+  full-market coverage remain separate unresolved validation tasks.
+  Keep all PRs unmerged without explicit owner approval.
