@@ -2130,3 +2130,24 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - Next action: validate the BrsApi permission/credential path with the user
   before using any key; independently continue static report/PDF validation
   and official listed-universe reconciliation without fabricating live data.
+
+
+### Investor-report integrity gate — 2026-12-18
+- PR #113 was merged to main as commit f5bd186637edd984aa1eea7260c80860f5079120:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/113
+- The optional investor-report job now reports success only if every selected
+  candidate history is recovered, every expected chart is generated and PNG-
+  validated, PDF card count matches candidates, and Persian font plus RTL
+  shaping are available. Partial PDF/JSON artifacts are retained for diagnosis,
+  but the job fails so an incomplete report cannot be published as latest.
+  The PDF explicitly states when a symbol chart is missing.
+- PR Regression Tests run 50306468051 on the PR head: compile passed and
+  341 tests passed in 20.63 seconds. Post-merge regression run 50306696505:
+  compile passed and 341 tests passed in 14.36 seconds.
+- The merge triggered scanner run 50306696346 (push event). Its TSETMC
+  primary/mirror preflight completed successfully and metadata-cache restore
+  succeeded; the full scanner step was still running at this checkpoint.
+  Do not claim a live scan/report success until that run completes and its
+  artifacts and freshness checks are inspected.
+- The core scan, live fail-closed policy, scoring/ranking, and
+  entry_review_enabled=false were not changed by PR #113.
