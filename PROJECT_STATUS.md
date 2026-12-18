@@ -2176,3 +2176,24 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   cost but preserves useful early diagnostics; no retry budget was expanded.
 - Core scanner remains fail-closed. No fallback to stale prices, no third provider
   integration, and no activation of `entry_review_enabled` were made.
+
+
+### Real PDF render tests and workflow efficiency — 2026-12-18
+- PR #114 was merged as 11ca9943c00af6459c46ca95984d239e9e71e29d:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/114
+  It adds real ReportLab PDF rendering smoke tests to the existing PDF test
+  module. The tests verify an actual PDF file, Persian font plus RTL shaping,
+  embedding an existing chart, and graceful PDF generation when a chart is
+  missing. PR Regression run 50309061603 passed compile and all 343 tests in
+  17.90 seconds (up from 341).
+- PR #115 is open for review and has removed the redundant workflow-level
+  TSETMC MarketWatch preflight. The scanner already runs bounded source checks
+  itself and emits the definitive diagnostics, so the extra workflow probe
+  duplicated requests and displayed a green step even when both sources failed.
+  This workflow-only change does not change scanner retries or fail-closed rules.
+  PR Regression run 50309319553 was queued; wait for its result before merging.
+- Latest confirmed live scan remains run 50306696346: MarketWatch unavailable
+  from the GitHub runner (primary connect timeout, mirror DNS resolution error).
+  Artifact 17231491938 was inspected; it contains no live quotes or reports.
+- No real-market scan, investor PDF, or candidate list has yet been validated.
+  The 343 passing tests validate code paths only, not TSETMC live reachability.
