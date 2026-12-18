@@ -292,15 +292,22 @@ def generate_investor_pdf(report_dir: str | Path) -> dict:
             story.append(Paragraph(_rtl(escape(_translate_status_tokens(para))), small_style))
 
         chart = charts.get(symbol)
-        if chart and chart.get("path"):
-            chart_path = root / chart["path"]
-            if chart_path.exists():
-                try:
-                    img = Image(str(chart_path), width=160 * mm, height=92 * mm, kind="proportional")
-                    story.append(Spacer(1, 2 * mm))
-                    story.append(img)
-                except Exception:
-                    story.append(Paragraph(_rtl("نمودار این نماد در PDF قابل درج نبود؛ فایل PNG در بسته گزارش موجود است."), small_style))
+        chart_path = root / chart["path"] if chart and chart.get("path") else None
+        if chart_path is not None and chart_path.exists():
+            try:
+                img = Image(str(chart_path), width=160 * mm, height=92 * mm, kind="proportional")
+                story.append(Spacer(1, 2 * mm))
+                story.append(img)
+            except Exception:
+                story.append(Paragraph(
+                    _rtl("نمودار این نماد در PDF قابل درج نبود؛ فایل PNG یا خطای آن در بسته گزارش ثبت شده است."),
+                    small_style,
+                ))
+        else:
+            story.append(Paragraph(
+                _rtl("نمودار این نماد در این اجرا تولید نشده یا فایل آن موجود نیست؛ جزئیات در investor_report.json ثبت شده است."),
+                small_style,
+            ))
         if idx < len(paragraphs):
             story.append(PageBreak())
 
