@@ -2314,3 +2314,33 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - Current integration gate remains closed: no key, no provider permission,
   no alternate adapter in production, no stale-price substitution, and
   `entry_review_enabled=false`.
+
+
+### Workflow decoupling and repository state recheck — 2026-12-18
+- Rechecked the current default branch through GitHub: latest main commit is
+  `548cd78677faf2fd242464849ce78c9a73f065c9` (BrsApi policy clarification).
+- Re-read `.github/workflows/main.yml`: manual `workflow_dispatch` remains
+  enabled; the Saturday–Wednesday UTC schedules map to 11:00 and 12:45 Tehran;
+  concurrency prevents overlapping scans; scanner step timeout is 30 minutes
+  and job timeout is 40 minutes. No schedule or runtime settings were changed.
+- Rechecked PR #1: it remains open and unmerged, preserving the earlier
+  explicit user instruction. No action was taken on it.
+- Inspected the latest main live-scan job logs for run 50309514710. It failed
+  only at MarketWatch retrieval after bounded primary CDN connection timeouts
+  and mirror DNS failures. The deterministic regression run 50310405190
+  completed successfully with 343 tests.
+- Identified a workflow coupling: `universe-validation` has
+  `needs: scan` and runs only when `needs.scan.result == 'success'`. Thus a
+  TSETMC live transport outage also suppresses the technical-score validation
+  job, even though its historical analysis is conceptually separable from the
+  live MarketWatch snapshot. This is a process limitation, not evidence of
+  incorrect scores. Future work should evaluate a safe, immutable, point-in-time
+  input artifact for validation and avoid substituting the metadata cache or
+  stale quotes as current data.
+- No code, scanner behavior, schedule, data-source list, report publication,
+  or entry-review gate was changed in this checkpoint. The BrsApi permission
+  gate remains closed; no key is present. `entry_review_enabled=false` remains.
+- Next technical task: inspect the provenance and retention of archived
+  point-in-time universe snapshots and design an independent validation job
+  that consumes only a verified historical snapshot plus explicitly dated
+  price history, with clear survivorship-bias and freshness disclosures.
