@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.backtest_validation import chronological_holdout_validation
@@ -36,6 +37,27 @@ DEFAULT_PORTFOLIO_MAX_POSITIONS = 5
 DEFAULT_PORTFOLIO_MAX_POSITION_PCT = 0.20
 DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT = 0.01
 DEFAULT_PORTFOLIO_SECTOR_CAP_PCT = 0.40
+DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES = 5
+
+
+class ConsecutiveTransportFailureCircuitBreaker:
+    """Stop optional backtests quickly when the historical-data provider is down."""
+
+    def __init__(self, threshold: int = DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES):
+        if not isinstance(threshold, int) or threshold < 1:
+            raise ValueError("circuit-breaker threshold must be a positive integer")
+        self.threshold = threshold
+        self.consecutive_failures = 0
+
+    def record_success(self) -> None:
+        self.consecutive_failures = 0
+
+    def record_failure(self, error: Exception) -> bool:
+        if isinstance(error, (requests.Timeout, requests.ConnectionError)):
+            self.consecutive_failures += 1
+        else:
+            self.consecutive_failures = 0
+        return self.consecutive_failures >= self.threshold
 
 
 def _select_universe(path: Path, limit: int) -> list[dict]:
@@ -119,7 +141,10 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                         portfolio_max_positions: int = DEFAULT_PORTFOLIO_MAX_POSITIONS,
                         portfolio_max_position_pct: float = DEFAULT_PORTFOLIO_MAX_POSITION_PCT,
                         portfolio_risk_per_trade_pct: float = DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT,
-                        portfolio_sector_cap_pct: float = DEFAULT_PORTFOLIO_SECTOR_CAP_PCT) -> dict:
+                        portfolio_sector_cap_pct: float = DEFAULT_PORTFOLIO_SECTOR_CAP_PCT,
+                        max_consecutive_transport_failures: int = DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES) -> dict:
+    if not isinstance(max_consecutive_transport_failures, int) or max_consecutive_transport_failures < 1:
+        raise ValueError("max_consecutive_transport_failures must be a positive integer")
     if max_per_universe < 0:
         raise ValueError("max_per_universe must be zero (all shortlist rows) or positive")
     if lookback < 61:
@@ -159,6 +184,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     total = sum(len(items) for items in universes.values())
     processed = 0
     started = time.perf_counter()
+    transport_breaker = ConsecutiveTransportFailureCircuitBreaker(max_consecutive_transport_failures)
+    circuit_breaker_triggered = False
 
     # Use the same provider-event/reference-price adjustment policy as the
     # scanner. The source is not exchange-certified, so every adjustment stays
@@ -228,6 +255,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             )
             try:
                 history = get_daily_history(item["ins_code"], pause=0, preserve_invalid=True)
+                transport_breaker.record_success()
                 if not history.empty:
                     history = history.tail(lookback).reset_index(drop=True)
                 event_bundle = (
@@ -319,6 +347,20 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                     "error": f"{type(exc).__name__}: {exc}",
                 })
                 print(f"Backtest error for {item['symbol']}: {errors[-1]['error']}", flush=True)
+                if transport_breaker.record_failure(exc):
+                    circuit_breaker_triggered = True
+                    print(
+                        "BACKTEST_DATA_SOURCE_CIRCUIT_BREAKER: "
+                        + json.dumps({
+                            "status": "opened",
+                            "consecutive_transport_failures": transport_breaker.consecutive_failures,
+                            "threshold": transport_breaker.threshold,
+                            "processed_instruments": processed,
+                            "remaining_instruments": total - processed,
+                            "action": "stop_fetching; preserve partial outputs; do not treat as completed validation",
+                        }, ensure_ascii=False),
+                        flush=True,
+                    )
 
             elapsed = round(time.perf_counter() - instrument_started, 2)
             print(
@@ -332,6 +374,27 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
                     all_composite_trades, all_composite_summaries, audits, errors,
                 )
                 print(f"Backtest checkpoint saved: {processed}/{total}", flush=True)
+            if circuit_breaker_triggered:
+                break
+        if circuit_breaker_triggered:
+            break
+
+    skipped_instruments = []
+    if circuit_breaker_triggered:
+        remaining_to_skip = max(0, total - processed)
+        for kind, rows in universes.items():
+            for row in rows:
+                if len(skipped_instruments) >= remaining_to_skip:
+                    break
+                # The current failing instrument is already counted as processed.
+                if any(a.get("ins_code") == row.get("ins_code") for a in audits) or any(
+                    e.get("ins_code") == row.get("ins_code") for e in errors
+                ):
+                    continue
+                skipped_instruments.append({"instrument_type": kind, **row,
+                                            "status": "skipped_after_data_source_circuit_breaker"})
+            if len(skipped_instruments) >= remaining_to_skip:
+                break
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     trades_path = REPORT_DIR / "backtest_trades.csv"
@@ -473,7 +536,15 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     )
 
     report = {
-        "status": "completed",
+        "status": "partial_data_source_unavailable" if circuit_breaker_triggered else "completed",
+        "data_source_circuit_breaker": {
+            "triggered": circuit_breaker_triggered,
+            "threshold": transport_breaker.threshold,
+            "consecutive_transport_failures": transport_breaker.consecutive_failures,
+            "skipped_instrument_count": len(skipped_instruments),
+            "skipped_instruments": skipped_instruments,
+            "partial_results_are_not_valid_for_score_governance": circuit_breaker_triggered,
+        },
         "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
         "selection": {
             "source": "latest scanner research-candidate artifacts",
@@ -587,7 +658,9 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     # periodic checkpoint is otherwise left marked in_progress even after a
     # successful run, which makes downstream monitoring ambiguous.
     final_checkpoint = {
-        "status": "completed",
+        "status": report["status"],
+        "data_source_circuit_breaker": report["data_source_circuit_breaker"],
+        "skipped_instrument_count": len(skipped_instruments),
         "processed_instruments": processed,
         "total_instruments": total,
         "error_count": len(errors),
@@ -635,14 +708,22 @@ def main():
     parser.add_argument("--portfolio-max-position-pct", type=float, default=DEFAULT_PORTFOLIO_MAX_POSITION_PCT)
     parser.add_argument("--portfolio-risk-per-trade-pct", type=float, default=DEFAULT_PORTFOLIO_RISK_PER_TRADE_PCT)
     parser.add_argument("--portfolio-sector-cap-pct", type=float, default=DEFAULT_PORTFOLIO_SECTOR_CAP_PCT)
+    parser.add_argument("--max-consecutive-transport-failures", type=int,
+                        default=DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES,
+                        help="Stop the optional backtest after this many consecutive TSETMC transport failures.")
     args = parser.parse_args()
-    run_market_backtest(
+    report = run_market_backtest(
         args.max_per_universe, args.lookback, args.cost_bps,
         args.max_daily_participation, args.position_adv_fraction,
         args.portfolio_starting_capital, args.portfolio_max_positions,
         args.portfolio_max_position_pct, args.portfolio_risk_per_trade_pct,
-        args.portfolio_sector_cap_pct,
+        args.portfolio_sector_cap_pct, args.max_consecutive_transport_failures,
     )
+    if report.get("status") != "completed":
+        raise SystemExit(
+            "BACKTEST_INCOMPLETE: partial artifacts were saved, but data-source outage "
+            "prevented a complete walk-forward validation."
+        )
 
 
 if __name__ == "__main__":
