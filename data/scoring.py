@@ -151,17 +151,24 @@ def _component_values(row):
         max(0.0, min(1.0, v["RELATIVE_VOLUME_20"] / 2.0))
         if v["RELATIVE_VOLUME_20"] is not None else None
     )
-    out["pullback_quality"] = v["PULLBACK_QUALITY"]
+    out["pullback_quality"] = (
+        max(0.0, min(1.0, v["PULLBACK_QUALITY"]))
+        if v["PULLBACK_QUALITY"] is not None else None
+    )
     out["cmf_positive"] = (
         max(0.0, min(1.0, 0.5 + v["CMF_20"] / 0.4))
         if v["CMF_20"] is not None else None
     )
 
     adx, plus, minus = v["ADX_14"], v["PLUS_DI_14"], v["MINUS_DI_14"]
-    if adx is not None and plus is not None and minus is not None:
-        directional = (plus / (plus + minus)) if plus + minus > 0 else 0.5
+    if (adx is not None and plus is not None and minus is not None
+            and 0.0 <= adx <= 100.0 and plus >= 0.0 and minus >= 0.0
+            and plus + minus > 0.0):
+        # ADX measures strength, not direction. Keep a neutral 0.5 baseline,
+        # then let DI imbalance move the grade symmetrically around neutral.
         strength = max(0.0, min(1.0, adx / 40.0))
-        out["adx_trend_confirmed"] = strength * directional
+        directional_bias = (plus - minus) / (plus + minus)
+        out["adx_trend_confirmed"] = 0.5 + 0.5 * strength * directional_bias
     else:
         out["adx_trend_confirmed"] = None
     return out
