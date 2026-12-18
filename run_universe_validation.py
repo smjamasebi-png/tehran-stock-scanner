@@ -20,7 +20,8 @@ from data.backtest_validation import chronological_holdout_validation
 from data.historical_analysis import apply_inferred_price_adjustments
 from data.indicators import calculate_indicators
 from data.market_data import get_corporate_action_events, get_daily_history
-from data.scoring import add_volume_average, score_latest_signal\nfrom data.universe_snapshot import audit_universe_history_archive
+from data.scoring import add_volume_average, score_latest_signal
+from data.universe_snapshot import audit_universe_history_archive
 
 REPORT_DIR = Path("reports")
 REQUIRED_HISTORY_COLUMNS = ("date", "open", "high", "low", "close", "volume")
