@@ -307,6 +307,9 @@ def score_symbol_history(
         "skipped_or_unready_scores": int(skipped_scores),
         "indicator_calculation_passes": int(indicator_passes),
         "outcome_adjustment_status": outcome_adjustment_audit.get("status"),
+        "outcome_adjustment_verification_status": outcome_adjustment_audit.get(
+            "adjustment_verification_status", "unavailable"
+        ),
         "outcome_adjustment_event_count": outcome_adjustment_audit.get("event_count", 0),
         "outcome_temporal_scope": "realized_corporate_actions_applied_for_forward_return_accounting",
         "score_under_test": "technical_score",
@@ -704,6 +707,9 @@ def run_universe_validation(
                 "ins_code": code,
                 **history_audit,
                 "adjustment_status": history_audit.get("outcome_adjustment_status"),
+                "adjustment_verification_status": history_audit.get(
+                    "outcome_adjustment_verification_status", "unavailable"
+                ),
                 "adjustment_event_count": history_audit.get("outcome_adjustment_event_count", 0),
                 "predictor_event_regime_count": history_audit.get("predictor_event_regime_count", 0),
                 "predictor_temporal_scope": history_audit.get("predictor_temporal_scope"),
