@@ -2213,3 +2213,24 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   artifacts, and report freshness before declaring any live scan successful.
 - No new MarketWatch fallback, no extra retries, and no stale-price substitution
   were introduced. `entry_review_enabled=false` remains in force.
+
+
+### Post-merge live run after preflight removal — 2026-12-18
+- Main workflow run 50309514710 completed with MarketWatch failure after the
+  redundant preflight was removed. Its scanner diagnostics independently show
+  the same primary CDN ConnectTimeout and mirror DNS NameResolutionError.
+  The scanner exhausted the existing two bounded cycles and failed closed.
+- The run artifact 17230774304 was downloaded and inspected. It contains only
+  `scan_progress.json`, metadata cache, and runtime telemetry; progress stopped
+  at `market_watch_start`. No live prices, rankings, charts, or PDF exist.
+- Runner telemetry: approximately 14.9 GB MemAvailable and 86 GB disk free;
+  resource exhaustion is not a plausible cause of this failure.
+- Removing the preflight did not change the root failure; it did remove duplicate
+  requests and saved roughly one primary connect-timeout window per run.
+- Regression run 50309514737 on the merged workflow commit passed compile and
+  all 343 tests in 14.68 seconds.
+- Next blocking decision: a permitted alternate transport/provider is needed
+  if GitHub-hosted runners cannot reach TSETMC. BrsApi remains an unintegrated,
+  TSETMC-derived transport candidate only; it needs the user's own key and
+  provider confirmation that GitHub Actions use is allowed. No credential has
+  been requested or stored, and no unverified fallback has been enabled.
