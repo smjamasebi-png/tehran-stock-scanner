@@ -1830,3 +1830,75 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - Keep PR #107 open and unmerged pending owner review; passing deterministic tests does not establish live TSETMC recovery. Next live scan must verify MarketWatch source, row counts, symbol coverage, and freshness before trusting reports.
 - Review note: PR #101's nested validation implementation keeps the outer test partition separate and derives its inner split from outer training rows only. It remains unmerged and needs its own regression run plus artifact-level review; do not tune against the failed outer holdout.
 - PR #102's OHLC close-range filter is a narrow data-quality correction with a targeted regression test; it also remains draft/unmerged pending its complete test run.
+
+
+## Continuity checkpoint — 2026-12-18 (follow-up audit)
+
+### Verified default branch and outstanding live issue
+- Current `main` HEAD verified from GitHub: `33445a8bd3fce19e24e1774ddcbbf9f072266516`.
+- The preceding full production scan remains run `50129907100` on
+  `e5f2e17da768f578351a6ed86155bcc0d44c7d65`; it failed at the actual
+  MarketWatch download after the lightweight connectivity probe. No newer
+  production scan was present in the latest Actions run listing checked here.
+- The scanner still fails closed on MarketWatch errors; do not generate or
+  trust fresh buy candidates from stale quotes.
+- Main workflow inspection confirms: manual `workflow_dispatch` remains;
+  scheduled scans are Sat–Wed at 07:30 and 09:15 UTC; concurrency prevents
+  overlap; scanner step is capped at 30 minutes. The separate optional
+  backtest and investor-report workflows are dispatched only after a
+  successful core scan.
+
+### PR review evidence
+- PR #107 remains open, draft, unmerged, and mergeable. Its regression run
+  `50271438202` completed successfully: compile passed and **326 tests passed
+  in 15.29s**. The bounded second primary/mirror cycle is deterministic-test
+  validated only; live TSETMC recovery remains unverified.
+- PR #101 regression run `49030875972` completed successfully. Diff review
+  confirms its inner chronological validation derives exclusively from outer
+  training rows and applies an exit-date embargo. It does not authorize
+  tuning against the failed outer test partition.
+- PR #102 regression run `49368869310` completed successfully. Diff review
+  confirms close-out-of-range OHLC bars are now excluded rather than merely
+  counted. Both PRs remain open/unmerged pending explicit owner approval.
+
+### Newly identified universe-audit weakness and corrective PR
+- `data/universe_snapshot.py` previously deduplicated exact `ins_code`
+  values with regular rows taking precedence, but silently discarded any
+  conflicting ticker/name/company metadata on duplicate codes.
+- Its audit reported instrument-code count only. This could be misread as a
+  company count, even though `ins_code` identifies an instrument and ticker
+  symbols are not guaranteed to map one-to-one to companies.
+- Created branch `fix/universe-snapshot-identity-audit` and prepared a
+  focused correction:
+  - keep exact `ins_code` deduplication and regular-row precedence;
+  - report duplicate identity disagreement groups and a bounded sample of
+    fields that disagree;
+  - report ticker-symbol count separately;
+  - report distinct company count only when a verified company identifier is
+    explicitly present; otherwise keep it null with an explicit unavailable
+    status;
+  - add regression tests for conflicting duplicate identities and metric
+    separation.
+- Commits on the branch:
+  - `127f598c357d6c130f5513ffc75627db378f4d7e` — audit universe snapshot
+    identity disagreements.
+  - `07c42b69bd85936e0219b16b9fe43d5a32066cd3` — test explicit universe
+    identity audit fields.
+- Validation is pending GitHub Actions on the draft PR. Do not merge before
+  its full regression run passes and the user explicitly approves.
+- This correction improves audit transparency; it does not prove complete
+  exchange coverage or create a verified distinct-company count when the
+  source lacks a company identifier.
+
+### Next actions
+1. Open a draft PR for the universe identity-audit correction and inspect its
+   complete regression run, including the new tests.
+2. Keep PR #107, #101, #102 and the new audit PR unmerged pending owner review.
+3. On the next appropriate Tehran trading session, verify live MarketWatch
+   source, payload row count, quote freshness, regular/special universe counts,
+   and report artifacts on `main`. Do not dispatch a live market scan on a
+   market holiday merely to test connectivity.
+4. Continue authoritative market-listing reconciliation; report instrument
+   codes, ticker symbols, and distinct companies as separate measures.
+5. Keep `entry_review_enabled=false` until a new untouched future holdout
+   and point-in-time universe validation pass.
