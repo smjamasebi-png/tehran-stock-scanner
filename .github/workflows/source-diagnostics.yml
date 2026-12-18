@@ -86,7 +86,7 @@ jobs:
                   "shape": "legacy_delimited",
                   "at_sections": len(parts),
                   "has_market_state": len(parts) >= 5,
-                  "first_bytes": text[:100].replace("\\n", " ")[:100],
+                  "first_bytes": text[:100].replace("\n", " ")[:100],
               }
 
           results = []
@@ -140,12 +140,12 @@ jobs:
           path = os.environ.get("GITHUB_STEP_SUMMARY")
           if path:
               with open(path, "a", encoding="utf-8") as handle:
-                  handle.write("## Market-data route diagnostics\\n\\n")
-                  handle.write("| Route | HTTP | Time (s) | Result |\\n|---|---:|---:|---|\\n")
+                  handle.write("## Market-data route diagnostics\n\n")
+                  handle.write("| Route | HTTP | Time (s) | Result |\n|---|---:|---:|---|\n")
                   for item in results:
                       status = item.get("http_status", item.get("error_type", "failed"))
                       elapsed = item.get("elapsed_seconds", "-")
                       detail = item.get("rows", item.get("shape", item.get("error", "")))
-                      handle.write(f"| {item['name']} | {status} | {elapsed} | {detail} |\\n")
-                  handle.write("\\nNo credentials were used. A reachable HTTP endpoint is not considered a valid quote source unless its payload shape and freshness are verified.\\n")
+                      handle.write(f"| {item['name']} | {status} | {elapsed} | {detail} |\n")
+                  handle.write("\nNo credentials were used. A reachable HTTP endpoint is not considered a valid quote source unless its payload shape and freshness are verified.\n")
           PY
