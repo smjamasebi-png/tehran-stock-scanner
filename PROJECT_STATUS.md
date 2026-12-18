@@ -1830,3 +1830,221 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 - Keep PR #107 open and unmerged pending owner review; passing deterministic tests does not establish live TSETMC recovery. Next live scan must verify MarketWatch source, row counts, symbol coverage, and freshness before trusting reports.
 - Review note: PR #101's nested validation implementation keeps the outer test partition separate and derives its inner split from outer training rows only. It remains unmerged and needs its own regression run plus artifact-level review; do not tune against the failed outer holdout.
 - PR #102's OHLC close-range filter is a narrow data-quality correction with a targeted regression test; it also remains draft/unmerged pending its complete test run.
+
+
+## Continuity checkpoint — 2026-12-18 (follow-up audit)
+
+### Verified default branch and outstanding live issue
+- Current `main` HEAD verified from GitHub: `33445a8bd3fce19e24e1774ddcbbf9f072266516`.
+- The preceding full production scan remains run `50129907100` on
+  `e5f2e17da768f578351a6ed86155bcc0d44c7d65`; it failed at the actual
+  MarketWatch download after the lightweight connectivity probe. No newer
+  production scan was present in the latest Actions run listing checked here.
+- The scanner still fails closed on MarketWatch errors; do not generate or
+  trust fresh buy candidates from stale quotes.
+- Main workflow inspection confirms: manual `workflow_dispatch` remains;
+  scheduled scans are Sat–Wed at 07:30 and 09:15 UTC; concurrency prevents
+  overlap; scanner step is capped at 30 minutes. The separate optional
+  backtest and investor-report workflows are dispatched only after a
+  successful core scan.
+
+### PR review evidence
+- PR #107 remains open, draft, unmerged, and mergeable. Its regression run
+  `50271438202` completed successfully: compile passed and **326 tests passed
+  in 15.29s**. The bounded second primary/mirror cycle is deterministic-test
+  validated only; live TSETMC recovery remains unverified.
+- PR #101 regression run `49030875972` completed successfully. Diff review
+  confirms its inner chronological validation derives exclusively from outer
+  training rows and applies an exit-date embargo. It does not authorize
+  tuning against the failed outer test partition.
+- PR #102 regression run `49368869310` completed successfully. Diff review
+  confirms close-out-of-range OHLC bars are now excluded rather than merely
+  counted. Both PRs remain open/unmerged pending explicit owner approval.
+
+### Newly identified universe-audit weakness and corrective PR
+- `data/universe_snapshot.py` previously deduplicated exact `ins_code`
+  values with regular rows taking precedence, but silently discarded any
+  conflicting ticker/name/company metadata on duplicate codes.
+- Its audit reported instrument-code count only. This could be misread as a
+  company count, even though `ins_code` identifies an instrument and ticker
+  symbols are not guaranteed to map one-to-one to companies.
+- Created branch `fix/universe-snapshot-identity-audit` and prepared a
+  focused correction:
+  - keep exact `ins_code` deduplication and regular-row precedence;
+  - report duplicate identity disagreement groups and a bounded sample of
+    fields that disagree;
+  - report ticker-symbol count separately;
+  - report distinct company count only when a recognized company-identifier
+    field is explicitly present and duplicate identities do not conflict;
+    otherwise keep it null with an explicit unavailable/conflict status;
+  - add regression tests for conflicting duplicate identities and metric
+    separation.
+- Commits on the branch:
+  - `127f598c357d6c130f5513ffc75627db378f4d7e` — audit universe snapshot
+    identity disagreements.
+  - `07c42b69bd85936e0219b16b9fe43d5a32066cd3` — test explicit universe
+    identity audit fields.
+- Validation is pending GitHub Actions on the draft PR. Do not merge before
+  its full regression run passes and the user explicitly approves.
+- This correction improves audit transparency; it does not prove complete
+  exchange coverage or create a verified distinct-company count when the
+  source lacks a company identifier.
+
+### Next actions
+1. Open a draft PR for the universe identity-audit correction and inspect its
+   complete regression run, including the new tests.
+2. Keep PR #107, #101, #102 and the new audit PR unmerged pending owner review.
+3. On the next appropriate Tehran trading session, verify live MarketWatch
+   source, payload row count, quote freshness, regular/special universe counts,
+   and report artifacts on `main`. Do not dispatch a live market scan on a
+   market holiday merely to test connectivity.
+4. Continue authoritative market-listing reconciliation; report instrument
+   codes, ticker symbols, and distinct companies as separate measures.
+5. Keep `entry_review_enabled=false` until a new untouched future holdout
+   and point-in-time universe validation pass.
+
+
+### PR #108 follow-up terminology and test hardening
+- First complete regression run for PR #108 passed: compile succeeded and
+  **327 tests passed in 18.31s** (run `50272171238`).
+- Review found the phrase "verified company identifier" overstated what the
+  function can establish from an input column. Updated audit wording to
+  `recognized_identifier_available` / `unavailable_no_recognized_company_identifier`;
+  a company count remains null when duplicate instrument rows disagree on a
+  company identifier.
+- Added a positive regression case: three instrument codes sharing two
+  recognized company IDs must report 3 instruments and 2 distinct companies.
+- New branch head now includes these follow-up commits and requires a fresh
+  complete regression run; the earlier 327-pass run does not cover the newest
+  head. PR remains draft and unmerged.
+
+
+### Historical universe-count reconciliation — 2026-12-18
+- Reviewed actual successful scanner job logs for runs `49271738901` (14 Dec,
+  after close), `49523824336` (15 Dec, after close), and `49753192453`
+  (16 Dec, intraday).
+- Observed counts:
+  - 14 Dec: 650 yVal=300 instrument rows = 360 regular common stocks +
+    290 special variants (282 compensation variants and 8 odd-lot variants).
+  - 15 Dec: 639 yVal=300 instrument rows = 364 regular common stocks +
+    275 special variants (269 compensation variants and 6 odd-lot variants).
+  - 16 Dec intraday: 374 yVal=300 instrument rows = 365 regular common stocks
+    + 9 special variants (all 9 odd-lot variants).
+- Important correction: the intraday reduction is in special trading
+  variants, not in the regular common-stock scoring universe. The number of
+  regular common stocks queued for scoring remained stable at 360–365 across
+  these three runs. Therefore the 16 Dec run is not evidence that 265 regular
+  shares were omitted; it is evidence that intraday MarketWatch may not expose
+  all special/compensation variants. The special-variant audit is
+  time-dependent and should not be used as a proxy for independent company
+  coverage.
+- The previous shorthand of "650 companies" is not justified: 650 was an
+  instrument-code count, much of it special trading variants. Available
+  historical rows do not include a verified issuer/company identifier, so
+  distinct legal-company coverage remains unproven. Do not claim ~700
+  independent companies from the instrument count.
+- No arbitrary universe hard-stop threshold was added: the observed regular
+  scoring universe is stable, and a threshold based on total yVal=300 rows
+  would incorrectly reject a valid intraday scan because special variants
+  are not part of regular-stock scoring.
+
+### PR #108 latest validation
+- Latest head: `3471458d2b23cd4869f0d3e894cb6b7955cd58cf`.
+- Full PR regression run `50272630551` passed: compile succeeded and
+  **328 tests passed in 20.20s**.
+- This is deterministic code/test validation, not live TSETMC coverage proof.
+- PR #108 remains draft/open/unmerged pending explicit user approval.
+
+
+### PR #108 final identity-coverage hardening
+- Added coverage metrics for recognized company-ID columns:
+  `company_identity_rows_with_id` and `company_identity_coverage_pct`.
+- A distinct-company total is now emitted only if one recognized identifier
+  column covers every deduplicated instrument and there are no duplicate-code
+  identity conflicts. Partial coverage is explicitly labeled
+  `partial_identifier_coverage`; its company count remains null.
+- Added regression test proving partial company-ID coverage is never
+  misreported as a complete company total.
+- Latest code/test revision `0cdc5a81e6e153262fc61a1fa8e847938cdda950`
+  passed compile and **329 tests in 14.71s** (run `50272924767`).
+- This latest result supersedes earlier 327/328-test results. The subsequent
+  status-document update itself requires its own CI check; PR remains draft
+  and unmerged.
+
+
+### PR #108 null-like identifier sentinel hardening — 2026-12-18
+- Hardened recognized company-ID validation so string sentinels
+  `nan`, `none`, `null`, `<NA>`, and `NaT` are not counted as real IDs.
+- Added regression test `test_null_like_company_identifier_sentinels_do_not_count_as_ids`:
+  two real identifiers plus two null-like sentinels must produce 50% identifier
+  coverage, a null distinct-company count, and
+  `partial_identifier_coverage`.
+- Latest code/test head: `c83e71e4be6beea301de2bf52ae380fc11bcedae`.
+- PR regression run #50273706961 completed successfully:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50273706961
+  Python compilation passed; complete deterministic suite: **330 passed in
+  14.93s**. This supersedes the earlier 329-test result for PR #108.
+- This remains deterministic validation only. It does not prove a live
+  TSETMC recovery, complete exchange coverage, or the number of independent
+  listed companies. PR #108 remains draft/open/unmerged; do not merge without
+  explicit user approval.
+- Next: inspect the PR diff and current head metadata; then verify the next
+  documentation-only CI checkpoint. On the next Tehran trading session,
+  inspect a real main-branch MarketWatch run rather than dispatching a scan
+  on a market holiday.
+
+
+### PR #108 expanded sentinel regression — pending CI
+- Follow-up test-only commit: `f8a83d02c29f95197f0b5d65607867fb3ce01096`.
+- Expanded `test_null_like_company_identifier_sentinels_do_not_count_as_ids`
+  to cover all five spellings handled by the code: `null`, `<NA>`,
+  `NaN`, `None`, and `NaT`. With two real IDs among seven rows, expected
+  coverage is 28.57%, and distinct-company count remains null.
+- The previous head `c83e71e4be6beea301de2bf52ae380fc11bcedae` passed
+  compile and 330 tests in run `50273706961`; that result does not cover this
+  expanded test-only commit.
+- The first run for the test-only commit (`50285318263`) was cancelled
+  during dependency installation after a subsequent branch update; it did
+  not reach compilation or tests.
+- The latest branch-head regression run `50285387398` completed successfully:
+  compile passed and **330 tests passed in 18.16s**. This run includes the
+  expanded five-sentinel test and the current branch head at that checkpoint.
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50285387398
+- PR #108 remains open, draft, unmerged; the latest verified head at this
+  checkpoint is `f072c324971c79833d48c1dd468a88fa39d70173`.
+- This remains deterministic validation only. Live TSETMC recovery and
+  full-market coverage remain separate unresolved validation tasks.
+  Keep all PRs unmerged without explicit owner approval.
+
+
+### PR #108 ticker sentinel normalization — pending latest-head CI
+- Code commit `305070fbe45103432de5ca24cc6405770cc3102a` now applies the
+  same null-like sentinel filter (`nan`, `none`, `null`, `<na>`, `nat`)
+  to ticker/symbol identity counting and duplicate-field normalization.
+  This prevents literal placeholder strings from inflating unique ticker counts.
+- Test commit `95677f4bd2b1bab535de8b8cef9432db43baf6a4` adds a regression
+  with one real ticker and five null-like placeholders; expected unique ticker
+  count is one.
+- The previous validated head `f072c324971c79833d48c1dd468a88fa39d70173`
+  passed compile and 330 tests in run `50285387398`. That run predates these
+  two latest commits and does not validate this new ticker test.
+- No Actions run or commit status was returned yet for current head
+  `95677f4bd2b1bab535de8b8cef9432db43baf6a4`; do not treat it as validated.
+- PR #108 remains open/draft/unmerged. Recheck latest-head CI before further
+  code edits or merge consideration. Main remains untouched.
+
+
+### PR #108 ticker-placeholder audit — validated
+- Latest code/test commits at this checkpoint:
+  - `305070fbe45103432de5ca24cc6405770cc3102a`: shared null-like sentinel
+    normalization for ticker/symbol identity and company identifiers.
+  - `95677f4bd2b1bab535de8b8cef9432db43baf6a4`: regression test that
+    excludes five placeholder ticker values from the unique-symbol count.
+- PR regression run `50286713929` completed successfully. The job checked
+  out GitHub's PR merge ref `b45238bc03e66747d16441336788313e0fecc9cf`,
+  which includes the PR head at that time; Python compile passed and
+  **331 tests passed in 17.26s**.
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50286713929
+- This validates deterministic code behavior only. It does not prove complete
+  exchange coverage, live TSETMC recovery, or independent issuer count.
+- PR #108 remains draft/open/unmerged. Main remains untouched.
