@@ -38,11 +38,30 @@ def _get_http_session():
         _HTTP_LOCAL.session = session
     return session
 
-def _http_get(url, *, timeout, endpoint, instrument=None):
+def _get_marketwatch_session():
+    """Dedicated session with adapter retries disabled; outer loop owns retries."""
+    session = getattr(_HTTP_LOCAL, "marketwatch_session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(
+            max_retries=Retry(total=0, connect=0, read=0, status=0),
+            pool_connections=2,
+            pool_maxsize=2,
+            pool_block=True,
+        )
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        session.headers.update(HEADERS)
+        _HTTP_LOCAL.marketwatch_session = session
+    return session
+
+
+def _http_get(url, *, timeout, endpoint, instrument=None, no_retry=False):
     """GET via a per-thread keep-alive session with bounded diagnostics."""
     started = time.monotonic()
     try:
-        response = _get_http_session().get(url, timeout=timeout)
+        session = _get_marketwatch_session() if no_retry else _get_http_session()
+        response = session.get(url, timeout=timeout)
         elapsed = time.monotonic() - started
         if elapsed >= 3.0:
             print("HTTP_TIMING: " + json.dumps({
@@ -99,7 +118,9 @@ def get_market_watch(instrument_types=(300,)):
                     flush=True,
                 )
                 time.sleep(cooldown)
-            response = _http_get(url, timeout=(5, 15), endpoint="market_watch")
+            response = _http_get(
+                url, timeout=(5, 15), endpoint="market_watch", no_retry=True
+            )
             response.raise_for_status()
             break
         except requests.RequestException as exc:
