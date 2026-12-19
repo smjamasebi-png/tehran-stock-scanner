@@ -2552,3 +2552,16 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
 This checkpoint records the verified state as of 2026-12-19. It does not claim
 that a live scan, point-in-time backtest, probability calibration, or trading
 strategy has passed.
+
+
+### Follow-up check — Ichimoku cloud fields
+- Rechecked `data/indicators.py` on main at blob
+  `5bc545711ebfb78b514de2cbfa0a9423d0601692`: both
+  `ICHIMOKU_CLOUD_A_NOW` and `ICHIMOKU_CLOUD_B_NOW` are explicitly
+  generated (lines 110–111), alongside Tenkan/Kijun and shifted Senkou spans.
+  `data/scoring.py` consumes these current-cloud fields, and
+  `test_scoring.py` includes them in its bullish fixture and missing-cloud
+  coverage test. Thus the old source-level uncertainty about whether these
+  columns exist is resolved on current main. Live report presence remains
+  unverified because the latest full scan failed before MarketWatch data
+  retrieval; do not claim a fresh production-output verification.
