@@ -2439,3 +2439,116 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   Benchmark runtime on the full universe before enabling it in scheduled jobs.
 - No production code, report, scan workflow, data source, or trading gate was
   changed by this audit. `entry_review_enabled=false` remains unchanged.
+
+
+## Continuity checkpoint — 2026-12-19 (technical-score reliability and live-run recheck)
+
+### Verified repository state
+- Default branch is `main`; repository is public.
+- Verified main HEAD: `f73e4496c283e5c3ccfe487cbeed0a0027a9e781`
+  (`feat: audit archived point-in-time universe readiness`, PR #128).
+- The latest default-branch deterministic regression run inspected here is
+  run `50322041791`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50322041791
+  It completed successfully: compile passed and **359 tests passed in 18.17s**.
+- This is a deterministic test result only; it is not a successful live scan.
+- Latest inspected full scanner run remains `50309514710`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50309514710
+  The scanner failed closed at MarketWatch retrieval after two bounded cycles:
+  primary `cdn.tsetmc.com` connection timeouts and mirror
+  `cdn10.tsetmc.com` DNS resolution failures. The artifact
+  `17230774304` contains only progress/metadata/runtime diagnostics; it has
+  no live prices, rankings, charts or investor PDF. The independent
+  `universe-validation` job was skipped because it still depends on scan
+  success.
+- Resource telemetry from the failed run showed ample memory and disk; the
+  observed blocker is network reachability from the GitHub-hosted runner, not
+  demonstrated RAM/disk exhaustion.
+- Do not use cached MarketWatch metadata or stale prices as current quotes.
+  The BrsApi integration gate remains closed pending written provider
+  permission for direct GitHub Actions use and the user's own key. No key is
+  stored or requested. No paid provider is approved.
+
+### Technical score work already integrated on main
+- PR #123 merged: corrected directional ADX/DI grading and bounded pullback
+  input.
+- PR #124 merged: prevents future corporate actions from leaking into
+  historical predictor scores; validation now uses separate as-of predictor
+  and realized-outcome paths, with source-reported adjustments still marked
+  unverified.
+- PR #125 merged: score coverage is based on actual available components;
+  insufficient core-family coverage fails closed.
+- PR #127 merged: technical evidence coverage is disclosed in investor
+  reports and PDF cards.
+- PR #128 merged: audits archived point-in-time universe snapshot provenance
+  and date sufficiency.
+- Current technical scorer uses four evidence families with weights:
+  trend 40, momentum 25, participation 15, trend strength 20. It requires
+  at least 70 weighted coverage points and at least 40% component coverage
+  in each core family (trend, momentum, participation) before producing a
+  usable score. Missing components are not treated as bearish evidence.
+- The separate `signal_quality_score` is a heuristic combining score,
+  coverage and family confluence; it is explicitly labelled
+  `uncalibrated_not_probability`. Do not describe it as a probability or
+  empirically calibrated confidence.
+- The composite six-pillar score remains provisional. Its weights must not be
+  changed based on the current small/biased sample.
+
+### Point-in-time validation limitations
+- The archive audit is a readiness check, not a point-in-time backtest.
+  The last directly inspected archive inventory contained 9 snapshots across
+  only 4 distinct dates (2026-12-12 through 2026-12-15), insufficient for
+  multi-month point-in-time universe reconstruction.
+- The latest run `50322041791` only ran deterministic tests; it did not
+  produce a new archive audit or validation artifact.
+- The current validation still needs a sufficiently dense sequence of verified
+  after-close snapshots and historical price bars. Current-universe historical
+  scoring alone remains survivorship-biased.
+- PR #101 (nested training-only validation) was closed unmerged; do not assume
+  that feature is on main. Recheck current code before reimplementing it.
+- Earlier holdout diagnostics recorded negative same-date cross-sectional
+  associations for technical and composite scores. Those results are not a
+  reliable basis for changing weights, and no new clean point-in-time holdout
+  has been established here.
+
+### Branch and pull-request safety
+- PR #1 remains open, draft and unmerged:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/1
+  Preserve this state.
+- The old `feature/final-audit-integration` branch is **diverged** from main
+  (106 commits ahead and 233 behind at this check). Do not merge or rebase it
+  wholesale; review individual changes against current main first.
+- PRs #4 (trade-volume shortlist audit), #44 (fixed 15-fund universe) and
+  #45 (multi-horizon rankings) are closed unmerged. Their changes are not
+  assumed to be integrated. Recheck whether later commits superseded any of
+  them before restarting those tasks.
+- Do not merge experimental PRs without explicit user approval.
+
+### Next actions — ordered
+1. Keep the scanner's manual dispatch and existing schedule; preserve the
+   30-minute scanner-step limit and no-overlap concurrency. Do not start
+   repeated live scans while the same MarketWatch route remains unreachable.
+2. Resolve the free/authorized data-transport blocker without stale data:
+   obtain explicit provider confirmation before any BrsApi use, or identify
+   another genuinely permitted no-cost route. If no permitted route is
+   available, report the live scan as blocked rather than fabricate output.
+3. Continue score-reliability work without changing weights: verify the
+   current as-of predictor implementation with tests; inspect whether nested
+   training-only validation exists on main; then design a true point-in-time
+   universe reconstruction using dated snapshots and date-correct price
+   history. Archive sufficiency must pass before any performance claim.
+4. Once a valid historical dataset exists, evaluate each score horizon using
+   chronological train/validation/test partitions, exit-date embargo,
+   same-date cross-sectional rank metrics, top-minus-bottom spreads,
+   turnover/liquidity and realistic cost sensitivity. Keep probability
+   calibration separate and require a distinct reliability/calibration study.
+5. Revisit the unmerged fund-universe, horizon-ranking and trade-volume
+   branches only after inspecting their diffs against current main. Keep
+   canceled/block trade work lightweight as the user requested.
+6. Do not enable entry review. `entry_review_enabled=false` remains the
+   governing state until clean validation supports further review; even a
+   research-ranking gate pass is not proof of profitability.
+
+This checkpoint records the verified state as of 2026-12-19. It does not claim
+that a live scan, point-in-time backtest, probability calibration, or trading
+strategy has passed.
