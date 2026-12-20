@@ -599,7 +599,7 @@ def test_market_watch_filters_common_stocks_only():
         })
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._http_get",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         result = get_market_watch()
@@ -613,7 +613,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("Instrument type metadata was not preserved.")
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._http_get",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         all_types = get_market_watch(instrument_types=None)
@@ -621,7 +621,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("All-instrument mode did not preserve all three universes.")
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._http_get",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         selected = get_market_watch(instrument_types=(301, 303))
@@ -646,7 +646,7 @@ def test_market_watch_uses_pdr_cot_val_for_last_not_pf_open():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._http_get",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         result = get_market_watch()
@@ -670,7 +670,7 @@ def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._http_get",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         result = get_market_watch()
@@ -694,7 +694,7 @@ def test_market_watch_fails_closed_without_type_metadata():
             }]}
 
     with patch(
-        "data.market_data._get_http_session",
+        "data.market_data._http_get",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         try:
@@ -709,14 +709,3 @@ def test_market_watch_fails_closed_without_type_metadata():
     print("Missing instrument-type metadata fail-closed check: PASSED")
 
 
-test_data_quality_audit()
-test_ichimoku_no_lookahead()
-test_supertrend_reference()
-test_sar_reference_and_invariants()
-test_trade_history_reconciliation()
-test_market_watch_retry_policy_is_bounded()
-test_trade_history_transient_retry()
-test_market_watch_filters_common_stocks_only()
-test_market_watch_keeps_instruments_with_incomplete_snapshot_prices()
-test_market_watch_fails_closed_without_type_metadata()
-print("===== ALL DETERMINISTIC MARKET-DATA TESTS PASSED =====")
