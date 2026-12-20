@@ -52,7 +52,7 @@ def test_market_watch_outer_retry_after_transient_cdn_failure():
             }]}
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         side_effect=[
             requests.exceptions.RetryError("too many 502 error responses"),
             FakeResponse(),
@@ -70,7 +70,7 @@ def test_market_watch_outer_retry_after_transient_cdn_failure():
 def test_market_watch_outer_retry_is_bounded():
     """A persistent CDN outage stops after three bounded request rounds."""
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         side_effect=requests.exceptions.RetryError("too many 502 error responses"),
     ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
         try:
@@ -100,7 +100,7 @@ def test_market_watch_outer_retry_after_read_timeout():
             }]}
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         side_effect=[
             requests.exceptions.ConnectionError("read timed out"),
             FakeResponse(),
@@ -116,7 +116,7 @@ def test_market_watch_outer_retry_after_read_timeout():
 def test_market_watch_read_timeout_retry_is_bounded():
     """Repeated read timeouts stop after three outer request rounds."""
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         side_effect=requests.exceptions.ConnectionError("read timed out"),
     ) as mocked_get, patch("data.market_data.time.sleep") as mocked_sleep:
         try:
@@ -599,7 +599,7 @@ def test_market_watch_filters_common_stocks_only():
         })
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         result = get_market_watch()
@@ -613,7 +613,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("Instrument type metadata was not preserved.")
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         all_types = get_market_watch(instrument_types=None)
@@ -621,7 +621,7 @@ def test_market_watch_filters_common_stocks_only():
         raise AssertionError("All-instrument mode did not preserve all three universes.")
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse({"marketwatch": rows}))})(),
     ):
         selected = get_market_watch(instrument_types=(301, 303))
@@ -646,7 +646,7 @@ def test_market_watch_uses_pdr_cot_val_for_last_not_pf_open():
             }]}
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         result = get_market_watch()
@@ -670,7 +670,7 @@ def test_market_watch_keeps_instruments_with_incomplete_snapshot_prices():
             }]}
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         result = get_market_watch()
@@ -694,7 +694,7 @@ def test_market_watch_fails_closed_without_type_metadata():
             }]}
 
     with patch(
-        "data.market_data._http_get",
+        "data.market_data._get_marketwatch_session",
         return_value=type("FakeSession", (), {"get": Mock(return_value=FakeResponse())})(),
     ):
         try:
