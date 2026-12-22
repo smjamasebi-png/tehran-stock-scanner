@@ -2565,3 +2565,34 @@ strategy has passed.
   columns exist is resolved on current main. Live report presence remains
   unverified because the latest full scan failed before MarketWatch data
   retrieval; do not claim a fresh production-output verification.
+
+
+## Continuation checkpoint — 2026-12-22
+
+### Live scan retry result
+- Rechecked run `50309514710`, attempt 2, job `155688251668`. It completed with failure at `Run market scanner with RAM and disk telemetry`.
+- The primary `cdn.tsetmc.com` MarketWatch endpoint timed out on both bounded cycles. The `cdn10.tsetmc.com` mirror failed DNS resolution on both cycles.
+- Dependency installation succeeded. Critical report validation, backtest dispatch and investor-report dispatch were skipped because the core scan failed. The small operations/report artifact uploaded, but it is not a ranked live report and contains no valid current-price output.
+- Do not reuse its metadata cache or any old quote as a live price. No live buy-ready symbols can be issued from this run.
+- This retry used older commit `efebe6a9ffc6260264cd147ad8d9f610221c079a`, not current main.
+
+### After-close schedule PR #130 follow-up
+- PR #130 remains draft/open/unmerged. Its initial deterministic test failed because `tests/test_universe_archive_workflow.py` still asserted the old `15 9 * * 0-3,6` schedule.
+- Updated that test to assert the new `0 10 * * 0-3,6` schedule and reject the old schedule.
+- Found a second, more important stale constant: `data/universe_snapshot.py::AFTER_CLOSE_CRON` still contained the old UTC cron. Updated it to `0 10 * * 0-3,6` and updated the UTC year-boundary provenance fixture in `tests/test_universe_snapshot.py`.
+- PR #130 now changes four files: workflow schedule/guards, snapshot provenance constant, workflow guard test, and snapshot provenance test. It is four commits ahead of main and has no main-branch changes behind it at this check.
+- Latest PR regression run `51006200223` for head `feb8e72c6d00f65ad021bda87f0d308cc1373e22` was queued at the time of this checkpoint. Do not call PR #130 validated until this run completes successfully.
+- PR #129's documentation-only regression check passed. Neither PR has been merged; do not merge without explicit user approval.
+
+### Technical-score validation recheck
+- Current main includes nested training-only validation in `data/backtest_validation.py`: outer chronological test is separated, inner fit/validation is formed only within outer training, and exit-date embargo is audited. The test `test_nested_validation_uses_only_outer_training_period_with_embargo` exists and checks the partition boundaries.
+- The current-universe validation script still explicitly documents shortlist/survivorship bias and still depends on TSETMC historical bars/corporate-action endpoints and a live market-filter audit. This is not a full point-in-time, all-market backtest.
+- Current scorer weights and fail-closed coverage thresholds remain unchanged. Signal quality remains an uncalibrated heuristic, not a probability. `entry_review_enabled=false` remains mandatory.
+
+### Open priorities
+1. Resolve a permitted no-cost live-data transport route; do not add BrsApi or another provider without written authorization and user approval.
+2. Run the current `main` workflow manually when possible; the available GitHub actions connector has no workflow-dispatch action, and the failed retry was against an older commit.
+3. Wait for PR #130 regression run `51006200223`; fix only any remaining exact failure and leave it unmerged.
+4. Keep building a sufficiently dense, verified after-close archive and then implement true date-by-date constituent reconstruction and chronological out-of-sample validation.
+5. Audit full TSE/IFB/base-market universe coverage, selected funds and investor-ready PDF/report only after live data transport is reliable.
+6. Preserve manual `workflow_dispatch`, non-overlap concurrency, 30-minute scanner-step limit, no-cost constraint, separate Apall project, and no fabricated live prices.
