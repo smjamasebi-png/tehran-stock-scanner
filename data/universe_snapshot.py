@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-AFTER_CLOSE_CRON = "15 9 * * 0-3,6"
+AFTER_CLOSE_CRON = "0 10 * * 0-3,6"
 
 
 def _capture_type(event_name: str | None, schedule: str | None) -> str:
