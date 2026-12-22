@@ -2606,3 +2606,23 @@ strategy has passed.
 - These are third-party observations, not an official API contract or a fresh successful request from our GitHub runner. The browser research tool could not directly fetch the endpoints. No endpoint has been integrated or accepted as a production source.
 - Safe next experiment: a bounded, non-production connectivity/schema probe against the official website gateway, if reachable from GitHub Actions, then verify server/session freshness, ISIN identity, cash-vs-fund classification, all market segments, price semantics, row counts, and reconciliation against TSETMC. Require multiple symbols and multiple sessions before any adapter can become a live fallback. Never map by ticker alone, never accept a partial/empty market feed as complete, and never mix a cached snapshot into live prices.
 - This is a promising free-source investigation only; no change to main or production data-source policy was made. BrsApi remains gated by written provider permission and user approval.
+
+
+### Continuation checkpoint — 2026-12-22 (follow-up)
+- PR #130's latest regression run `51006200223` completed successfully. Its log confirms Python compile success and `359 passed in 16.77s`. PR #130 remains draft/open/unmerged; its body now records the complete scope and validation.
+- PR #129's latest documentation-branch regression run `51006385247` also completed successfully.
+- Reviewed the full PR #130 diff: all three workflow references (cron entry, archive upload guard, validation guard) now use `0 10 * * 0-3,6`; `data.universe_snapshot.AFTER_CLOSE_CRON` and its year-boundary fixture use the same value. The 07:30 UTC (11:00 Tehran) intraday run is unchanged. The scanner step remains capped at 30 minutes; the enclosing job timeout is 40 minutes.
+- No merge was performed. Main remains at `f73e4496c283e5c3ccfe487cbeed0a0027a9e781`.
+
+### Data-source gateway research — refined assessment
+- The public endpoint inventory in `BabakEslami/tse-market-data` describes `webgw.tse.ir` as the official TSE website gateway and documents market-watch, per-ISIN live quote/order-book, and daily history endpoints. However, the same inventory explicitly says this gateway is accessible only from Iranian IPs, while GitHub Actions access was observed for `cdn.tsetmc.com` (and BrsApi, which remains prohibited absent written authorization/user approval). Therefore webgw is not a promising direct GitHub-hosted-runner fallback unless this restriction is disproved by a safe connectivity probe.
+- The independent `iran-bourse-mcp` source inventory likewise reports webgw as a fallback/enrichment source covering about 582 shares, while the TSETMC feed covers about 3,700 mixed instruments. This does not establish that webgw alone covers the user's required full stock universe.
+- The endpoint inventory documents a legacy `old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0` feed with about 3,133 rows including shares, funds, options and debt, but it lacks `InsCode`, ISIN, and industry identifiers. It cannot safely be adopted as the scanner's master universe without robust one-to-one identity reconciliation and market/type classification; ticker-only matching is not acceptable.
+- Sources reviewed on 2026-12-22:
+  - `https://github.com/BabakEslami/tse-market-data/blob/main/ENDPOINTS.md`, especially its webgw and legacy-market-watch sections.
+  - `https://github.com/msmahdinejad/iran-bourse-mcp/blob/main/docs/DATA_SOURCES.md`.
+- These are independent third-party technical observations, not an official API contract and not a successful request from our runner. No adapter or production source was changed.
+- Next sensible test, only if needed: one bounded read-only request per candidate endpoint from a GitHub-hosted runner, logging only HTTP status, content type, byte count, parse/schema summary, server timestamp and row count; never dump full market payloads to logs. Treat webgw's reported Iranian-IP restriction as a likely blocker. For the legacy Excel feed, require exact reconciliation to current TSETMC instrument IDs and full universe coverage before considering use.
+
+### New low-priority maintenance note
+- PR #130 regression logs warn that `actions/checkout@v4` and `actions/setup-python@v5` are being forced to Node.js 24 because Node.js 20 is deprecated. This did not fail the test. Track migration to newer supported action major versions separately after verifying compatibility; do not combine it with the schedule fix.
