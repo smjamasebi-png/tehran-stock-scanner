@@ -2626,3 +2626,12 @@ strategy has passed.
 
 ### New low-priority maintenance note
 - PR #130 regression logs warn that `actions/checkout@v4` and `actions/setup-python@v5` are being forced to Node.js 24 because Node.js 20 is deprecated. This did not fail the test. Track migration to newer supported action major versions separately after verifying compatibility; do not combine it with the schedule fix.
+
+
+### TSETMC request-header hardening — 2026-12-22
+- Created draft PR #131: `fix/tsetmc-browser-headers-20261222`.
+- Updated the shared TSETMC session headers from a minimal `Mozilla/5.0` to a browser-like User-Agent plus Accept, Accept-Language, Referer and Origin. Existing `Accept-Encoding: identity` remains unchanged.
+- Added `tests/test_market_data_headers.py` to guard this request-header contract.
+- PR regression run `51007269886` passed: compile success and `360 passed in 13.61s`.
+- PR #131 remains draft/open/unmerged. This change may help if a source rejects requests at the HTTP/WAF layer, but it cannot solve DNS resolution or TCP connect timeouts and cannot bypass an Iranian-IP restriction. No live-feed recovery is claimed.
+- The main MarketWatch fetcher still fails closed if both current hosts are unavailable; no stale quote substitution was introduced.
