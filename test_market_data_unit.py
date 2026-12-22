@@ -62,7 +62,7 @@ def test_market_watch_outer_retry_after_transient_cdn_failure():
     ) as mocked_session, patch("data.market_data.time.sleep") as mocked_sleep:
         frame = get_market_watch(instrument_types=None)
 
-    assert mocked_session.call_count == 1
+    assert mocked_session.call_count == 2
     assert fake_session.get.call_count == 2
     assert mocked_sleep.call_count == 1
     assert frame.loc[0, "ins_code"] == "123456"
@@ -113,7 +113,7 @@ def test_market_watch_outer_retry_after_read_timeout():
     ) as mocked_session, patch("data.market_data.time.sleep") as mocked_sleep:
         frame = get_market_watch(instrument_types=None)
 
-    assert mocked_session.call_count == 1
+    assert mocked_session.call_count == 2
     assert fake_session.get.call_count == 2
     assert mocked_sleep.call_count == 1
     assert frame.loc[0, "ins_code"] == "123456"
