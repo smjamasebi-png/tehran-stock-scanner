@@ -2635,3 +2635,14 @@ strategy has passed.
 - PR regression run `51007269886` passed: compile success and `360 passed in 13.61s`.
 - PR #131 remains draft/open/unmerged. This change may help if a source rejects requests at the HTTP/WAF layer, but it cannot solve DNS resolution or TCP connect timeouts and cannot bypass an Iranian-IP restriction. No live-feed recovery is claimed.
 - The main MarketWatch fetcher still fails closed if both current hosts are unavailable; no stale quote substitution was introduced.
+
+
+## 2026-12-22 continuation — MarketWatch coverage and classification audit
+
+- PR #129 documentation regression run `51007493675`: SUCCESS; compile passed and complete deterministic suite passed (359 tests).
+- PR #132 opened as draft: https://github.com/smjamasebi-png/tehran-stock-scanner/pull/132. It adds a diagnostic-only raw MarketWatch cross-tab by `flow` and `yVal`, exact `ins_code` duplicate/missing identity counts, JSON/CSV artifacts, and required-report validation. Regression run `51008193189`: SUCCESS; compile passed and **362 tests passed in 12.39s**.
+- PR #132 does not change source parameters, stock inclusion, classification, scoring, or trade decisions. It labels the result as observed coverage, not proof of complete exchange universe.
+- Classification review: `flow=4` (base market) is distinct from `cgrValCot` (board/group code). Preserve both independently. Do not treat all suffix-3 rows as regular shares. Keep unresolved suffix-3 rows visible and excluded from regular scoring until exact instrument metadata establishes their subtype. F3 examples support compensation-market handling for specific suffix-3 rows; do not infer that every F3 or suffix-3 record is an ordinary stock.
+- Current main still has no new live scan result. Last verified live attempt failed on TSETMC CDN timeout and mirror DNS resolution; no current ranking/PDF exists. Connector does not expose workflow_dispatch; do not claim a dispatch occurred.
+- Open PRs #129, #130, #131, #132 remain draft/unmerged. No PR was merged. Main remains unchanged.
+- Next: inspect PR #132 validation status after any changes; when a live scan can be triggered on main, read its flow/yVal cross-tab and reconcile with exchange universe by exact insCode. Do not widen inclusion or alter scoring weights based only on a target count.
