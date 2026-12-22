@@ -2596,3 +2596,13 @@ strategy has passed.
 4. Keep building a sufficiently dense, verified after-close archive and then implement true date-by-date constituent reconstruction and chronological out-of-sample validation.
 5. Audit full TSE/IFB/base-market universe coverage, selected funds and investor-ready PDF/report only after live data transport is reliable.
 6. Preserve manual `workflow_dispatch`, non-overlap concurrency, 30-minute scanner-step limit, no-cost constraint, separate Apall project, and no fabricated live prices.
+
+
+### Additional no-cost source research lead — 2026-12-22 (unverified)
+- Public third-party endpoint inventories report a separate `webgw.tse.ir` gateway used by the official `tse.ir` website, with market-watch endpoints for cash shares, ETFs, futures, options and debt, plus per-ISIN live and daily-history endpoints. The same inventory reports a legacy Excel market-watch route on `old.tsetmc.com`.
+- References inspected:
+  - `https://github.com/msmahdinejad/iran-bourse-mcp/blob/main/docs/DATA_SOURCES.md` (states observations were made 2–5 November 2026; reports gateway market-watch fallback coverage around 582 shares).
+  - `https://github.com/BabakEslami/tse-market-data/blob/main/ENDPOINTS.md` (third-party endpoint inventory; reports webgw Cash/ETF endpoints and legacy Excel route, with sample counts from its own tests).
+- These are third-party observations, not an official API contract or a fresh successful request from our GitHub runner. The browser research tool could not directly fetch the endpoints. No endpoint has been integrated or accepted as a production source.
+- Safe next experiment: a bounded, non-production connectivity/schema probe against the official website gateway, if reachable from GitHub Actions, then verify server/session freshness, ISIN identity, cash-vs-fund classification, all market segments, price semantics, row counts, and reconciliation against TSETMC. Require multiple symbols and multiple sessions before any adapter can become a live fallback. Never map by ticker alone, never accept a partial/empty market feed as complete, and never mix a cached snapshot into live prices.
+- This is a promising free-source investigation only; no change to main or production data-source policy was made. BrsApi remains gated by written provider permission and user approval.
