@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from data.market_data import get_market_watch, get_daily_history, get_index_history, get_trade_history, get_current_trade_history, get_client_type_all, get_corporate_action_events, get_instrument_info, get_closing_price_info
+from data.universe_coverage import build_marketwatch_universe_coverage
 from data.benchmark import BENCHMARK_INSTRUMENTS
 from data.market3_metadata import enrich_market3_metadata
 from data.trade_data import audit_trade_history, audit_trade_sessions
@@ -1399,6 +1400,29 @@ def main():
     print("Signals use validated daily closes; trade levels are reference estimates.", flush=True)
     _write_scan_progress("market_watch_start")
     all_instruments = get_market_watch(instrument_types=None)
+    coverage_audit = build_marketwatch_universe_coverage(all_instruments)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    (REPORT_DIR / "marketwatch_universe_coverage.json").write_text(
+        json.dumps(coverage_audit, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    pd.DataFrame(coverage_audit["flow_yval_cross_tab"]).to_csv(
+        REPORT_DIR / "marketwatch_flow_yval_counts.csv",
+        index=False,
+        encoding="utf-8-sig",
+    )
+    print(
+        "MARKETWATCH_UNIVERSE_COVERAGE:",
+        json.dumps({
+            "total_rows": coverage_audit["total_rows"],
+            "unique_ins_codes": coverage_audit["unique_ins_codes"],
+            "duplicate_ins_code_rows": coverage_audit["duplicate_ins_code_rows"],
+            "missing_flow_rows": coverage_audit["missing_flow_rows"],
+            "yval_300_by_flow": coverage_audit["yval_300_by_flow"],
+            "flow_yval_cross_tab": coverage_audit["flow_yval_cross_tab"],
+        }, ensure_ascii=False),
+        flush=True,
+    )
     _write_scan_progress("market_watch_complete", instruments=len(all_instruments))
     if "yVal" not in all_instruments.columns:
         raise ValueError("Instrument type metadata yVal is required to split market universes.")
