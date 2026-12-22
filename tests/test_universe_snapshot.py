@@ -17,7 +17,7 @@ class UniverseSnapshotTests(unittest.TestCase):
             special,
             run_id=123,
             event_name="schedule",
-            schedule="15 9 * * 0-3,6",
+            schedule="0 10 * * 0-3,6",
             captured_at_utc=datetime(2026, 12, 31, 21, 0, tzinfo=timezone.utc),
         )
         self.assertEqual(audit["snapshot_session_date_tehran"], "20270101")
