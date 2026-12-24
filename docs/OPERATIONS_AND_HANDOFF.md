@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `c71a279a5e0345b3873e154d50518d1198122d35` (report freshness repository-context fix).
+- Latest main commit at this checkpoint: `6db7c4f7712e5ec2de91439ecfc19c3251beff19` (five-horizon winner evidence completeness guard).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -19,7 +19,8 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #159 — latest investor PDF stale-report guards and source-run freshness checks; merge `909e772ddfd2f3b2818bd254dbd750806a480954`.
   - PR #160 — integration test proves backtest stops after repeated TSETMC transport failures; merge `9e9680eaf775408e56bbbcdfc7e326265f6fd97d`.
   - PR #161 — fixes GH_REPO context for the freshness workflow; merge `c71a279a5e0345b3873e154d50518d1198122d35`.
-- Latest deterministic suite on current main: run `51550224986`, **387 passed**. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
+  - PR #163 — requires complete 5/10/20/60/120-session evidence before winner research is labelled complete; merge `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
+- Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` is pending at this checkpoint. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
@@ -49,6 +50,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Fundai's developer routes are credit-metered and therefore conflict with the no-budget constraint.
 - Community TSETMC clients/gateways are wrappers around the same underlying source, not independent data; no proxy or paid hosting is authorized.
 - Tindex is reachable at the host level but returns HTTP 401 without a user-owned token. Published free-tier limits previously reviewed: 3 requests/minute and 300 requests/day; accessible documentation does not establish a complete 700+ instrument OHLCV feed within quota. A token alone is not approval for production integration.
+- Rechecked Tindex's current official developer reference on 24 Dec 2026 (`https://tindex.app/developers/`): anonymous requests are explicitly rejected; the free developer tier requires a personal bearer token, permits 3 requests/minute and 300/day, and the published history/candles endpoints cap historical data at 100 days. The page identifies 1,644 active Tehran Stock Exchange tickers in one stock category, but does not document full بورس+فرابورس+پایه coverage or 500-session OHLCV. Therefore Tindex is not a suitable primary scanner/backtest source under the current no-budget/500-session requirements. No token was created or stored, and no integration was made.
 - Do not ask the user to paste secrets into chat. If a provider passes documentation and quota review, use a GitHub Actions secret and a diagnostic-only adapter first.
 - Production acceptance gates: clear no-cost terms and permission; exact stable instrument identity; all required market groups; adequate daily OHLCV history; documented price units/corporate-action semantics; source timestamps and freshness across at least three sessions; request volume within free quota and 30-minute scan cap; cross-check liquid/illiquid, halted, rights, funds and market-base instruments; fail-closed tests for stale, missing, duplicated and malformed payloads.
 
@@ -67,6 +69,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   1. `run_backtest.py` creates `winner_technical_feature_research.json` and `winner_technical_feature_associations.csv` from the shortlist backtest.
   2. `run_universe_validation.py` evaluates all regular common stocks in the latest MarketWatch snapshot and creates `technical_universe_winner_feature_research.json` and `.csv`, restricted to score-ready observations in the chronological holdout.
 - Both pipelines now evaluate 5, 10, 20, 60 and 120 sessions (approximately 1 week, 1–2 weeks, 1 month, 3 months and 6 months). The shared backtest horizon constant also drives the shortlist report metadata.
+- PR #163 now passes the required horizon list explicitly to both winner-research pipelines. The report status is `completed_descriptive_only` only when every required horizon has at least one feature/horizon pair meeting the sample thresholds; missing horizons and observed-but-insufficient horizons are separately listed. Partial evidence is labelled `partial_horizon_evidence`, never complete.
 - Both are descriptive-only: one averaged observation per symbol/date/horizon, minimum 10 distinct symbols per date, top/bottom quintile comparisons, Spearman associations and sample audits. They do not change production score weights or buy rules.
 - Full-universe governance requires all five holdout horizons and fails closed if any are missing or fail.
 - The full-current-universe analysis is not a historical point-in-time universe. Survivorship bias remains; corporate-action and canceled/block-volume completeness remain limitations.
