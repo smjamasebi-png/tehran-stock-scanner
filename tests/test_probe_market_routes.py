@@ -232,3 +232,11 @@ def test_probe_includes_legacy_full_market_excel_export():
         "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0",
         "legacy",
     )
+
+
+def test_probe_includes_http_port_80_transport_checks():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: url for name, url, _ in TARGETS}
+    assert targets["tsetmc_cdn_marketwatch_http_port80"].startswith("http://cdn.tsetmc.com/")
+    assert targets["tsetmc_legacy_marketwatch_http_port80"].startswith("http://old.tsetmc.com/")

@@ -19,6 +19,9 @@ CDN = (
 TARGETS = (
     # Compare the exact historical no-query request shape with the current
     # parameterized request; transport diagnostics only.
+    # Plain HTTP port-80 reachability check only; never used as production data.
+    ("tsetmc_cdn_marketwatch_http_port80", "http://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch", "json"),
+    ("tsetmc_legacy_marketwatch_http_port80", "http://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     ("tsetmc_cdn_marketwatch_no_query", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch", "json"),
     ("tsetmc_cdn_marketwatch_ipv4", CDN, "json"),
     ("tsetmc_cdn_marketwatch_http1", CDN, "json"),
