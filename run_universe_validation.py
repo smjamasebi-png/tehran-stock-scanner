@@ -760,6 +760,7 @@ def run_universe_validation(
             "all regular common stocks in the latest MarketWatch snapshot; "
             "only score-ready observations; current constituents, not point-in-time constituents"
         ),
+        required_horizons=DEFAULT_HORIZONS,
     )
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
