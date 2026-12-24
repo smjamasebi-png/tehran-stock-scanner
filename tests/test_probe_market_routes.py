@@ -109,3 +109,16 @@ def test_connectivity_class_distinguishes_market_data_transport_from_auth():
     assert classify_connectivity(403, 0) == "http_reachable_access_denied"
     assert classify_connectivity(200, 0) == "http_reachable_success"
     assert classify_connectivity(503, 0) == "http_reachable_server_error"
+
+
+def test_route_diagnostics_are_scheduled_before_during_and_after_tehran_sessions():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/source-diagnostics.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "schedule:" in workflow
+    assert "- cron: '15 5 * * 0-3,6'" in workflow
+    assert "- cron: '30 7 * * 0-3,6'" in workflow
+    assert "- cron: '45 10 * * 0-3,6'" in workflow
+    assert "workflow_dispatch:" in workflow
