@@ -21,6 +21,9 @@ TARGETS = (
     ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
     ("tsetmc_legacy_marketwatch", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     ("tse_official_gateway", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa", "json"),
+    # Connectivity controls only: these are not market-data fallbacks.
+    ("github_api_control", "https://api.github.com/", "json"),
+    ("tsetmc_web_control", "https://www.tsetmc.com/", "legacy"),
 )
 
 
@@ -73,7 +76,11 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
             meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\t")
         else:
             body, meta = output, []
-        item = {"name": name, "curl_exit_code": completed.returncode}
+        item = {
+            "name": name,
+            "role": "connectivity_control" if name.endswith("_control") else "market_data_route",
+            "curl_exit_code": completed.returncode,
+        }
         if len(meta) >= 7:
             item.update({
                 "http_status": int(meta[0] or 0),
@@ -93,7 +100,13 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
         item["elapsed_seconds"] = round(time.monotonic() - started, 3)
         return item
     except subprocess.TimeoutExpired:
-        return {"name": name, "error_type": "HardTimeout", "error": "curl process killed after deadline", "elapsed_seconds": round(time.monotonic() - started, 3)}
+        return {
+            "name": name,
+            "role": "connectivity_control" if name.endswith("_control") else "market_data_route",
+            "error_type": "HardTimeout",
+            "error": "curl process killed after deadline",
+            "elapsed_seconds": round(time.monotonic() - started, 3),
+        }
 
 
 def main() -> int:
