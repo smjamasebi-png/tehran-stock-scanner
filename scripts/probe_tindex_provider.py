@@ -73,6 +73,30 @@ def inspect_provider(token: str, get_json=_get_json) -> dict:
         "success": auth_ok,
     }
 
+    # Verify documented board/category endpoints separately from the withdrawn
+    # stock screener route. These are indicator feeds, not proof of equity coverage.
+    for label, path in (
+        ("market_board", "/api/public/boards/market"),
+        ("stock_energy_indicators", "/api/public/indicators/by-category/stock-energy"),
+    ):
+        board_status, board_payload, board_error = get_json(path, token)
+        result["requests_made"] += 1
+        entry = {
+            "http_status": board_status,
+            "transport_error": board_error,
+            "success": bool(isinstance(board_payload, dict) and board_payload.get("success") is True),
+        }
+        if isinstance(board_payload, dict):
+            data = board_payload.get("data")
+            if isinstance(data, dict):
+                rows = data.get("rows")
+                if isinstance(rows, list):
+                    entry["rows"] = len(rows)
+                    entry["sample_fields"] = sorted(rows[0].keys()) if rows and isinstance(rows[0], dict) else []
+            elif isinstance(data, list):
+                entry["rows"] = len(data)
+        result[label] = entry
+
     # Tindex's symbol reference still points to this stock-screener route.
     # Keep its result separate from authentication: HTTP 410 is not bad-token evidence.
     status, payload, error = get_json(
