@@ -2938,3 +2938,16 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Current main at checkpoint: `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
 
 - Main post-merge regression run `51553250275` completed successfully: **389 passed** on `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
+
+
+## Superseding checkpoint — 2026-12-24 (scheduled route diagnostics)
+
+- PR #165 merged as `be184934b283ece697795264197959acfdf82de2`.
+- Read-only Market Data Route Diagnostics now run on Tehran market days (Saturday–Wednesday) at 08:45 Tehran pre-open, 11:00 intraday and 14:15 after-close; manual dispatch and both Ubuntu/Windows matrix legs remain.
+- PR regression run `51553862956`: **390 passed**. Dual-OS route diagnostics run `51553862939` completed successfully; Ubuntu and Windows probe jobs both completed, which confirms diagnostics ran, not that TSETMC routes became reachable.
+- The latest Ubuntu probe still showed TSETMC CDN, mirror, legacy, official WebGW and REST docs as transport-unreachable; Tindex and MajidAPI returned HTTP 401 without user credentials; GitHub API remained HTTP 200. Official WebGW market-date/cash/ETF endpoints timed out.
+- PR #163 merged as `6db7c4f7712e5ec2de91439ecfc19c3251beff19`: winner research requires sufficient evidence for every configured horizon (5/10/20/60/120); missing/insufficient horizons are explicitly audited.
+- PR #164 merged as `2fb142e8b084f1f0e32bab19a1d1344d8e1df085`: documented official Tindex free tier (token required; 3 req/min; 300/day; 100-day history limit) and rejected it as a primary source for 500-session/full-market needs.
+- Latest main at this checkpoint: `be184934b283ece697795264197959acfdf82de2`. Post-merge main regression/diagnostics runs `51554704030` and `51554704095` were queued; inspect before marking final main verification complete.
+- The last full scanner run remains `51515121132`, failed at MarketWatch acquisition. The latest PDF asset remains 16 Dec 2026 and the `latest-report` release is marked `STALE / NOT CURRENT`.
+- No data provider, credential, paid service, proxy, BrsApi, production fallback, score weight or entry gate was changed.
