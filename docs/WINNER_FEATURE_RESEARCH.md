@@ -22,3 +22,8 @@ signal close. This direct winner-versus-loser profile is reported alongside
 feature-ranked return spreads, so the report answers both directions of the
 question: whether high feature readings preceded better returns, and whether
 future winners already exhibited higher/lower readings.
+
+A cross-section is included only when at least 10 distinct symbols are present
+for that signal date and horizon. This avoids treating very small daily
+shortlists as meaningful winner/loser comparisons. The threshold is configurable
+for tests and controlled research, but the default production report uses 10.
