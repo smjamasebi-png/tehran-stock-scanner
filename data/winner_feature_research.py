@@ -66,6 +66,23 @@ def summarize_winner_feature_associations(
     data = data.dropna(subset=["signal_date", "horizon_sessions", "net_return_pct"])
     data = data[(data["signal_date"] >= int(test_start_signal_date))
                 & data["symbol"].notna() & data["symbol"].ne("")]
+    raw_test_rows = int(len(data))
+
+    # A symbol is one cross-sectional observation per signal date and horizon.
+    # Multiple confirmed patterns/signals for the same symbol must not give it
+    # extra weight in the winner/loser ranking. Average its realized returns and
+    # point-in-time feature snapshots before any cross-sectional statistics.
+    aggregation = {"net_return_pct": "mean"}
+    aggregation.update({column: "mean" for column in feature_columns})
+    data = (
+        data.groupby(
+            ["signal_date", "horizon_sessions", "symbol"],
+            as_index=False,
+            sort=True,
+        )
+        .agg(aggregation)
+    )
+    collapsed_duplicate_rows = raw_test_rows - int(len(data))
     rows = []
     audit_horizons = []
     for horizon, horizon_data in data.groupby("horizon_sessions", sort=True):
@@ -91,7 +108,7 @@ def summarize_winner_feature_associations(
                 if day[feature].nunique() < 2:
                     continue
                 rank = day[feature].rank(method="average", pct=True)
-                top = day[rank >= 0.80]
+                top = day[rank > 0.80]
                 bottom = day[rank <= 0.20]
                 if top.empty or bottom.empty:
                     continue
@@ -99,7 +116,7 @@ def summarize_winner_feature_associations(
                 # returns within the same date/horizon, then compare feature
                 # values known at signal time.
                 return_rank = day["net_return_pct"].rank(method="average", pct=True)
-                winners = day[return_rank >= 0.80]
+                winners = day[return_rank > 0.80]
                 losers = day[return_rank <= 0.20]
                 if not winners.empty and not losers.empty:
                     winner_mean = float(winners[feature].mean())
@@ -142,7 +159,10 @@ def summarize_winner_feature_associations(
         "rows": rows,
         "audit": {
             "test_start_signal_date": int(test_start_signal_date),
-            "input_test_rows": int(len(data)),
+            "input_test_rows": raw_test_rows,
+            "symbol_date_horizon_observations": int(len(data)),
+            "duplicate_signal_rows_collapsed": int(collapsed_duplicate_rows),
+            "cross_sectional_unit": "one averaged observation per symbol, signal date, and horizon",
             "feature_columns": len(feature_columns),
             "minimum_observations": int(min_observations),
             "minimum_cross_sectional_dates": int(min_cross_sectional_dates),
