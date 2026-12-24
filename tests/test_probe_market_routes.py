@@ -59,3 +59,12 @@ def test_route_summary_reports_actual_runner_os(monkeypatch, capsys):
     assert probe.main() == 0
     summary = json.loads(capsys.readouterr().out)
     assert summary["runner"] == "windows"
+
+
+def test_route_targets_include_non_market_connectivity_controls():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: (url, expected) for name, url, expected in TARGETS}
+    assert targets["github_api_control"][0] == "https://api.github.com/"
+    assert targets["tsetmc_web_control"][0] == "https://www.tsetmc.com/"
+    assert all("control" in name for name in ("github_api_control", "tsetmc_web_control"))
