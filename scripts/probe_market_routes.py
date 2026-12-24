@@ -67,6 +67,25 @@ def inspect_shape(body: bytes, expected: str) -> dict:
     return {"shape": "legacy_delimited", "at_sections": len(text.split("@")), "has_market_state": len(text.split("@")) >= 5}
 
 
+def classify_connectivity(http_status: int, curl_exit_code: int | None = None) -> str:
+    """Separate transport failure from an HTTP response requiring app-level review."""
+    if not http_status:
+        return "transport_unreachable"
+    if http_status in (401, 407):
+        return "http_reachable_auth_required"
+    if http_status == 403:
+        return "http_reachable_access_denied"
+    if 200 <= http_status < 300:
+        return "http_reachable_success"
+    if 300 <= http_status < 400:
+        return "http_reachable_redirect"
+    if 400 <= http_status < 500:
+        return "http_reachable_client_error"
+    if 500 <= http_status < 600:
+        return "http_reachable_server_error"
+    return "http_reachable_other"
+
+
 def bounded_probe(name: str, url: str, expected: str) -> dict:
     started = time.monotonic()
     command = [
@@ -110,6 +129,9 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
         else:
             item["error"] = completed.stderr.decode("utf-8", "replace")[:400]
             item["error_type"] = "CurlError"
+        item["connectivity_class"] = classify_connectivity(
+            item.get("http_status", 0), completed.returncode
+        )
         item["bytes_read"] = len(body)
         item["elapsed_seconds"] = round(time.monotonic() - started, 3)
         return item
@@ -118,6 +140,7 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
             "name": name,
             "role": "connectivity_control" if name.endswith("_control") else "market_data_route",
             "error_type": "HardTimeout",
+            "connectivity_class": "transport_unreachable",
             "error": "curl process killed after deadline",
             "elapsed_seconds": round(time.monotonic() - started, 3),
         }
@@ -133,6 +156,13 @@ def main() -> int:
         "probes": results,
         "http_reachable": sum(item.get("http_status", 0) > 0 for item in results),
         "valid_marketwatch_shape": any(item.get("rows", 0) > 0 for item in results),
+        "transport_unreachable_routes": sum(
+            item.get("connectivity_class") == "transport_unreachable" for item in results
+        ),
+        "http_reachable_routes": sum(
+            str(item.get("connectivity_class", "")).startswith("http_reachable")
+            for item in results
+        ),
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     path = os.environ.get("GITHUB_STEP_SUMMARY")
