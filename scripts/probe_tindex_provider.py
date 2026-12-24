@@ -58,6 +58,23 @@ def inspect_provider(token: str, get_json=_get_json) -> dict:
         "credentials_logged": False,
         "requests_made": 0,
     }
+
+    # Validate the developer token against a currently documented endpoint.
+    auth_status, auth_payload, auth_error = get_json("/api/public/categories", token)
+    result["requests_made"] += 1
+    auth_ok = bool(
+        auth_status == 200
+        and isinstance(auth_payload, dict)
+        and auth_payload.get("success") is True
+    )
+    result["authentication_check"] = {
+        "http_status": auth_status,
+        "transport_error": auth_error,
+        "success": auth_ok,
+    }
+
+    # Tindex's symbol reference still points to this stock-screener route.
+    # Keep its result separate from authentication: HTTP 410 is not bad-token evidence.
     status, payload, error = get_json(
         "/api/public/stocks/by-category/stock-energy?page=1&per_page=5", token
     )
@@ -67,8 +84,10 @@ def inspect_provider(token: str, get_json=_get_json) -> dict:
         "transport_error": error,
         "success": bool(isinstance(payload, dict) and payload.get("success") is True),
     }
-    slug = None
     if isinstance(payload, dict):
+        message = payload.get("message_en") or payload.get("message")
+        if isinstance(message, str):
+            universe["response_message"] = message[:240]
         data = payload.get("data")
         meta = payload.get("meta")
         if isinstance(data, list):
@@ -82,7 +101,7 @@ def inspect_provider(token: str, get_json=_get_json) -> dict:
                 )
                 candidate = data[0].get("slug")
                 if isinstance(candidate, str) and candidate.startswith("stock-"):
-                    slug = candidate
+                    result["_sample_slug"] = candidate
         if isinstance(meta, dict):
             universe["meta"] = {
                 key: meta.get(key)
@@ -91,6 +110,7 @@ def inspect_provider(token: str, get_json=_get_json) -> dict:
             }
     result["universe"] = universe
 
+    slug = result.pop("_sample_slug", None)
     if slug and status == 200 and universe["success"]:
         path = f"/api/public/indicators/{quote(slug, safe='')}/candles?range=3m&interval=daily"
         history_status, history_payload, history_error = get_json(path, token)
@@ -122,17 +142,20 @@ def inspect_provider(token: str, get_json=_get_json) -> dict:
     else:
         result["sample_history"] = {
             "status": "not_attempted",
-            "reason": "universe_endpoint_not_successful_or_no_valid_stock_slug",
+            "reason": "stock_universe_endpoint_not_successful_or_no_valid_stock_slug",
         }
 
-    if status == 200 and universe["success"]:
+    if auth_ok and status == 200 and universe["success"]:
         result["status"] = (
             "universe_and_history_sample_ok"
             if result["sample_history"].get("success")
             else "universe_ok_history_unverified"
         )
+    elif auth_ok:
+        result["status"] = "token_valid_stock_route_unavailable"
     else:
-        result["status"] = "provider_not_qualified"
+        result["status"] = "authentication_not_verified"
+
     return result
 
 

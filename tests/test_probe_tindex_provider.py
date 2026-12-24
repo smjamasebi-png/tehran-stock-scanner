@@ -7,11 +7,13 @@ def test_tindex_probe_skips_without_secret():
     assert result["credentials_logged"] is False
 
 
-def test_tindex_probe_uses_slug_and_checks_daily_ohlc_schema():
+def test_tindex_probe_separates_authentication_from_stock_route_and_checks_ohlc():
     calls = []
 
     def fake_get(path, token):
         calls.append((path, token))
+        if path == "/api/public/categories":
+            return 200, {"success": True, "data": [{"slug": "stock-energy"}]}, None
         if path.startswith("/api/public/stocks/by-category/"):
             return 200, {
                 "success": True,
@@ -36,20 +38,36 @@ def test_tindex_probe_uses_slug_and_checks_daily_ohlc_schema():
     result = inspect_provider("secret-token-never-log", get_json=fake_get)
 
     assert result["status"] == "universe_and_history_sample_ok"
-    assert result["requests_made"] == 2
+    assert result["requests_made"] == 3
+    assert result["authentication_check"]["success"] is True
     assert result["universe"]["meta"]["total"] == 1644
     assert result["universe"]["sample_ins_code_present"] is True
     assert result["sample_history"]["all_ohlc_series_present"] is True
     assert result["sample_history"]["ohlc_lengths_equal"] is True
-    assert calls[0][1] == "secret-token-never-log"
+    assert calls[0] == ("/api/public/categories", "secret-token-never-log")
     assert "secret-token-never-log" not in str(result)
 
 
-def test_tindex_probe_fails_closed_when_universe_endpoint_fails():
+def test_tindex_probe_reports_valid_token_but_unavailable_stock_route():
+    def fake_get(path, token):
+        if path == "/api/public/categories":
+            return 200, {"success": True, "data": []}, None
+        return 410, {"success": False, "message": "Endpoint retired"}, None
+
+    result = inspect_provider("token", get_json=fake_get)
+    assert result["status"] == "token_valid_stock_route_unavailable"
+    assert result["authentication_check"]["success"] is True
+    assert result["universe"]["http_status"] == 410
+    assert result["universe"]["response_message"] == "Endpoint retired"
+    assert result["sample_history"]["status"] == "not_attempted"
+    assert result["requests_made"] == 2
+
+
+def test_tindex_probe_fails_closed_when_authentication_fails():
     result = inspect_provider(
         "token",
         get_json=lambda *args: (401, {"success": False}, None),
     )
-    assert result["status"] == "provider_not_qualified"
+    assert result["status"] == "authentication_not_verified"
     assert result["sample_history"]["status"] == "not_attempted"
-    assert result["requests_made"] == 1
+    assert result["requests_made"] == 2
