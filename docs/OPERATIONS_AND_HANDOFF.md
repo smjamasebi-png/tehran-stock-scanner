@@ -20,7 +20,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #160 — integration test proves backtest stops after repeated TSETMC transport failures; merge `9e9680eaf775408e56bbbcdfc7e326265f6fd97d`.
   - PR #161 — fixes GH_REPO context for the freshness workflow; merge `c71a279a5e0345b3873e154d50518d1198122d35`.
   - PR #163 — requires complete 5/10/20/60/120-session evidence before winner research is labelled complete; merge `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
-- Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` is pending at this checkpoint. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
+- Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` completed successfully: **389 passed** on commit `6db7c4f7712e5ec2de91439ecfc19c3251beff19`. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
