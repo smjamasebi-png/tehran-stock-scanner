@@ -83,6 +83,17 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - The independent walk-forward backtest and investor-report workflows can also be manually dispatched with a completed source run ID.
 - Never run repeated full scans while the source remains unreachable; they will waste runner quota without improving evidence.
 
+## Last successful report — explicitly historical, not current
+
+- Last successful core scanner run: `49753192453` on 2026-12-16 08:26 UTC, source commit `01369d78b12e5076673396f3abef49cfd307acb3`.
+- Its independent Persian investor-report job: `49755157717`, completed successfully using source run `49753192453`.
+- The PDF was generated with 20 candidate cards, 20/20 histories recovered, 20/20 charts validated, PersianSans font and RTL shaping. PDF size: 9,842,812 bytes.
+- Verified release asset: [latest available investor PDF](https://github.com/smjamasebi-png/tehran-stock-scanner/releases/download/latest-report/investor_mobile_report.pdf). The asset was last updated 2026-12-16 08:38 UTC. As of this checkpoint (2026-12-24), it is eight days old and must **not** be presented as a current market recommendation or used to place an order.
+- The report itself correctly states `entry_review_enabled=false`; its heuristic score/quality labels are not calibrated probabilities and no buy-now permission is granted. It also warns that entry levels were calculated from the prior full daily candle and that the live quote was timestamped 2026-12-16.
+- Full-universe validation was skipped on core run `49753192453` because it was not the after-close schedule. Therefore the five-horizon full-universe winner research still has no empirical output.
+- Latest backtest attempt on that source artifact: run `49755154264` failed at the 65-minute step timeout after repeated daily-history connection timeouts. Earlier run `49525710265` on 15 Dec succeeded. The current bounded circuit-breaker code was added later and has passed deterministic tests, but has not yet been live-validated against the present outage.
+- Subsequent core scans on 16–24 Dec failed at MarketWatch acquisition. The 16 Dec PDF remains the last available report, not a current report.
+
 ## Verified runs
 
 | Run | Purpose | Result |
