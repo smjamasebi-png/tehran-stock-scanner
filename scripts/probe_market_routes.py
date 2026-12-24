@@ -25,6 +25,9 @@ TARGETS = (
     ("tsetmc_legacy_marketwatch_ipv4", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     ("tsetmc_cdn_marketwatch", CDN, "json"),
     ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
+    # Legacy full-market Excel export; diagnostic only, never parsed as
+    # production data until schema, identity and freshness are independently validated.
+    ("tsetmc_legacy_marketwatch_plus_excel", "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0", "legacy"),
     ("tsetmc_legacy_marketwatch", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     # Historical TSEv2 and members-chart routes documented as legacy alternatives.
     # Plain HTTP is diagnostic-only; never use it for production market data.
