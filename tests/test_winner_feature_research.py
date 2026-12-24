@@ -195,5 +195,59 @@ class WinnerFeatureResearchTests(unittest.TestCase):
         self.assertEqual(result["rows"][0]["status"], "insufficient_sample")
 
 
+    def test_replication_candidates_require_cross_horizon_directional_agreement(self):
+        rows = []
+        for horizon in (5, 10, 20, 60, 120):
+            for day in range(1, 26):
+                for rank in range(10):
+                    direction = 1.0 if horizon in (5, 10, 20) else -1.0
+                    rows.append({
+                        "signal_date": 20260000 + day,
+                        "horizon_sessions": horizon,
+                        "net_return_pct": direction * float(rank),
+                        "symbol": f"S{rank:02d}",
+                        "feature_trend": float(rank),
+                    })
+        result = summarize_winner_feature_associations(
+            pd.DataFrame(rows),
+            test_start_signal_date=20260001,
+            min_observations=30,
+            min_cross_sectional_dates=10,
+            required_horizons=(5, 10, 20, 60, 120),
+        )
+        self.assertEqual(len(result["replication_candidates"]), 1)
+        candidate = result["replication_candidates"][0]
+        self.assertEqual(candidate["feature"], "trend")
+        self.assertEqual(candidate["predictive_direction"], "positive")
+        self.assertEqual(candidate["supporting_horizons"], [5, 10, 20])
+        self.assertEqual(candidate["status"], "replication_candidate_only")
+        self.assertFalse(candidate["live_score_affected"])
+        self.assertFalse(candidate["weight_change_approved"])
+        self.assertEqual(result["replication_candidate_policy"]["minimum_supporting_horizons"], 3)
+
+    def test_replication_candidate_is_not_promoted_with_too_few_dates(self):
+        rows = [
+            {
+                "signal_date": 20260000 + day,
+                "horizon_sessions": horizon,
+                "net_return_pct": float(rank),
+                "symbol": f"S{rank:02d}",
+                "feature_trend": float(rank),
+            }
+            for horizon in (5, 10, 20, 60, 120)
+            for day in range(1, 6)
+            for rank in range(10)
+        ]
+        result = summarize_winner_feature_associations(
+            pd.DataFrame(rows),
+            test_start_signal_date=20260001,
+            min_observations=1,
+            min_cross_sectional_dates=1,
+            required_horizons=(5, 10, 20, 60, 120),
+        )
+        self.assertEqual(result["replication_candidates"], [])
+
+
+
 if __name__ == "__main__":
     unittest.main()
