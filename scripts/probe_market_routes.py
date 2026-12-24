@@ -12,7 +12,7 @@ MAX_BYTES = 4 * 1024 * 1024
 PARAMS = "&".join(f"paperTypes%5B{i}%5D={i + 1}" for i in range(9))
 CDN = (
     "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
-    "?market=0&industrialGroup=" + PARAMS
+    "?market=0&industrialGroup=&" + PARAMS
     + "&showTraded=false&withBestLimits=false&hEven=0&RefID=0"
 )
 TARGETS = (
