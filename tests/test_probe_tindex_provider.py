@@ -14,6 +14,8 @@ def test_tindex_probe_separates_authentication_from_stock_route_and_checks_ohlc(
         calls.append((path, token))
         if path == "/api/public/categories":
             return 200, {"success": True, "data": [{"slug": "stock-energy"}]}, None
+        if path in ("/api/public/boards/market", "/api/public/indicators/by-category/stock-energy"):
+            return 200, {"success": True, "data": {"rows": [{"slug": "TEDPIX"}]}}, None
         if path.startswith("/api/public/stocks/by-category/"):
             return 200, {
                 "success": True,
@@ -38,7 +40,9 @@ def test_tindex_probe_separates_authentication_from_stock_route_and_checks_ohlc(
     result = inspect_provider("secret-token-never-log", get_json=fake_get)
 
     assert result["status"] == "universe_and_history_sample_ok"
-    assert result["requests_made"] == 3
+    assert result["requests_made"] == 5
+    assert result["market_board"]["success"] is True
+    assert result["stock_energy_indicators"]["rows"] == 1
     assert result["authentication_check"]["success"] is True
     assert result["universe"]["meta"]["total"] == 1644
     assert result["universe"]["sample_ins_code_present"] is True
@@ -52,6 +56,8 @@ def test_tindex_probe_reports_valid_token_but_unavailable_stock_route():
     def fake_get(path, token):
         if path == "/api/public/categories":
             return 200, {"success": True, "data": []}, None
+        if path in ("/api/public/boards/market", "/api/public/indicators/by-category/stock-energy"):
+            return 200, {"success": True, "data": {"rows": []}}, None
         return 410, {"success": False, "message": "Endpoint retired"}, None
 
     result = inspect_provider("token", get_json=fake_get)
@@ -60,7 +66,7 @@ def test_tindex_probe_reports_valid_token_but_unavailable_stock_route():
     assert result["universe"]["http_status"] == 410
     assert result["universe"]["response_message"] == "Endpoint retired"
     assert result["sample_history"]["status"] == "not_attempted"
-    assert result["requests_made"] == 2
+    assert result["requests_made"] == 4
 
 
 def test_tindex_probe_fails_closed_when_authentication_fails():
@@ -70,4 +76,4 @@ def test_tindex_probe_fails_closed_when_authentication_fails():
     )
     assert result["status"] == "authentication_not_verified"
     assert result["sample_history"]["status"] == "not_attempted"
-    assert result["requests_made"] == 2
+    assert result["requests_made"] == 1
