@@ -2770,3 +2770,30 @@ were historically accurate when written, but are no longer current.
 - A fresh full-universe scanner artifact and the independent backtest workflow
   have not yet produced empirical results for this research. Therefore no
   Tehran-market feature has yet been confirmed as a repeatable winner predictor.
+
+
+### Follow-up audit — 2026-12-24 (current continuation)
+- Reviewed the two latest scheduled scanner failures:
+  - run `51303718766` (2026-12-23 09:58 UTC)
+  - run `51286882082` (2026-12-23 08:29 UTC)
+- Both failed only at the MarketWatch source acquisition step. The logs show
+  repeated TCP connect timeouts to `cdn.tsetmc.com:443` and DNS resolution
+  failure for `cdn10.tsetmc.com`. Dependency installation succeeded; no
+  market data was acquired, so downstream validation was correctly skipped.
+  These failures are network reachability problems from the hosted runner,
+  not evidence of a scanner scoring or universe-classification defect.
+- Both failure artifacts are only about 9.6 KB and represent diagnostics; they
+  are not valid price/history or scanner-output datasets.
+- PR #133 research threshold was tightened: default minimum cross-section is
+  now 10 distinct symbols per signal date/horizon, matching the stricter
+  cross-sectional standard already used in score validation. Added a test
+  proving 5-symbol dates do not count as evidence.
+- Latest PR #133 branch head: `abdbd3d761c778261df4e916b9959a2244c6ef5e`.
+  Earlier tested code head `85dac37501a73d430675034d6be845f0e8e7cd91`
+  passed CI run `51506842386`; the newer threshold/test/doc commits have not
+  yet received a verified CI run. Do not describe the current branch head as
+  fully tested.
+- PR #133 remains draft and unmerged. Main remains
+  `033d8acaa40de5120ba1b45950db8fda98826c49`.
+- No fresh scan, winner feature results, or live quotes are available. No
+  production score weights or buy rules have been changed.
