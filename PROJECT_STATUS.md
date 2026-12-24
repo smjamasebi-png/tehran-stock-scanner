@@ -2875,3 +2875,17 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - PR #153's 120-session holdout still needs real empirical output. With 500 sessions and the 30% chronological test split, the sample can be thinner than short horizons; the report must show actual observations/dates and fail closed if below thresholds. Do not infer the long-horizon feature signal from shorter horizons.
 - Current main after PR #153: `3407de33e333fb66e0c47c7936e9ba7a55d0624c` (unless later commits supersede).
 - The latest full scanner is still blocked at MarketWatch acquisition; no fresh full-universe validation or investor PDF exists. The next valid session test remains necessary after a permitted data source becomes reachable.
+
+
+## Superseding checkpoint — 2026-12-24 (provider review and five-horizon winner research complete)
+
+- Current main at checkpoint: `34264c6848805aa421e43335dc9cdde1b1f75dd2`.
+- PR #152 merged as `aa673372700ad7a3c7535ac0df0b3ba2076a8398`: refreshed operations handoff and clarified the two winner research pipelines.
+- PR #153 merged as `3407de33e333fb66e0c47c7936e9ba7a55d0624c`: full-current-universe validation expanded from 5/10/20 to 5/10/20/60/120 sessions; governance requires all five and fails closed if any are missing/failed. Regression run `51546683922`: 381 passed.
+- PR #154 merged as `7d8860b7175c386d8ba6382ee1ce46fcbceecd8f`: Quantio free tier (100 calls/day, 30 days OHLCV) rejected for inadequate demonstrated coverage/history; Fundai credit-metered and rejected due no-budget constraint; community TSETMC wrappers documented as non-independent.
+- PR #155 merged as `34264c6848805aa421e43335dc9cdde1b1f75dd2`: shortlist walk-forward default horizons and report metadata now use the same 5/10/20/60/120 sessions. Regression run `51547408558`: **382 passed**.
+- Both winner-research pipelines now cover short and medium horizons, but no empirical report exists yet because the latest core scanner artifact is unavailable due MarketWatch transport failures. Do not treat the five-horizon code change as evidence that any feature predicts winners.
+- Latest route diagnostics remain run `51545057030`: Ubuntu and Windows can reach GitHub API but TSETMC CDN, mirror, official WebGW and REST docs remain transport-unreachable; Tindex and MajidAPI return HTTP 401 unauthenticated.
+- Latest full scan `51515121132` still failed before producing usable reports. No PDF, full-universe report, or current market ranking is available.
+- Next open session remains the required three-stage live-data verification (pre/intraday/after-close) across at least three sessions, but no repeated full scan should be run while the same routes remain unreachable.
+- Current open PRs after the above merges: #54 only, belonging to separate Apall/options work. Leave it untouched.

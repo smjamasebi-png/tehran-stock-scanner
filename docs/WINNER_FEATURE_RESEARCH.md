@@ -15,7 +15,7 @@ It must not change live technical-score weights, signal-quality formulas, candid
 - `reports/winner_technical_feature_research.json`
 - `reports/winner_technical_feature_associations.csv`
 
-This stream is shortlist-based. It is exposed to shortlist selection bias and must not be described as a full-universe study.
+This stream is shortlist-based. It is exposed to shortlist selection bias and must not be described as a full-universe study. It now uses the shared 5, 10, 20, 60 and 120 session horizons (approximately 1 week, 1–2 weeks, 1 month, 3 months and 6 months), so medium-term winner/loser associations are measured separately rather than inferred from short horizons.
 
 ### 2. Full-current-universe technical validation
 
