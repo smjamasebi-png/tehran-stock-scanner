@@ -60,7 +60,7 @@ def reconstruct_snapshot(input_path, as_of, output_dir, min_history=120):
         raise ValueError(f"missing required columns: {missing}")
     for col in ("ins_code", "symbol", "date"):
         raw[col] = raw[col].astype("string").str.strip()
-    if raw["ins_code"].isna().any() or (~raw["ins_code"].str.fullmatch(r"\\d+")).any():
+    if raw["ins_code"].isna().any() or (~raw["ins_code"].str.fullmatch(r"\d+")).any():
         raise ValueError("ins_code must contain digits only")
     if raw["symbol"].isna().any() or raw["symbol"].eq("").any():
         raise ValueError("symbol must be non-empty")
