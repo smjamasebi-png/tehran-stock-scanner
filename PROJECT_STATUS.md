@@ -2690,3 +2690,66 @@ were historically accurate when written, but are no longer current.
   no paid data source, no BrsApi without written authorization and user
   approval, 30-minute scanner-step timeout, manual workflow_dispatch, and
   separate Apall project.
+
+
+## Continuity checkpoint — 2026-12-24 (winner technical-feature research)
+
+### Verified repository state
+- PR #129 (documentation-only continuity checkpoint) was merged after its
+  deterministic regression run completed successfully:
+  - PR: https://github.com/smjamasebi-png/tehran-stock-scanner/pull/129
+  - Tested commit: `fee236172b98306ef50d959026d8359cf9cce97f`
+  - Workflow run: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/51505779885
+  - Result: success.
+  - Merge commit on main: `033d8acaa40de5120ba1b45950db8fda98826c49`
+- The previous main regression run `51505725714` was successful. The PR #129
+  merge itself was documentation-only; no live scanner was run by this merge.
+- PR #133 is open as a draft and is intentionally not merged:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/133
+- PR #133 branch: `research/winner-technical-features`.
+- PR #133 tested head at first CI run:
+  `40ab02938f76a17927944d3ddfae39b23eb1eea5`.
+- PR Regression Tests run `51506412462` completed successfully:
+  compileall passed and the full deterministic suite reported **367 passed**.
+
+### Winner technical-feature research — implementation in draft PR #133
+- Added `data/winner_feature_research.py`:
+  - stores normalized 0..1 component-grade snapshots under `feature_*` columns;
+  - evaluates feature ranks only after the chronological holdout split date;
+  - compares same-date top/bottom feature quintiles for each forward horizon;
+  - reports pooled and daily Spearman association, positive-day consistency,
+    top-minus-bottom forward-return spread, and sample counts;
+  - fails closed when the test boundary, feature snapshots, or sample coverage
+    is missing.
+- `data/backtest.py` now attaches point-in-time technical component snapshots
+  to composite-score walk-forward trade rows.
+- `run_backtest.py` writes:
+  - `reports/winner_technical_feature_research.json`
+  - `reports/winner_technical_feature_associations.csv`
+- Added `tests/test_winner_feature_research.py` and
+  `docs/WINNER_FEATURE_RESEARCH.md`.
+- Feature families covered are the existing normalized scorer components:
+  trend/moving averages, Ichimoku, Supertrend/SAR consensus, anchored VWAP,
+  pullback quality, MACD, RSI, ROC, MFI, oscillators, squeeze context, volume
+  expansion/relative volume, CMF, OBV, AD accumulation/distribution, and ADX/DI.
+
+### Interpretation and constraints
+- This is a research instrument, not evidence that any listed feature already
+  predicts successful Tehran stocks. No new empirical winner cohort has yet
+  been produced from a fresh full-universe backtest.
+- No production technical-score weights, signal-quality formula, live ranking,
+  entry review, or buy eligibility are changed by PR #133.
+- The analysis is restricted to the existing scanner shortlist and therefore
+  remains exposed to shortlist/survivorship bias, overlapping forward windows,
+  incomplete historical corporate-action adjustment, and incomplete
+  canceled/block-trade volume reconciliation.
+- Feature associations are descriptive, not causal and not win probabilities.
+  Multiple comparisons across many features/horizons require independent
+  replication before any score-weight change.
+- The full scanner's latest live TSETMC access problem remains unresolved.
+  No current live quote, fresh scan output, or fresh historical winner result
+  is claimed by this checkpoint.
+- Do not merge PR #133 without a separate explicit user authorization. First
+  inspect its CI after the final documentation commit and then run the
+  independent backtest workflow against a fresh scanner artifact when a
+  successful full scan is available.
