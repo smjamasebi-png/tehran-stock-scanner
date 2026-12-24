@@ -27,7 +27,7 @@ from data.benchmark import BENCHMARK_INSTRUMENTS
 
 REPORT_DIR = Path("reports")
 DEFAULT_MAX_PER_UNIVERSE = 0
-DEFAULT_LOOKBACK = 250
+DEFAULT_LOOKBACK = 500
 # A configurable 1% round-trip stress assumption; not a claim about exact broker fees.
 DEFAULT_ROUND_TRIP_COST_BPS = 100
 DEFAULT_MAX_DAILY_PARTICIPATION = 0.01
