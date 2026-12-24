@@ -2889,3 +2889,14 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Latest full scan `51515121132` still failed before producing usable reports. No PDF, full-universe report, or current market ranking is available.
 - Next open session remains the required three-stage live-data verification (pre/intraday/after-close) across at least three sessions, but no repeated full scan should be run while the same routes remain unreachable.
 - Current open PRs after the above merges: #54 only, belonging to separate Apall/options work. Leave it untouched.
+
+
+## Superseding checkpoint — 2026-12-24 (500-session backtest default)
+
+- PR #157 merged as `b8ccfbce348b8a6547d034f27f70ce178191e470`.
+- Optional walk-forward backtest default lookback is now 500 sessions, matching the scheduled backtest workflow. This supports the 120-session medium-term horizon alongside the 120-session composite-score warm-up and leaves a materially larger chronological test period than the former 250-session default.
+- Regression run `51547882235`: **383 passed**.
+- This is an independent backtest configuration change only; live scanner timeout, workflow schedules, score weights, signal-quality formula, entry gates and data-source selection are unchanged.
+- Current main at checkpoint: `b8ccfbce348b8a6547d034f27f70ce178191e470`.
+- Latest open PR observed remains #54, the separate Apall/options workstream. No scanner PR remains open from the recent work.
+- The latest full scanner run still fails at TSETMC MarketWatch transport acquisition; no fresh empirical winner research or investor PDF exists. The five-horizon research code and 500-session backtest default are tested, but they must not be presented as empirical results until a successful source artifact is processed.
