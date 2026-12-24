@@ -33,7 +33,7 @@ def summarize_winner_feature_associations(
     test_start_signal_date: int | None,
     min_observations: int = 30,
     min_cross_sectional_dates: int = 10,
-    min_symbols_per_date: int = 5,
+    min_symbols_per_date: int = 10,
 ) -> dict:
     """Compare feature ranks with forward returns on an untouched test period.
 
