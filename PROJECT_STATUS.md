@@ -2924,3 +2924,15 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Last backtest timeout `49755154264` occurred before the current transport circuit breaker was added. The new integration test verifies current stop behavior; a live outage test is still outstanding because the provider is unreachable.
 - Current main at checkpoint: `c71a279a5e0345b3873e154d50518d1198122d35`.
 - Open PR #54 remains the separate Apall/options workstream; do not modify it in the Tehran scanner project.
+
+
+## Superseding checkpoint — 2026-12-24 (five-horizon winner evidence gate)
+
+- PR #163 merged as `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
+- Both shortlist backtest and full-current-universe winner research now receive the configured required horizons `(5, 10, 20, 60, 120)`.
+- Winner research is labelled `completed_descriptive_only` only if each required horizon has at least one feature/horizon pair meeting the minimum observation and cross-sectional-date thresholds. Missing and observed-but-insufficient horizons are reported separately; partial evidence is labelled `partial_horizon_evidence`.
+- The audit definition of forward winners/losers was corrected to distinguish outcome-ranked return quintiles from feature-ranked quintile return spreads.
+- PR regression run `51553047494`: **389 passed**. Main post-merge run `51553250275` was queued/in progress when this checkpoint was prepared; verify before claiming main verification.
+- Rechecked official Tindex developer docs on 24 Dec 2026: anonymous requests return 401; free tier requires a personal token, is limited to 3 requests/minute and 300/day, and published history/candles are capped at 100 days. The docs describe 1,644 active Tehran Stock Exchange tickers in one category but do not establish full بورس/فرابورس/پایه coverage or 500-session OHLCV. It is not approved as the primary scanner/backtest source. No token, integration, paid service, proxy or BrsApi was used.
+- TSETMC remains unreachable from both GitHub-hosted Ubuntu and Windows runners in the latest diagnostics; this is a transport issue, not merely a market-closed empty-session response.
+- Current main at checkpoint: `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
