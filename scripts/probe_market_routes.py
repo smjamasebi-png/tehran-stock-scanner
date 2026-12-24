@@ -70,7 +70,7 @@ def inspect_shape(body: bytes, expected: str) -> dict:
         return {"shape": type(payload).__name__}
     text = body.decode("utf-8", errors="replace")
     if expected == "delimited":
-        rows = [line for line in text.replace("\\r", "").split("\\n") if line.strip()]
+        rows = [line for line in text.replace("\r", "").split("\n") if line.strip()]
         return {"shape": "legacy_delimited_text", "record_count_hint": len(rows),
                 "has_delimiter": any(";" in line or "," in line for line in rows[:5])}
     return {"shape": "legacy_delimited", "at_sections": len(text.split("@")), "has_market_state": len(text.split("@")) >= 5}
