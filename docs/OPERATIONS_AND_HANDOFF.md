@@ -189,3 +189,11 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Main commit at this checkpoint: `d493ab5365580d90ca735aba7ccdf930e5f1119d`.
 - Current full-market winner data is still unavailable because the live TSETMC MarketWatch route is inaccessible from GitHub runners. Therefore no empirical feature can yet be named as a validated winner predictor and no production score weights have been changed.
 - Remaining evidence gaps before any score impact: fresh successful full-universe data, point-in-time historical universe, verified corporate-action and block/cancel volume handling, regime-stratified replication, and a fresh untouched holdout. Do not promote candidates to score weights until those are met.
+
+
+### Post-merge verification update — 2026-12-24
+
+- Main post-merge deterministic regression run `51623596515`: **400 passed** on merge commit `d493ab5365580d90ca735aba7ccdf930e5f1119d`.
+- Investor Report Freshness run `51623596580` on the merge commit and `51623718418` on the latest documentation commit both completed successfully. These checks do not constitute a fresh market scan or refresh the stale investor PDF.
+- Latest main SHA after documentation checkpoints: `8a6773ef0106c55c330e7034d12d3be49473a41a`.
+- Open PR audit: only #54 remains open; it is the separate options project. No open Tehran scanner PR remains.
