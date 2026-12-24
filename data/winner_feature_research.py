@@ -8,6 +8,8 @@ when constructing the feature snapshot.
 from __future__ import annotations
 
 import math
+from statistics import median
+
 import pandas as pd
 
 DEFAULT_RESEARCH_HORIZONS = (5, 10, 20, 60, 120)
@@ -27,6 +29,98 @@ def technical_feature_columns(technical: dict) -> dict:
         if math.isfinite(number):
             result[f"feature_{name}"] = number
     return result
+
+
+def _build_replication_candidates(
+    rows: list[dict],
+    required_horizons: list[int],
+    *,
+    min_observations: int = 200,
+    min_cross_sectional_dates: int = 20,
+    min_support_horizons: int = 3,
+    min_directional_day_fraction: float = 0.55,
+) -> list[dict]:
+    """Identify features worth a fresh replication, never live-score promotion.
+
+    A horizon qualifies only when sample size, daily rank association, feature
+    quintile return spread, direct winner/loser feature difference, and their
+    day-level directional consistency all agree. A feature must qualify in at
+    least three required horizons in the same direction.
+    """
+    by_feature: dict[str, list[dict]] = {}
+    for row in rows:
+        by_feature.setdefault(str(row.get("feature", "")), []).append(row)
+
+    candidates = []
+    for feature, feature_rows in by_feature.items():
+        qualifying: dict[str, list[dict]] = {"positive": [], "inverse": []}
+        for row in feature_rows:
+            if row.get("status") != "descriptive_sample_sufficient":
+                continue
+            observations = int(row.get("observations") or 0)
+            dates = int(row.get("cross_sectional_dates") or 0)
+            ic = row.get("mean_daily_spearman_feature_return")
+            spread = row.get("mean_top_minus_bottom_feature_quintile_return_pct")
+            winner_difference = row.get("mean_winner_minus_loser_feature_value")
+            positive_ic_days = row.get("positive_spearman_day_fraction")
+            positive_spread_days = row.get("positive_spread_day_fraction")
+            values = (ic, spread, winner_difference, positive_ic_days, positive_spread_days)
+            try:
+                ic, spread, winner_difference, positive_ic_days, positive_spread_days = (
+                    float(value) for value in values
+                )
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not all(math.isfinite(value) for value in (
+                ic, spread, winner_difference, positive_ic_days, positive_spread_days
+            )):
+                continue
+            if observations < min_observations or dates < min_cross_sectional_dates:
+                continue
+            if (ic >= 0.02 and spread > 0 and winner_difference > 0
+                    and positive_ic_days >= min_directional_day_fraction
+                    and positive_spread_days >= min_directional_day_fraction):
+                qualifying["positive"].append(row)
+            elif (ic <= -0.02 and spread < 0 and winner_difference < 0
+                    and positive_ic_days <= 1.0 - min_directional_day_fraction
+                    and positive_spread_days <= 1.0 - min_directional_day_fraction):
+                qualifying["inverse"].append(row)
+
+        for direction, matched in qualifying.items():
+            horizons = sorted({int(row["horizon_sessions"]) for row in matched})
+            if len(horizons) < min_support_horizons:
+                continue
+            candidates.append({
+                "feature": feature,
+                "predictive_direction": direction,
+                "status": "replication_candidate_only",
+                "supporting_horizons": horizons,
+                "supporting_horizon_count": len(horizons),
+                "median_mean_daily_spearman": round(
+                    median(float(row["mean_daily_spearman_feature_return"]) for row in matched), 4
+                ),
+                "median_top_minus_bottom_feature_quintile_return_pct": round(
+                    median(float(row["mean_top_minus_bottom_feature_quintile_return_pct"]) for row in matched), 4
+                ),
+                "minimum_directional_ic_day_fraction": round(
+                    min(
+                        float(row["positive_spearman_day_fraction"])
+                        if direction == "positive"
+                        else 1.0 - float(row["positive_spearman_day_fraction"])
+                        for row in matched
+                    ), 4
+                ),
+                "live_score_affected": False,
+                "weight_change_approved": False,
+            })
+    return sorted(
+        candidates,
+        key=lambda item: (
+            -item["supporting_horizon_count"],
+            -abs(item["median_mean_daily_spearman"]),
+            item["feature"],
+        ),
+    )
 
 
 def summarize_winner_feature_associations(
@@ -174,9 +268,20 @@ def summarize_winner_feature_associations(
         overall_status = "partial_horizon_evidence"
     else:
         overall_status = "insufficient_sample"
+    replication_candidates = _build_replication_candidates(rows, required)
     return {
         "status": overall_status,
         "rows": rows,
+        "replication_candidates": replication_candidates,
+        "replication_candidate_policy": {
+            "minimum_supporting_horizons": 3,
+            "minimum_observations_per_horizon": 200,
+            "minimum_cross_sectional_dates_per_horizon": 20,
+            "minimum_absolute_mean_daily_spearman": 0.02,
+            "minimum_directional_day_fraction": 0.55,
+            "requires_agreement_between_rank_ic_quintile_spread_and_direct_winner_loser_feature_difference": True,
+            "interpretation": "research shortlist for a fresh independent replication only; not a score-weight, rank, entry, or probability approval",
+        },
         "audit": {
             "test_start_signal_date": int(test_start_signal_date),
             "input_test_rows": raw_test_rows,
