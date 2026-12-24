@@ -77,3 +77,15 @@ def test_probe_targets_include_official_tsetmc_rest_api_documentation_only():
     assert targets["tsetmc_rest_api_docs"] == "https://api.tsetmc.com/docs/"
     assert targets["tsetmc_rest_api_openapi"] == "https://api.tsetmc.com/swagger/v1/swagger.json"
     assert targets["tsetmc_rest_api_openapi_root"] == "https://api.tsetmc.com/openapi.json"
+
+
+def test_probe_targets_include_third_party_candidate_as_diagnostic_only():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: (url, expected) for name, url, expected in TARGETS}
+    assert targets["majidapi_stocks_candidate"] == (
+        "https://api.majidapi.ir/bourse?action=stocks", "json"
+    )
+    assert targets["majidapi_last_trading_day_candidate"] == (
+        "https://api.majidapi.ir/bourse?action=lastTradingDay", "json"
+    )
