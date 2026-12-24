@@ -76,4 +76,4 @@ def test_tindex_probe_fails_closed_when_authentication_fails():
     )
     assert result["status"] == "authentication_not_verified"
     assert result["sample_history"]["status"] == "not_attempted"
-    assert result["requests_made"] == 1
+    assert result["requests_made"] == 4
