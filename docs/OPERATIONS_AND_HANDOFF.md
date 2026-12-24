@@ -37,6 +37,9 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - TSETMC official routes are currently unreachable from both hosted runner operating systems in the latest diagnostics.
 - MajidAPI advertised endpoints returned HTTP 401 without authorization; free access, terms, complete coverage, and historical OHLCV have not been verified.
+- Quantio's published free tier advertises 100 calls/day and only 30 days of OHLCV history; it does not meet the documented 120-session research/full-universe needs without an unverified bulk allowance.
+- Fundai's developer routes are credit-metered and therefore conflict with the no-budget constraint.
+- Community TSETMC clients/gateways are wrappers around the same underlying source, not independent data; no proxy or paid hosting is authorized.
 - Tindex is reachable at the host level but returns HTTP 401 without a user-owned token. Published free-tier limits previously reviewed: 3 requests/minute and 300 requests/day; accessible documentation does not establish a complete 700+ instrument OHLCV feed within quota. A token alone is not approval for production integration.
 - Do not ask the user to paste secrets into chat. If a provider passes documentation and quota review, use a GitHub Actions secret and a diagnostic-only adapter first.
 - Production acceptance gates: clear no-cost terms and permission; exact stable instrument identity; all required market groups; adequate daily OHLCV history; documented price units/corporate-action semantics; source timestamps and freshness across at least three sessions; request volume within free quota and 30-minute scan cap; cross-check liquid/illiquid, halted, rights, funds and market-base instruments; fail-closed tests for stale, missing, duplicated and malformed payloads.
@@ -56,6 +59,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   1. `run_backtest.py` creates `winner_technical_feature_research.json` and `winner_technical_feature_associations.csv` from the shortlist backtest.
   2. `run_universe_validation.py` evaluates all regular common stocks in the latest MarketWatch snapshot and creates `technical_universe_winner_feature_research.json` and `.csv`, restricted to score-ready observations in the chronological holdout.
 - Both are descriptive-only: one averaged observation per symbol/date/horizon, minimum 10 distinct symbols per date, top/bottom quintile comparisons, Spearman associations and sample audits. They do not change production score weights or buy rules.
+- The full-universe validation now evaluates 5, 10, 20, 60 and 120 sessions (approximately 1 week, 1–2 weeks, 1 month, 3 months and 6 months). Governance requires all five holdout horizons and fails closed if any are missing or fail.
 - The full-current-universe analysis is not a historical point-in-time universe. Survivorship bias remains; corporate-action and canceled/block-volume completeness remain limitations.
 - No fresh empirical winner-feature report has been generated because the latest full scanner run failed before producing the artifact required by the independent validation job.
 

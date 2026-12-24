@@ -28,6 +28,17 @@ The main workflow runs this independent validation only after a successful core 
 
 This is a full *current-constituent* test, not a reconstructed historical point-in-time universe. Survivorship bias remains.
 
+## Forward horizons
+
+The full-current-universe validation evaluates **5, 10, 20, 60 and 120 trading sessions**:
+- 5 sessions: approximately one week.
+- 10 sessions: approximately 1–2 weeks.
+- 20 sessions: approximately one month.
+- 60 sessions: approximately three months.
+- 120 sessions: approximately six months.
+
+The independent score-governance gate now requires all five holdout horizons to be present and pass its predeclared directional thresholds. A missing or weak long horizon fails closed. Even a directional pass cannot enable entry review while the historical universe is not point-in-time reconstructed.
+
 ## Method
 
 - Feature snapshots are flattened from the normalized 0–1 technical component grades known at signal close.

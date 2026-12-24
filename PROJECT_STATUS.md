@@ -2856,3 +2856,22 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - No stale cached quote presented as live.
 - No production score-weight/entry-gate changes based on descriptive winner research.
 - Never claim a test, full scan, report or PDF without inspecting its run/artifact.
+
+
+## Superseding checkpoint — 2026-12-24 (five-horizon winner research and provider review)
+
+- PR #152 merged as `aa673372700ad7a3c7535ac0df0b3ba2076a8398`; it refreshed the stale operations handoff, clarified the two winner-research pipelines, and appended the current verified project state. Its PR regression run `51546433152` succeeded.
+- PR #153 merged as `3407de33e333fb66e0c47c7936e9ba7a55d0624c`.
+  - Full-current-universe technical validation now uses 5, 10, 20, 60 and 120 trading-session forward horizons.
+  - The predeclared technical-score governance gate requires all five holdout horizons and fails closed if any are missing or fail.
+  - Added tests for the five-horizon definition and missing 120-session holdout.
+  - PR regression run `51546683922`: **381 passed**.
+  - This is a research/validation expansion only; it does not change live score weights, signal-quality formula, entry gates or buy eligibility.
+- PR #154 is open for documentation-only review of additional providers:
+  - Quantio published free tier: 100 calls/day and 30 days of OHLCV history; not enough demonstrated capacity/history for this project.
+  - Fundai endpoints are credit-metered and violate the no-budget constraint.
+  - Community TSETMC clients are wrappers, not independent sources; no proxy or paid hosting is authorized.
+  - Source review references are in `docs/MARKET_DATA_SOURCE_EVALUATION_2026-12-24.md`.
+- PR #153's 120-session holdout still needs real empirical output. With 500 sessions and the 30% chronological test split, the sample can be thinner than short horizons; the report must show actual observations/dates and fail closed if below thresholds. Do not infer the long-horizon feature signal from shorter horizons.
+- Current main after PR #153: `3407de33e333fb66e0c47c7936e9ba7a55d0624c` (unless later commits supersede).
+- The latest full scanner is still blocked at MarketWatch acquisition; no fresh full-universe validation or investor PDF exists. The next valid session test remains necessary after a permitted data source becomes reachable.

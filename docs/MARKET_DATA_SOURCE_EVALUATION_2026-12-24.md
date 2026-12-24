@@ -20,6 +20,15 @@ The official gateway's market date, cash market-watch, and ETF market-watch prob
 ### MajidAPI
 The two advertised public endpoints (`action=stocks` and `action=lastTradingDay`) returned HTTP 401 on both Ubuntu and Windows diagnostics. No authenticated free access, data contract, coverage, or history was verified. Not integrated.
 
+### Quantio
+The published free tier advertises 100 calls/day and 30 days of OHLCV history, with authentication required. This is not sufficient evidence for a 700+ regular-stock scanner that needs at least 120-session forward validation and longer indicator history. No token, bulk endpoint, complete market coverage, or no-cost terms beyond the published free tier were independently validated. Rejected for production at the current documented limits.
+
+### Fundai
+The developer documentation lists credit-priced company, daily-price, adjusted-price, technical-indicator, and market endpoints. This is a paid/credit-metered service, so it violates the user's no-budget requirement. Not integrated and not to be adopted.
+
+### Community TSETMC clients / self-hosted gateways
+These are wrappers or gateways around TSETMC endpoints, not independent data sources. They cannot solve the current hosted-runner route failure unless run in an environment that can legitimately reach TSETMC. No proxy or paid/always-on hosting is authorized or available under the project's constraints; do not deploy one.
+
 ### Tindex
 Official developer documentation says:
 - A free developer account and user-owned bearer token are required; anonymous calls return HTTP 401.
@@ -47,3 +56,18 @@ Any proposed replacement must pass all of these before a production adapter is e
 - No cached quotes represented as current prices.
 - The core scan and all dependent reports remain unavailable when required live MarketWatch data cannot be acquired.
 - The existing two daily workflow schedules and manual trigger remain unchanged.
+
+
+## Additional candidate review — 2026-12-24
+
+The public documentation for Quantio and Fundai was reviewed after the initial Tindex/MajidAPI tests:
+- Quantio: published Free tier = 100 calls/day and 30 days OHLCV history; authenticated. The public page does not establish a free 700+ instrument, 120-session history workflow within quota. Rejected pending a materially different documented bulk/free tier.
+- Fundai: the documented historical price and indicator routes consume credits per company/request. Rejected because the project has no budget and the user explicitly requires no-cost operation.
+- Community clients such as `tsetmc-gateway` remain TSETMC wrappers. They do not remove the need for an accessible host, and no proxy/paid hosting is authorized.
+
+References reviewed:
+- Quantio: https://mcp.quantio.ir/
+- Fundai developer pricing: https://fundai.ir/developers
+- Community gateway documentation: https://github.com/Mehran-Amp/Iranian-Market-/tree/main/tsetmc-gateway
+
+No additional provider is approved. The production acceptance checklist above remains unchanged.
