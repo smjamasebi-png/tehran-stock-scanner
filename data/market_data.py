@@ -81,8 +81,17 @@ BASE_URL = "https://cdn.tsetmc.com/api"
 MIRROR_BASE_URL = "https://cdn10.tsetmc.com/api"
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0",
-    "Accept": "application/json",
+    # TSETMC endpoints may apply browser/WAF checks. Keep requests consistent
+    # with the public website's observed browser request headers.
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json,text/plain,*/*",
+    "Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Referer": "https://www.tsetmc.com/",
+    "Origin": "https://www.tsetmc.com",
     # Avoid native gzip/deflate decompression on large TSETMC payloads.
     "Accept-Encoding": "identity",
 }
