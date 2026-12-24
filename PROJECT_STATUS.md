@@ -2955,3 +2955,12 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Main post-merge deterministic regression run `51554704030` completed successfully: **390 passed** on `be184934b283ece697795264197959acfdf82de2`. Post-merge route diagnostics run `51554704095` is still in progress at this checkpoint.
 
 - Post-merge main dual-OS route diagnostics run `51554704095` completed successfully on Ubuntu and Windows. Both reproduced the same destination-specific pattern: 8 market-data routes were transport-unreachable; 4 routes were HTTP-reachable (MajidAPI/Tindex returned 401, GitHub API returned 200); all 3 official WebGW probes timed out.
+
+
+## Final handoff verification — 2026-12-24
+
+- PR #166 merged as `e76eb590539477adbe53a840e17093413ec34994`; it records PRs #163–#165, five-horizon evidence gating, provider limits, scheduled route diagnostics and the current data outage.
+- Latest main code verification remains run `51554704030`: **390 passed** on `be184934b283ece697795264197959acfdf82de2`. PR #166 is documentation-only; its regression run `51555187952` also passed **390 tests**.
+- Latest main route diagnostics run `51554704095` completed successfully on both OSes; TSETMC routes and official WebGW remained unreachable, MajidAPI/Tindex required authorization, and GitHub API remained reachable.
+- Freshness workflow after PR #166, run `51555468736`, completed successfully. Release `latest-report` remains explicitly `STALE / NOT CURRENT`; the PDF asset remains dated 16 Dec 2026.
+- Main at final handoff: `e76eb590539477adbe53a840e17093413ec34994`. Only open PR is #54 for the separate Apall/options project; it remains untouched.
