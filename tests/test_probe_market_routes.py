@@ -240,3 +240,38 @@ def test_probe_includes_http_port_80_transport_checks():
     targets = {name: url for name, url, _ in TARGETS}
     assert targets["tsetmc_cdn_marketwatch_http_port80"].startswith("http://cdn.tsetmc.com/")
     assert targets["tsetmc_legacy_marketwatch_http_port80"].startswith("http://old.tsetmc.com/")
+
+
+
+def test_browser_header_parity_probe_targets_same_production_marketwatch_url():
+    from scripts.probe_market_routes import CDN, TARGETS
+
+    targets = {name: url for name, url, _ in TARGETS}
+    assert targets["tsetmc_cdn_marketwatch_browser_headers"] == CDN
+
+
+def test_browser_header_parity_probe_adds_browser_headers(monkeypatch):
+    import subprocess
+
+    from scripts.probe_market_routes import bounded_probe
+
+    captured = []
+    completed = subprocess.CompletedProcess(
+        args=["curl"], returncode=28, stdout=b"", stderr=b"timeout"
+    )
+    monkeypatch.setattr(
+        subprocess, "run",
+        lambda command, **kwargs: (captured.append(command) or completed),
+    )
+
+    bounded_probe(
+        "tsetmc_cdn_marketwatch_browser_headers",
+        "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch",
+        "json",
+    )
+
+    command = captured[0]
+    assert "Referer: https://www.tsetmc.com/" in command
+    assert "Origin: https://www.tsetmc.com" in command
+    assert any(value.startswith("User-Agent: Mozilla/5.0") for value in command)
+    assert any(value.startswith("Accept-Language: fa-IR") for value in command)
