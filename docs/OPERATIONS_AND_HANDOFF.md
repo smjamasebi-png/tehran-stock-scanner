@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `34264c6848805aa421e43335dc9cdde1b1f75dd2` (shortlist backtest horizons extended to 3–6 months).
+- Latest main commit at this checkpoint: `b8ccfbce348b8a6547d034f27f70ce178191e470` (backtest default lookback raised to 500 sessions).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -15,7 +15,8 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #153 — full-universe validation expanded to 5/10/20/60/120 sessions; merge `3407de33e333fb66e0c47c7936e9ba7a55d0624c`.
   - PR #154 — additional provider rejections documented; merge `7d8860b7175c386d8ba6382ee1ce46fcbceecd8f`.
   - PR #155 — shortlist backtest expanded to the same five horizons; merge `34264c6848805aa421e43335dc9cdde1b1f75dd2`.
-- Latest deterministic suite on the current code branch: run `51547408558`, **382 passed**. Full-universe horizon PR #153 run `51546683922` passed 381 tests; main regression after PR #153 run `51547040446` passed. PR #152 docs regression run `51546433152` succeeded.
+  - PR #157 — optional backtest default lookback raised to 500 sessions; merge `b8ccfbce348b8a6547d034f27f70ce178191e470`.
+- Latest deterministic suite on the current code branch: run `51547882235`, **383 passed**. Main regression after PR #155 run `51547613519` passed 382 tests; PR #156 docs regression run `51547761917` passed 382 tests.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
