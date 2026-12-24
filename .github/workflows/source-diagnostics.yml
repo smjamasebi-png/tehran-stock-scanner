@@ -6,6 +6,7 @@ on:
       - '.github/workflows/source-diagnostics.yml'
       - 'scripts/probe_webgw_connectivity.py'
       - 'scripts/probe_market_routes.py'
+      - 'scripts/probe_tindex_provider.py'
   push:
     branches:
       - main
@@ -50,6 +51,10 @@ jobs:
         run: python scripts/probe_market_routes.py
       - name: Probe official TSE gateway market and fund feeds
         run: python scripts/probe_webgw_connectivity.py
+      - name: Probe Tindex using optional repository secret
+        env:
+          TINDEX_API_TOKEN: ${{ secrets.TINDEX_API_TOKEN }}
+        run: python scripts/probe_tindex_provider.py
       - name: Upload official gateway probe summary
         if: always()
         uses: actions/upload-artifact@v4
