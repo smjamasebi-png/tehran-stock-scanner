@@ -47,6 +47,25 @@ class WinnerFeatureResearchTests(unittest.TestCase):
         self.assertFalse(result["audit"]["live_score_affected"])
         self.assertFalse(result["audit"]["weight_fitting_performed"])
 
+
+    def test_cross_sections_smaller_than_ten_symbols_are_excluded(self):
+        rows = []
+        for day in range(1, 13):
+            for rank in range(5):
+                rows.append({
+                    "signal_date": 20260000 + day,
+                    "horizon_sessions": 5,
+                    "net_return_pct": float(rank),
+                    "symbol": f"S{rank:02d}",
+                    "feature_trend": float(rank),
+                })
+        result = summarize_winner_feature_associations(
+            pd.DataFrame(rows), test_start_signal_date=20260001,
+            min_observations=30, min_cross_sectional_dates=10,
+        )
+        self.assertEqual(result["status"], "insufficient_sample")
+        self.assertEqual(result["rows"][0]["cross_sectional_dates"], 0)
+
     def test_missing_test_boundary_fails_closed(self):
         result = summarize_winner_feature_associations(
             pd.DataFrame([{"signal_date": 1, "horizon_sessions": 5,
