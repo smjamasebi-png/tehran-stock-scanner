@@ -81,3 +81,37 @@ After this checkpoint was first committed:
 - The latest full scanner has still not been manually dispatched after these merges. No valid live quotes, shortlist, investor PDF, or buy signals have been produced from the failed connectivity attempts.
 
 The immediate next blocker remains unchanged: a user must manually start **Actions → Tehran Stock Scanner → Run workflow → main** because the connected GitHub action interface available to this session can inspect and manage PRs/runs but cannot issue a workflow-dispatch request. Inspect the new run and its artifact before reporting any scan result.
+
+
+## Addendum — PR #140 and winner-feature causality hardening (2026-12-24)
+
+### PR #140 — merged
+- Merged to main as `39e3b188b6ec94b436ca22d3fca070b695bb3b21`.
+- Adds bounded read-only diagnostics for the official TSETMC REST documentation candidates and a public third-party candidate endpoint.
+- Main post-merge deterministic regression run `51531546869` succeeded: **374 passed**.
+- Main post-merge route diagnostics run `51531546829` succeeded on Ubuntu and Windows.
+- Both operating systems reproduced the TSETMC destination-connectivity failures: CDN, legacy endpoint, official web gateway, REST docs and `www.tsetmc.com` did not establish usable TCP/HTTPS; `cdn10.tsetmc.com` failed DNS.
+- MajidAPI endpoints were reachable at transport level but returned **HTTP 401** for both stock list and last trading day, with a JSON error response. It is not a usable free source without authorized access; do not integrate or assume access.
+- No production data adapter, scoring, entry logic, credentials, proxy, paid provider or BRSAPI integration was added.
+
+### PR #141 — merged
+- Merged to main as `84f91472c98757116ff95b13ae34578407ea8b08`.
+- Test-only change expands prefix-causality checks to every output column from `calculate_indicators` at six historical cutoffs.
+- This specifically protects the winner/loser technical-feature research from future-data leakage when backtests precompute indicators over full history and slice historical prefixes.
+- PR regression run `51531920281` succeeded: **375 passed**.
+- Post-merge main regression run `51532070822` was queued/in progress when this addendum was written; inspect before claiming the merged main revision passed.
+- No indicator formula, live score, score weight, ranking, entry gate, or market-data source was changed.
+
+### Winner/loser technical research — current status
+- `data/winner_feature_research.py` compares same-date, same-horizon forward-return winners and losers against their point-in-time technical component values, alongside feature-quintile return spreads and daily/pooled rank associations.
+- The report uses the outer chronological holdout boundary from `chronological_holdout_validation`; training/holdout separation is enforced by signal date and exit-date embargo upstream.
+- The minimum daily cross-section remains 10 distinct symbols; descriptive sample thresholds remain 30 observations and 10 cross-sectional dates by default.
+- Research remains shortlist-based and subject to survivorship/selection bias, unverified corporate-action adjustments, and incomplete block/canceled-volume reconciliation. It is descriptive, not causal or probability-calibrated.
+- No live scoring weights or entry decisions have been changed. Keep `entry_review_enabled=false` until independent, sufficiently broad, multi-regime validation is complete.
+
+### Current blocker and next actions
+1. Do not repeatedly re-run the full scanner while GitHub-hosted runners cannot reach official TSETMC endpoints; no valid live scan or investor PDF can be produced from these failed acquisition attempts.
+2. Do not adopt MajidAPI unless a legitimate no-cost access path is confirmed and the provider terms, full universe coverage, exact instrument identity, OHLCV history, price units, timestamps and multi-session freshness are independently validated.
+3. Inspect main regression run `51532070822` before recording post-PR141 main test status.
+4. Continue technical winner research only with leakage guards, sufficient cross-sectional sample sizes, separate stock/fund universes, and untouched holdout review; do not fit live weights from the current shortlist-biased data.
+5. The available GitHub connector can inspect runs and manage PRs but has no workflow-dispatch action. A user must manually start Actions → Tehran Stock Scanner → Run workflow → main only after a validated data route exists.
