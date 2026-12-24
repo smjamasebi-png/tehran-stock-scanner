@@ -2987,3 +2987,14 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - PR regression run `51620156384`: **395 passed**. An earlier run exposed a digit-regex bug; fixed before the successful run.
 - For target 2026-12-21 (30 Azar 1405), current repo assets are insufficient: universe snapshot release contains assets only through 2026-12-15; the two 21 Dec full scanner attempts failed before report artifacts. No genuine 30 Azar OHLCV history is currently archived in the repository.
 - Required next input: a permitted, verified OHLCV CSV with ins_code, symbol, date, open, high, low, close, volume, preferably yVal, covering at least 120 sessions through 2026-12-21 and including all desired common stocks. The new importer can then generate a historical technical ranking without future-data leakage.
+
+
+## Final 24 Dec 2026 continuation — historical import and legacy route audit
+
+- PR #169 merged as `350cd104dee9d72dab46e7d57981db208c682a25`: offline historical as-of technical snapshot importer added. PR #169 full regression: **395 passed** (`51620468991`); post-merge main regression: **395 passed** (`51620682064`).
+- Importer requires exact target-session bars, 120 sessions by default, unique instrument/session rows, valid OHLCV and strict yVal=300 when the column is present; excludes all future rows before calculating indicators. Uses existing production indicator/scoring functions, does not alter live scan or scoring weights. Outputs CSV ranking and audit JSON only.
+- PR #170 merged as `4679628da50fa03240c9a765b89175d24589d2ae`: diagnostic-only probes added for legacy TSEv2 HTTP market watch, legacy per-instrument HTTP daily history and HTTPS members chart history.
+- PR #170 regression run `51621248212`: **398 passed**. Both OS diagnostics jobs in `51621248165` completed. All three added endpoints timed out at TCP connect on Ubuntu and Windows (HTTP 0); no fallback route was found. Plain HTTP is not approved for production regardless.
+- Post-merge main regression `51621778332`: **398 passed** on `4679628da50fa03240c9a765b89175d24589d2ae`. Post-merge route diagnostics `51621778162` were still running when this note was prepared.
+- The 2026-12-21 (30 Azar 1405) historical report remains blocked by missing target-date OHLCV. Universe snapshot assets exist only through 2026-12-15; the two 21 Dec scanner attempts failed before producing usable artifacts. No genuine historical ranking can be calculated until a licensed/verified OHLCV CSV covering at least 120 sessions through the target date is supplied.
+- Current scope boundary unchanged: no paid provider, credentials, proxy, BrsApi, production fallback, scoring-weight changes or Apall/options changes.
