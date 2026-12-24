@@ -15,3 +15,47 @@ def test_marketwatch_probe_matches_production_query_parameters():
     assert query["withBestLimits"] == ["false"]
     assert query["hEven"] == ["0"]
     assert query["RefID"] == ["0"]
+
+
+def test_probe_captures_dns_tcp_and_tls_timings_on_curl_timeout(monkeypatch):
+    import subprocess
+
+    from scripts.probe_market_routes import bounded_probe
+
+    completed = subprocess.CompletedProcess(
+        args=["curl"],
+        returncode=28,
+        stdout=(
+            b"\\n__META__000\\thttps://example.test/\\t\\t203.0.113.10"
+            b"\\t0.012\\t10.000\\t0.000"
+        ),
+        stderr=b"curl: (28) Connection timed out",
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: completed)
+
+    result = bounded_probe("example", "https://example.test/", "json")
+
+    assert result["curl_exit_code"] == 28
+    assert result["http_status"] == 0
+    assert result["remote_ip"] == "203.0.113.10"
+    assert result["dns_seconds"] == 0.012
+    assert result["tcp_connect_seconds"] == 10.0
+    assert result["tls_handshake_seconds"] == 0.0
+    assert result["error_type"] == "CurlError"
+
+
+def test_route_summary_reports_actual_runner_os(monkeypatch, capsys):
+    import json
+    import platform
+
+    import scripts.probe_market_routes as probe
+
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    monkeypatch.setattr(probe, "bounded_probe", lambda *args: {
+        "name": args[0], "http_status": 200, "rows": 1
+    })
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    assert probe.main() == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["runner"] == "windows"
