@@ -2936,3 +2936,5 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Rechecked official Tindex developer docs on 24 Dec 2026: anonymous requests return 401; free tier requires a personal token, is limited to 3 requests/minute and 300/day, and published history/candles are capped at 100 days. The docs describe 1,644 active Tehran Stock Exchange tickers in one category but do not establish full بورس/فرابورس/پایه coverage or 500-session OHLCV. It is not approved as the primary scanner/backtest source. No token, integration, paid service, proxy or BrsApi was used.
 - TSETMC remains unreachable from both GitHub-hosted Ubuntu and Windows runners in the latest diagnostics; this is a transport issue, not merely a market-closed empty-session response.
 - Current main at checkpoint: `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
+
+- Main post-merge regression run `51553250275` completed successfully: **389 passed** on `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
