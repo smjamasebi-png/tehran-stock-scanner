@@ -222,3 +222,13 @@ def test_transport_variants_add_only_their_explicit_curl_flag(monkeypatch):
 
     assert "-4" in captured[0]
     assert "--http1.1" in captured[1]
+
+
+def test_probe_includes_legacy_full_market_excel_export():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: (url, expected) for name, url, expected in TARGETS}
+    assert targets["tsetmc_legacy_marketwatch_plus_excel"] == (
+        "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0",
+        "legacy",
+    )
