@@ -18,6 +18,7 @@ import requests
 from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
 from data.backtest_validation import chronological_holdout_validation
 from data.score_governance import evaluate_score_governance
+from data.winner_feature_research import summarize_winner_feature_associations
 from data.market_data import get_daily_history, get_index_history, get_corporate_action_events
 from data.historical_analysis import apply_inferred_price_adjustments
 from execution_model import apply_liquidity_execution_audit
@@ -510,6 +511,24 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     # Chronological holdout with an exit-date embargo. This remains a
     # shortlist-based diagnostic and is deliberately not used to fit weights.
     temporal_validation = chronological_holdout_validation(bucket_frame)
+    winner_feature_research = summarize_winner_feature_associations(
+        bucket_frame,
+        test_start_signal_date=(temporal_validation.get("audit") or {}).get("split_signal_date"),
+    )
+    winner_feature_json_path = REPORT_DIR / "winner_technical_feature_research.json"
+    winner_feature_csv_path = REPORT_DIR / "winner_technical_feature_associations.csv"
+    winner_feature_json_path.write_text(
+        json.dumps(_json_safe(winner_feature_research), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    pd.DataFrame(winner_feature_research.get("rows", [])).to_csv(
+        winner_feature_csv_path, index=False, encoding="utf-8-sig"
+    )
+    print(
+        "WINNER_FEATURE_RESEARCH: "
+        + json.dumps(_json_safe(winner_feature_research.get("audit", {})), ensure_ascii=False),
+        flush=True,
+    )
     temporal_summary_path = REPORT_DIR / "composite_score_temporal_validation.csv"
     temporal_buckets_path = REPORT_DIR / "composite_score_temporal_validation_buckets.csv"
     pd.DataFrame(temporal_validation.get("summary", [])).to_csv(
@@ -616,6 +635,8 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             "temporal_validation_buckets_csv": str(temporal_buckets_path),
             "score_governance": score_governance,
             "score_governance_json": str(score_governance_path),
+            "winner_feature_research_json": str(winner_feature_json_path),
+            "winner_feature_associations_csv": str(winner_feature_csv_path),
         },
         "audits": audits,
         "errors": errors,
