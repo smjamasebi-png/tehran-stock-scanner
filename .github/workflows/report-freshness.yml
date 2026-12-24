@@ -18,6 +18,7 @@ jobs:
       - name: Mark existing report stale when the latest scanner run failed
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           if ! gh release view latest-report >/dev/null 2>&1; then

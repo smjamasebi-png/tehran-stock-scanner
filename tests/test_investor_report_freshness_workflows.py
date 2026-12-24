@@ -29,6 +29,7 @@ class InvestorReportFreshnessWorkflowTests(unittest.TestCase):
         self.assertIn("branches: [main]", workflow)
         self.assertIn("actions: read", workflow)
         self.assertIn("contents: write", workflow)
+        self.assertIn("GH_REPO: ${{ github.repository }}", workflow)
         self.assertIn("gh run list --workflow main.yml", workflow)
         self.assertIn("STALE / NOT CURRENT", workflow)
         self.assertNotIn("python scanner.py", workflow)
