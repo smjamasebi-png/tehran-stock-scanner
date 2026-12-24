@@ -183,3 +183,42 @@ def test_probe_targets_include_free_historical_data_portals_as_diagnostic_only()
     assert targets["fzta_data_download_portal"] == (
         "https://fzta.trade/data", "legacy"
     )
+
+
+def test_probe_includes_historical_request_and_transport_variants():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: url for name, url, _ in TARGETS}
+    assert targets["tsetmc_cdn_marketwatch_no_query"] == (
+        "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
+    )
+    assert targets["tsetmc_cdn_marketwatch_ipv4"].startswith(
+        "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?"
+    )
+    assert targets["tsetmc_cdn_marketwatch_http1"].startswith(
+        "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?"
+    )
+    assert targets["tsetmc_legacy_marketwatch_ipv4"] == (
+        "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0"
+    )
+
+
+def test_transport_variants_add_only_their_explicit_curl_flag(monkeypatch):
+    import subprocess
+
+    from scripts.probe_market_routes import bounded_probe
+
+    captured = []
+    completed = subprocess.CompletedProcess(
+        args=["curl"], returncode=28, stdout=b"", stderr=b"timeout"
+    )
+    monkeypatch.setattr(
+        subprocess, "run",
+        lambda command, **kwargs: (captured.append(command) or completed),
+    )
+
+    bounded_probe("sample_ipv4", "https://example.test/", "legacy")
+    bounded_probe("sample_http1", "https://example.test/", "legacy")
+
+    assert "-4" in captured[0]
+    assert "--http1.1" in captured[1]
