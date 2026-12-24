@@ -66,6 +66,23 @@ def summarize_winner_feature_associations(
     data = data.dropna(subset=["signal_date", "horizon_sessions", "net_return_pct"])
     data = data[(data["signal_date"] >= int(test_start_signal_date))
                 & data["symbol"].notna() & data["symbol"].ne("")]
+    raw_test_rows = int(len(data))
+
+    # A symbol is one cross-sectional observation per signal date and horizon.
+    # Multiple confirmed patterns/signals for the same symbol must not give it
+    # extra weight in the winner/loser ranking. Average its realized returns and
+    # point-in-time feature snapshots before any cross-sectional statistics.
+    aggregation = {"net_return_pct": "mean"}
+    aggregation.update({column: "mean" for column in feature_columns})
+    data = (
+        data.groupby(
+            ["signal_date", "horizon_sessions", "symbol"],
+            as_index=False,
+            sort=True,
+        )
+        .agg(aggregation)
+    )
+    collapsed_duplicate_rows = raw_test_rows - int(len(data))
     rows = []
     audit_horizons = []
     for horizon, horizon_data in data.groupby("horizon_sessions", sort=True):
@@ -142,7 +159,10 @@ def summarize_winner_feature_associations(
         "rows": rows,
         "audit": {
             "test_start_signal_date": int(test_start_signal_date),
-            "input_test_rows": int(len(data)),
+            "input_test_rows": raw_test_rows,
+            "symbol_date_horizon_observations": int(len(data)),
+            "duplicate_signal_rows_collapsed": int(collapsed_duplicate_rows),
+            "cross_sectional_unit": "one averaged observation per symbol, signal date, and horizon",
             "feature_columns": len(feature_columns),
             "minimum_observations": int(min_observations),
             "minimum_cross_sectional_dates": int(min_cross_sectional_dates),
