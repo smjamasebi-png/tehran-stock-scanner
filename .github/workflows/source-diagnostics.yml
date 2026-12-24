@@ -27,11 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Checkout probe scripts
+        uses: actions/checkout@v4
       - name: Probe public market-data routes without credentials
         run: python scripts/probe_market_routes.py
-
-      - name: Checkout probe script
-        uses: actions/checkout@v4
       - name: Probe official TSE gateway market and fund feeds
         run: python scripts/probe_webgw_connectivity.py
       - name: Upload official gateway probe summary
