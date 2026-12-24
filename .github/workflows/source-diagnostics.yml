@@ -55,7 +55,9 @@ jobs:
         run: python scripts/probe_market_routes.py
       - name: Probe official TSE gateway market and fund feeds
         run: python scripts/probe_webgw_connectivity.py
+      # Never expose repository secrets to pull_request code, including same-repository branches.
       - name: Probe Tindex using optional repository secret
+        if: github.event_name != 'pull_request'
         env:
           TINDEX_API_TOKEN: ${{ secrets.TINDEX_API_TOKEN }}
         run: python scripts/probe_tindex_provider.py
