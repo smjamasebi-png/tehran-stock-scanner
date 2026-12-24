@@ -66,6 +66,34 @@ class WinnerFeatureResearchTests(unittest.TestCase):
         self.assertEqual(result["status"], "insufficient_sample")
         self.assertEqual(result["rows"][0]["cross_sectional_dates"], 0)
 
+    def test_universe_description_is_explicit_in_audit_and_limitations(self):
+        frame = pd.DataFrame([
+            {
+                "signal_date": 20260001 + day,
+                "horizon_sessions": 5,
+                "net_return_pct": float(rank),
+                "symbol": f"S{rank:02d}",
+                "feature_trend": float(rank),
+            }
+            for day in range(1, 3)
+            for rank in range(10)
+        ])
+        result = summarize_winner_feature_associations(
+            frame,
+            test_start_signal_date=20260001,
+            min_observations=1,
+            min_cross_sectional_dates=1,
+            universe_description="all current regular common stocks; ready-score rows only",
+        )
+        self.assertEqual(
+            result["audit"]["universe_description"],
+            "all current regular common stocks; ready-score rows only",
+        )
+        self.assertTrue(any(
+            "all current regular common stocks" in item
+            for item in result["audit"]["limitations"]
+        ))
+
     def test_missing_test_boundary_fails_closed(self):
         result = summarize_winner_feature_associations(
             pd.DataFrame([{"signal_date": 1, "horizon_sessions": 5,
