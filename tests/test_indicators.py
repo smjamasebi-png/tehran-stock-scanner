@@ -112,6 +112,25 @@ class IndicatorCausalityTests(unittest.TestCase):
                        "BB_WIDTH_PERCENTILE_120", "BB_KC_SQUEEZE"):
             self.assert_same_value(full.loc[cut, column], prefix.loc[cut, column], column)
 
+    def test_full_indicator_row_matches_recalculated_historical_prefix(self):
+        # The backtest precomputes indicators once on the complete history and
+        # slices each historical prefix. This guards every current-row field
+        # against future-data leakage, including newly added indicators.
+        history = sample_history(260)
+        full = calculate_indicators(history)
+
+        for cut in (59, 75, 110, 149, 199, 240):
+            prefix = calculate_indicators(history.iloc[: cut + 1])
+            full_row = full.iloc[cut]
+            prefix_row = prefix.iloc[-1]
+            self.assertEqual(list(full.columns), list(prefix.columns))
+            for column in full.columns:
+                self.assert_same_value(
+                    full_row[column],
+                    prefix_row[column],
+                    f"{column} at prefix end {cut}",
+                )
+
     def test_trend_indicators_have_valid_direction_values_after_warmup(self):
         result = calculate_indicators(sample_history(100))
         st = result["SUPERTREND_DIRECTION"].iloc[20:]
