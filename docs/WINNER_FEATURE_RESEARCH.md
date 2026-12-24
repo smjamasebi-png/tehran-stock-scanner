@@ -42,3 +42,32 @@ the lower quintile uses <= 0.20. This avoids including the 80th-percentile
 observation in both the middle 60% and the upper group, which would otherwise
 make a 10-symbol cross-section contribute three names to the nominal top
 quintile.
+
+
+Before calculating cross-sectional ranks, repeated signal rows are collapsed to
+one observation per symbol, signal date, and horizon. When a symbol has multiple
+confirmed patterns on the same date for the same horizon, its net forward return
+and point-in-time feature snapshots are averaged. This prevents a symbol with
+many detected patterns from being counted as several independent names. The
+audit reports raw holdout rows, resulting symbol-date-horizon observations, and
+the number of collapsed duplicate rows.
+
+The upper quintile uses a strict percentile-rank boundary (> 0.80), while
+the lower quintile uses <= 0.20. This avoids including the 80th-percentile
+observation in the nominal top quintile.
+
+## Full-current-universe validation
+
+The independent technical-universe validation also exports point-in-time
+technical component snapshots for each score-ready signal and runs this
+winner/loser analysis on its chronological holdout. This expands the research
+input beyond the top-candidate shortlist to all regular common stocks present
+in the latest MarketWatch universe snapshot, subject to sufficient daily
+cross-sections and score readiness.
+
+This is still not a point-in-time historical universe: current constituents
+are tested over historical data, so survivorship bias remains. Rows with
+insufficient indicator coverage to produce a ready technical score are not
+included in this first full-universe extension. The report states this exact
+universe description and preserves the holdout boundary. It remains
+descriptive-only and does not change live scoring weights or entry decisions.

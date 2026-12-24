@@ -34,6 +34,7 @@ def summarize_winner_feature_associations(
     min_observations: int = 30,
     min_cross_sectional_dates: int = 10,
     min_symbols_per_date: int = 10,
+    universe_description: str = "current scanner shortlist",
 ) -> dict:
     """Compare feature ranks with forward returns on an untouched test period.
 
@@ -167,13 +168,14 @@ def summarize_winner_feature_associations(
             "minimum_observations": int(min_observations),
             "minimum_cross_sectional_dates": int(min_cross_sectional_dates),
             "minimum_symbols_per_date": int(min_symbols_per_date),
+            "universe_description": str(universe_description),
             "horizons": audit_horizons,
             "sufficient_feature_horizon_pairs": len(sufficient),
             "weight_fitting_performed": False,
             "live_score_affected": False,
             "winner_definition": "same_signal_date_top_feature_quintile_vs_bottom_feature_quintile; next-session-open forward net returns",
             "limitations": [
-                "Backtest universe is shortlist-based and may contain survivorship/selection bias.",
+                f"Research universe: {universe_description}; results may contain survivorship and selection bias.",
                 "Historical corporate-action adjustment and canceled/block-trade volume are not fully certified.",
                 "Feature associations are descriptive and do not establish causality or a calibrated win probability.",
                 "No score weights, candidate ranks, or entry decisions are changed.",
