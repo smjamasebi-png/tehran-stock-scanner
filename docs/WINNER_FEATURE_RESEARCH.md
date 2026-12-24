@@ -27,3 +27,20 @@ A cross-section is included only when at least 10 distinct symbols are present
 for that signal date and horizon. This avoids treating very small daily
 shortlists as meaningful winner/loser comparisons. The threshold is configurable
 for tests and controlled research, but the default production report uses 10.
+
+
+## Full-current-universe validation
+
+The independent technical-universe validation now also exports point-in-time
+technical component snapshots for each score-ready signal and can run this
+winner/loser analysis on its chronological holdout. This expands the research
+input beyond the top-candidate shortlist to all regular common stocks present
+in the latest MarketWatch universe snapshot, subject to sufficient daily
+cross-sections and score readiness.
+
+This is still not a point-in-time historical universe: current constituents
+are tested over historical data, so survivorship bias remains. Rows with
+insufficient indicator coverage to produce a ready technical score are not
+included in this first full-universe extension. The report states this exact
+universe description and preserves the holdout boundary. It remains
+descriptive-only and does not change live scoring weights or entry decisions.
