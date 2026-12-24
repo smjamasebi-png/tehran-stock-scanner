@@ -59,6 +59,7 @@ class UniverseValidationTests(unittest.TestCase):
                     "participation": {"score": 50.0},
                     "trend_strength": {"score": 80.0},
                 },
+                "components": {"trend": 0.77, "momentum": 0.63},
             }
 
         with patch.object(validation, "calculate_indicators", return_value=indicator_frame), \
@@ -75,6 +76,8 @@ class UniverseValidationTests(unittest.TestCase):
         self.assertEqual({row["technical_score"] for row in rows}, set(range(119, 130)))
         self.assertTrue(all(row["family_trend_score"] == 70.0 for row in rows))
         self.assertTrue(all(row["family_momentum_score"] == 60.0 for row in rows))
+        self.assertTrue(all(row["feature_trend"] == 0.77 for row in rows))
+        self.assertTrue(all(row["feature_momentum"] == 0.63 for row in rows))
 
     def test_asof_predictor_score_is_invariant_to_future_corporate_events(self):
         dates = pd.bdate_range("2025-01-01", periods=155)
