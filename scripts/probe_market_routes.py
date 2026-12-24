@@ -26,6 +26,11 @@ TARGETS = (
     ("tsetmc_rest_api_docs", "https://api.tsetmc.com/docs/", "legacy"),
     ("tsetmc_rest_api_openapi", "https://api.tsetmc.com/swagger/v1/swagger.json", "json"),
     ("tsetmc_rest_api_openapi_root", "https://api.tsetmc.com/openapi.json", "json"),
+    # Public third-party candidate documented as free by its provider.
+    # Diagnostic-only: schema, licensing, coverage, freshness and stability
+    # must be independently reviewed before any production consideration.
+    ("majidapi_stocks_candidate", "https://api.majidapi.ir/bourse?action=stocks", "json"),
+    ("majidapi_last_trading_day_candidate", "https://api.majidapi.ir/bourse?action=lastTradingDay", "json"),
     # Connectivity controls only: these are not market-data fallbacks.
     ("github_api_control", "https://api.github.com/", "json"),
     ("tsetmc_web_control", "https://www.tsetmc.com/", "legacy"),
