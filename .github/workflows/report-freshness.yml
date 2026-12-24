@@ -1,0 +1,42 @@
+name: Investor Report Freshness
+
+on:
+  # Re-evaluate the release after every main update. This is a lightweight
+  # metadata-only job; it never runs the scanner or contacts market-data hosts.
+  push:
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mark existing report stale when the latest scanner run failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if ! gh release view latest-report >/dev/null 2>&1; then
+            echo "No latest-report release exists yet."
+            exit 0
+          fi
+
+          latest_scan="$(gh run list --workflow main.yml --branch main --limit 1 --json databaseId,conclusion,createdAt --jq '.[0]')"
+          if [[ -z "$latest_scan" || "$latest_scan" == "null" ]]; then
+            echo "No main scanner run found; leaving release notes unchanged."
+            exit 0
+          fi
+
+          scan_id="$(jq -r '.databaseId' <<<"$latest_scan")"
+          conclusion="$(jq -r '.conclusion // "in_progress"' <<<"$latest_scan")"
+          created_at="$(jq -r '.createdAt' <<<"$latest_scan")"
+
+          if [[ "$conclusion" != "success" ]]; then
+            gh release edit latest-report --notes "STALE / NOT CURRENT. The most recent core scanner run #$scan_id created $created_at has conclusion '$conclusion'. The attached PDF belongs to an earlier successful scanner run and must not be used as current market guidance or for placing orders. See https://github.com/$GITHUB_REPOSITORY/actions/runs/$scan_id."
+          else
+            echo "Latest core scanner run #$scan_id succeeded. Investor-report workflow owns publication and freshness notes."
+          fi
