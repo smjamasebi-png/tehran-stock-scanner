@@ -7,7 +7,7 @@ import pandas as pd
 
 from requests import ConnectTimeout, ConnectionError, HTTPError
 
-from run_backtest import (_select_universe, _json_safe, DEFAULT_ROUND_TRIP_COST_BPS,
+from run_backtest import (_select_universe, _json_safe, DEFAULT_LOOKBACK, DEFAULT_ROUND_TRIP_COST_BPS,
                           DEFAULT_MAX_DAILY_PARTICIPATION, DEFAULT_POSITION_ADV_FRACTION,
                           DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES,
                           ConsecutiveTransportFailureCircuitBreaker, _write_checkpoint)
@@ -32,6 +32,11 @@ class BacktestRunnerTests(unittest.TestCase):
         breaker = ConsecutiveTransportFailureCircuitBreaker(threshold=1)
         self.assertFalse(breaker.record_failure(ValueError("bad payload")))
         self.assertEqual(breaker.consecutive_failures, 0)
+
+
+    def test_default_backtest_lookback_supports_120_session_horizon(self):
+        self.assertEqual(DEFAULT_LOOKBACK, 500)
+        self.assertGreaterEqual(DEFAULT_LOOKBACK, 120 + 120)
 
     def test_default_transport_circuit_breaker_is_conservative(self):
         self.assertEqual(DEFAULT_MAX_CONSECUTIVE_TRANSPORT_FAILURES, 5)
