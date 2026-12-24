@@ -84,11 +84,11 @@ def probe(name: str, path: str, expected: str) -> dict:
             command, capture_output=True, timeout=TIMEOUT_SECONDS + 2, check=False
         )
         output = completed.stdout
-        marker = b"\\n__META__"
+        marker = b"\n__META__"
         split_at = output.rfind(marker)
         if split_at >= 0:
             body = output[:split_at]
-            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\\t")
+            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\t")
         else:
             body, meta = output, []
         record["bytes_read"] = len(body)
@@ -141,7 +141,7 @@ def main() -> int:
     }
     Path("reports").mkdir(exist_ok=True)
     Path("reports/webgw_connectivity_probe.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     lines = [
         "# Official TSE web gateway connectivity probe",
@@ -164,7 +164,7 @@ def main() -> int:
         lines.append("The cash and ETF endpoints returned non-empty, parseable collections from this runner. This is only a transport/schema signal; do not promote the gateway to production without multi-session freshness, identity, coverage, and price-semantic reconciliation.")
     else:
         lines.append("At least one market-watch endpoint did not return a non-empty parseable collection. Inspect the JSON artifact for HTTP/DNS/TCP/timeout details. Do not retry repeatedly or substitute cached quotes.")
-    summary = "\\n".join(lines) + "\\n"
+    summary = "\n".join(lines) + "\n"
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as handle:
