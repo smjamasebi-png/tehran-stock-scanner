@@ -5,12 +5,14 @@ on:
     paths:
       - '.github/workflows/source-diagnostics.yml'
       - 'scripts/probe_webgw_connectivity.py'
+      - 'scripts/probe_market_routes.py'
   push:
     branches:
       - main
     paths:
       - '.github/workflows/source-diagnostics.yml'
       - 'scripts/probe_webgw_connectivity.py'
+      - 'scripts/probe_market_routes.py'
   workflow_dispatch:
 
 permissions:
