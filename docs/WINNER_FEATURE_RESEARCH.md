@@ -1,73 +1,55 @@
-# Winner technical-feature research
+# Technical winner/loser feature research
 
-This report is deliberately diagnostic-only. It records how normalized technical
-component grades observed at signal close relate to next-session-open forward
-returns in the chronological holdout period. For each horizon and signal date,
-the top and bottom feature quintiles are compared cross-sectionally.
+## Purpose and safety boundary
 
-The research is constrained to the same instrument shortlist used by the
-existing backtest. It therefore does not remove selection or survivorship bias.
-Corporate-action adjustments and historical cancellation/block-volume data also
-remain incompletely certified.
+This research asks whether normalized technical component grades known at signal close are associated with stronger subsequent returns. It is descriptive research, not causal inference, a probability of profit, or a production buy signal.
 
-No live score, score weight, candidate ranking, entry gate, or probability
-estimate is changed by this experiment. A feature can be considered for a
-future score change only after adequate independent samples, positive
-cross-sectional association across multiple horizons, stability across market
-regimes, and a fresh untouched holdout review.
+It must not change live technical-score weights, signal-quality formulas, candidate ranks, entry gates, or order eligibility. Any future scoring change requires adequate independent samples, consistency across horizons and market regimes, a fresh untouched holdout, and separate approval.
 
-For each signal date and horizon, the report also identifies the forward-return
-top and bottom quintiles and compares the technical feature values they had at
-signal close. This direct winner-versus-loser profile is reported alongside
-feature-ranked return spreads, so the report answers both directions of the
-question: whether high feature readings preceded better returns, and whether
-future winners already exhibited higher/lower readings.
+## Two separate research pipelines
 
-A cross-section is included only when at least 10 distinct symbols are present
-for that signal date and horizon. This avoids treating very small daily
-shortlists as meaningful winner/loser comparisons. The threshold is configurable
-for tests and controlled research, but the default production report uses 10.
+### 1. Shortlist walk-forward backtest
 
+`run_backtest.py` uses the selected stock/fund backtest candidates and writes:
 
-Before calculating cross-sectional ranks, repeated signal rows are collapsed to
-one observation per symbol, signal date, and horizon. When a symbol has multiple
-confirmed patterns on the same date for the same horizon, its net forward return
-and point-in-time feature snapshots are averaged. This prevents a symbol with
-many detected patterns from being counted as several independent names. The
-audit reports raw holdout rows, resulting symbol-date-horizon observations, and
-the number of collapsed duplicate rows.
+- `reports/winner_technical_feature_research.json`
+- `reports/winner_technical_feature_associations.csv`
 
-The upper quintile uses a strict percentile-rank boundary (> 0.80), while
-the lower quintile uses <= 0.20. This avoids including the 80th-percentile
-observation in both the middle 60% and the upper group, which would otherwise
-make a 10-symbol cross-section contribute three names to the nominal top
-quintile.
+This stream is shortlist-based. It is exposed to shortlist selection bias and must not be described as a full-universe study.
 
+### 2. Full-current-universe technical validation
 
-Before calculating cross-sectional ranks, repeated signal rows are collapsed to
-one observation per symbol, signal date, and horizon. When a symbol has multiple
-confirmed patterns on the same date for the same horizon, its net forward return
-and point-in-time feature snapshots are averaged. This prevents a symbol with
-many detected patterns from being counted as several independent names. The
-audit reports raw holdout rows, resulting symbol-date-horizon observations, and
-the number of collapsed duplicate rows.
+`run_universe_validation.py` evaluates all regular common stocks in the latest MarketWatch snapshot, subject to sufficient daily history and a ready technical score. Its chronological holdout winner/loser analysis writes:
 
-The upper quintile uses a strict percentile-rank boundary (> 0.80), while
-the lower quintile uses <= 0.20. This avoids including the 80th-percentile
-observation in the nominal top quintile.
+- `reports/technical_universe_winner_feature_research.json`
+- `reports/technical_universe_winner_feature_research.csv`
 
-## Full-current-universe validation
+The main workflow runs this independent validation only after a successful core scan (and on the after-close schedule for scheduled runs). The latest core scanner attempt failed during MarketWatch acquisition, so no fresh full-universe validation or empirical winner report is currently available.
 
-The independent technical-universe validation also exports point-in-time
-technical component snapshots for each score-ready signal and runs this
-winner/loser analysis on its chronological holdout. This expands the research
-input beyond the top-candidate shortlist to all regular common stocks present
-in the latest MarketWatch universe snapshot, subject to sufficient daily
-cross-sections and score readiness.
+This is a full *current-constituent* test, not a reconstructed historical point-in-time universe. Survivorship bias remains.
 
-This is still not a point-in-time historical universe: current constituents
-are tested over historical data, so survivorship bias remains. Rows with
-insufficient indicator coverage to produce a ready technical score are not
-included in this first full-universe extension. The report states this exact
-universe description and preserves the holdout boundary. It remains
-descriptive-only and does not change live scoring weights or entry decisions.
+## Method
+
+- Feature snapshots are flattened from the normalized 0–1 technical component grades known at signal close.
+- The chronological holdout boundary comes from the backtest validation split. No pre-holdout observations are used for reported winner-feature associations.
+- Forward returns begin at the next session's open.
+- Cross-sectional comparisons are made separately for each signal date and forward horizon.
+- The analysis compares feature-ranked top/bottom quintile returns and directly compares the feature values observed in future-return winners and losers.
+- Repeated signals for the same symbol/date/horizon are collapsed to one averaged observation, preventing a frequently-signaled symbol from receiving extra weight.
+- Upper quintile uses percentile rank strictly greater than 0.80; lower quintile uses rank less than or equal to 0.20.
+- A daily cross-section requires at least 10 distinct symbols. Minimum observation/date thresholds are also reported in the audit.
+
+Reported statistics include pooled and daily Spearman association, positive-day fraction, top-minus-bottom feature-quintile forward-return spread, mean feature values in top/bottom feature groups, mean feature values in forward winners/losers, winner-minus-loser feature difference, and sample counts.
+
+## Feature families
+
+The existing technical scorer components cover trend/moving averages, Ichimoku, Supertrend/SAR consensus, anchored VWAP, pullback quality, MACD, RSI, ROC, MFI and oscillators, squeeze context, volume expansion/relative volume, CMF, OBV, accumulation/distribution, and ADX/DI.
+
+## Limitations
+
+- No empirical result is available until the relevant workflow has a successful data artifact and the JSON/CSV outputs are inspected.
+- Current constituents are evaluated over historical data; historical membership is not reconstructed. Survivorship bias remains.
+- Corporate-action adjusted-price completeness and canceled/block-volume reconciliation are not fully certified.
+- Overlapping forward windows and multiple feature/horizon comparisons can inflate apparent consistency. Replication on a fresh holdout is required.
+- A feature association is not a win probability and cannot justify a production weight change by itself.
+- Insufficient history, missing feature snapshots, small daily cross-sections, or missing holdout boundary must fail closed as insufficient evidence.
