@@ -37,6 +37,9 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - TSETMC official routes are currently unreachable from both hosted runner operating systems in the latest diagnostics.
 - MajidAPI advertised endpoints returned HTTP 401 without authorization; free access, terms, complete coverage, and historical OHLCV have not been verified.
+- Quantio's published free tier advertises 100 calls/day and only 30 days of OHLCV history; it does not meet the documented 120-session research/full-universe needs without an unverified bulk allowance.
+- Fundai's developer routes are credit-metered and therefore conflict with the no-budget constraint.
+- Community TSETMC clients/gateways are wrappers around the same underlying source, not independent data; no proxy or paid hosting is authorized.
 - Tindex is reachable at the host level but returns HTTP 401 without a user-owned token. Published free-tier limits previously reviewed: 3 requests/minute and 300 requests/day; accessible documentation does not establish a complete 700+ instrument OHLCV feed within quota. A token alone is not approval for production integration.
 - Do not ask the user to paste secrets into chat. If a provider passes documentation and quota review, use a GitHub Actions secret and a diagnostic-only adapter first.
 - Production acceptance gates: clear no-cost terms and permission; exact stable instrument identity; all required market groups; adequate daily OHLCV history; documented price units/corporate-action semantics; source timestamps and freshness across at least three sessions; request volume within free quota and 30-minute scan cap; cross-check liquid/illiquid, halted, rights, funds and market-base instruments; fail-closed tests for stale, missing, duplicated and malformed payloads.
