@@ -24,11 +24,20 @@ concurrency:
 
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    name: probe (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - name: Checkout probe scripts
         uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Probe public market-data routes without credentials
         run: python scripts/probe_market_routes.py
       - name: Probe official TSE gateway market and fund feeds
@@ -37,7 +46,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: webgw-connectivity-probe
+          name: webgw-connectivity-probe-${{ matrix.os }}
           path: reports/webgw_connectivity_probe.json
           if-no-files-found: warn
           retention-days: 7
