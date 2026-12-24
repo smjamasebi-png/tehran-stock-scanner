@@ -1,0 +1,162 @@
+"""Point-in-time research on technical features preceding relative winners.
+
+This module is diagnostic only. It never changes live technical scores, weights,
+candidate ranks, or entry eligibility. A "winner" is defined cross-sectionally
+within each signal date and forward horizon, not by looking at future prices
+when constructing the feature snapshot.
+"""
+from __future__ import annotations
+
+import math
+import pandas as pd
+
+
+def technical_feature_columns(technical: dict) -> dict:
+    """Flatten normalized 0..1 technical component grades for event research."""
+    components = technical.get("components", {}) if isinstance(technical, dict) else {}
+    result = {}
+    if not isinstance(components, dict):
+        return result
+    for name, value in components.items():
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(number):
+            result[f"feature_{name}"] = number
+    return result
+
+
+def summarize_winner_feature_associations(
+    trades: pd.DataFrame | None,
+    *,
+    test_start_signal_date: int | None,
+    min_observations: int = 30,
+    min_cross_sectional_dates: int = 10,
+    min_symbols_per_date: int = 10,
+) -> dict:
+    """Compare feature ranks with forward returns on an untouched test period.
+
+    For each horizon and signal date, the top/bottom feature quintiles are
+    compared. All features are known at signal close; returns begin at next
+    session open in the upstream backtest. This is association analysis, not
+    causal inference, probability calibration, or weight fitting.
+    """
+    if trades is None or trades.empty or test_start_signal_date is None:
+        return {"status": "insufficient_data", "rows": [], "audit": {
+            "reason": "missing_trades_or_test_boundary",
+            "test_start_signal_date": test_start_signal_date,
+        }}
+    required = {"signal_date", "horizon_sessions", "net_return_pct", "symbol"}
+    if not required.issubset(trades.columns):
+        return {"status": "missing_columns", "rows": [], "audit": {
+            "missing_columns": sorted(required - set(trades.columns)),
+        }}
+    feature_columns = sorted(column for column in trades.columns
+                             if str(column).startswith("feature_"))
+    if not feature_columns:
+        return {"status": "missing_feature_snapshots", "rows": [], "audit": {
+            "feature_columns": 0,
+        }}
+
+    data = trades.copy()
+    for column in ("signal_date", "horizon_sessions", "net_return_pct", *feature_columns):
+        data[column] = pd.to_numeric(data[column], errors="coerce")
+    data["symbol"] = data["symbol"].astype("string").str.strip()
+    data = data.dropna(subset=["signal_date", "horizon_sessions", "net_return_pct"])
+    data = data[(data["signal_date"] >= int(test_start_signal_date))
+                & data["symbol"].notna() & data["symbol"].ne("")]
+    rows = []
+    audit_horizons = []
+    for horizon, horizon_data in data.groupby("horizon_sessions", sort=True):
+        horizon_data = horizon_data.copy()
+        dates = sorted(horizon_data["signal_date"].astype(int).unique().tolist())
+        audit_horizons.append({
+            "horizon_sessions": int(horizon),
+            "observations": int(len(horizon_data)),
+            "cross_sectional_dates": len(dates),
+        })
+        for feature in feature_columns:
+            valid = horizon_data.dropna(subset=[feature]).copy()
+            daily_spearman = []
+            daily_spreads = []
+            top_feature_values = []
+            bottom_feature_values = []
+            winner_feature_values = []
+            loser_feature_values = []
+            winner_loser_feature_differences = []
+            for _, day in valid.groupby("signal_date", sort=True):
+                if day["symbol"].nunique() < min_symbols_per_date:
+                    continue
+                if day[feature].nunique() < 2:
+                    continue
+                rank = day[feature].rank(method="average", pct=True)
+                top = day[rank >= 0.80]
+                bottom = day[rank <= 0.20]
+                if top.empty or bottom.empty:
+                    continue
+                # Directly describe winners vs losers: rank realized forward
+                # returns within the same date/horizon, then compare feature
+                # values known at signal time.
+                return_rank = day["net_return_pct"].rank(method="average", pct=True)
+                winners = day[return_rank >= 0.80]
+                losers = day[return_rank <= 0.20]
+                if not winners.empty and not losers.empty:
+                    winner_mean = float(winners[feature].mean())
+                    loser_mean = float(losers[feature].mean())
+                    winner_feature_values.extend(winners[feature].astype(float).tolist())
+                    loser_feature_values.extend(losers[feature].astype(float).tolist())
+                    winner_loser_feature_differences.append(winner_mean - loser_mean)
+                top_return = float(top["net_return_pct"].mean())
+                bottom_return = float(bottom["net_return_pct"].mean())
+                daily_spreads.append(top_return - bottom_return)
+                top_feature_values.extend(top[feature].astype(float).tolist())
+                bottom_feature_values.extend(bottom[feature].astype(float).tolist())
+                corr = day[[feature, "net_return_pct"]].corr(method="spearman").iloc[0, 1]
+                if pd.notna(corr):
+                    daily_spearman.append(float(corr))
+            pooled_corr = valid[[feature, "net_return_pct"]].corr(method="spearman").iloc[0, 1] if len(valid) >= 3 and valid[feature].nunique() > 1 else None
+            enough = (len(valid) >= min_observations
+                      and len(daily_spreads) >= min_cross_sectional_dates)
+            rows.append({
+                "horizon_sessions": int(horizon),
+                "feature": feature.removeprefix("feature_"),
+                "observations": int(len(valid)),
+                "cross_sectional_dates": len(daily_spreads),
+                "status": "descriptive_sample_sufficient" if enough else "insufficient_sample",
+                "pooled_spearman_feature_return": round(float(pooled_corr), 4) if pooled_corr is not None and pd.notna(pooled_corr) else None,
+                "mean_daily_spearman_feature_return": round(sum(daily_spearman) / len(daily_spearman), 4) if daily_spearman else None,
+                "positive_spearman_day_fraction": round(sum(value > 0 for value in daily_spearman) / len(daily_spearman), 4) if daily_spearman else None,
+                "mean_top_minus_bottom_feature_quintile_return_pct": round(sum(daily_spreads) / len(daily_spreads), 4) if daily_spreads else None,
+                "positive_spread_day_fraction": round(sum(value > 0 for value in daily_spreads) / len(daily_spreads), 4) if daily_spreads else None,
+                "mean_feature_top_quintile": round(sum(top_feature_values) / len(top_feature_values), 4) if top_feature_values else None,
+                "mean_feature_bottom_quintile": round(sum(bottom_feature_values) / len(bottom_feature_values), 4) if bottom_feature_values else None,
+                "mean_feature_in_forward_winners": round(sum(winner_feature_values) / len(winner_feature_values), 4) if winner_feature_values else None,
+                "mean_feature_in_forward_losers": round(sum(loser_feature_values) / len(loser_feature_values), 4) if loser_feature_values else None,
+                "mean_winner_minus_loser_feature_value": round(sum(winner_loser_feature_differences) / len(winner_loser_feature_differences), 4) if winner_loser_feature_differences else None,
+                "positive_winner_feature_difference_day_fraction": round(sum(value > 0 for value in winner_loser_feature_differences) / len(winner_loser_feature_differences), 4) if winner_loser_feature_differences else None,
+            })
+    sufficient = [row for row in rows if row["status"] == "descriptive_sample_sufficient"]
+    return {
+        "status": "completed_descriptive_only" if sufficient else "insufficient_sample",
+        "rows": rows,
+        "audit": {
+            "test_start_signal_date": int(test_start_signal_date),
+            "input_test_rows": int(len(data)),
+            "feature_columns": len(feature_columns),
+            "minimum_observations": int(min_observations),
+            "minimum_cross_sectional_dates": int(min_cross_sectional_dates),
+            "minimum_symbols_per_date": int(min_symbols_per_date),
+            "horizons": audit_horizons,
+            "sufficient_feature_horizon_pairs": len(sufficient),
+            "weight_fitting_performed": False,
+            "live_score_affected": False,
+            "winner_definition": "same_signal_date_top_feature_quintile_vs_bottom_feature_quintile; next-session-open forward net returns",
+            "limitations": [
+                "Backtest universe is shortlist-based and may contain survivorship/selection bias.",
+                "Historical corporate-action adjustment and canceled/block-trade volume are not fully certified.",
+                "Feature associations are descriptive and do not establish causality or a calibrated win probability.",
+                "No score weights, candidate ranks, or entry decisions are changed.",
+            ],
+        },
+    }

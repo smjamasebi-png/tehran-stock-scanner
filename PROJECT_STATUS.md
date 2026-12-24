@@ -2690,3 +2690,110 @@ were historically accurate when written, but are no longer current.
   no paid data source, no BrsApi without written authorization and user
   approval, 30-minute scanner-step timeout, manual workflow_dispatch, and
   separate Apall project.
+
+
+## Continuity checkpoint — 2026-12-24 (winner technical-feature research)
+
+### Verified repository state
+- PR #129 (documentation-only continuity checkpoint) was merged after its
+  deterministic regression run completed successfully:
+  - PR: https://github.com/smjamasebi-png/tehran-stock-scanner/pull/129
+  - Tested commit: `fee236172b98306ef50d959026d8359cf9cce97f`
+  - Workflow run: https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/51505779885
+  - Result: success.
+  - Merge commit on main: `033d8acaa40de5120ba1b45950db8fda98826c49`
+- The previous main regression run `51505725714` was successful. The PR #129
+  merge itself was documentation-only; no live scanner was run by this merge.
+- PR #133 is open as a draft and is intentionally not merged:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/133
+- PR #133 branch: `research/winner-technical-features`.
+- PR #133 tested head at first CI run:
+  `40ab02938f76a17927944d3ddfae39b23eb1eea5`.
+- PR Regression Tests run `51506412462` completed successfully:
+  compileall passed and the full deterministic suite reported **367 passed**.
+
+### Winner technical-feature research — implementation in draft PR #133
+- Added `data/winner_feature_research.py`:
+  - stores normalized 0..1 component-grade snapshots under `feature_*` columns;
+  - evaluates feature ranks only after the chronological holdout split date;
+  - compares same-date top/bottom feature quintiles for each forward horizon;
+  - reports pooled and daily Spearman association, positive-day consistency,
+    top-minus-bottom forward-return spread, and sample counts;
+  - fails closed when the test boundary, feature snapshots, or sample coverage
+    is missing.
+- `data/backtest.py` now attaches point-in-time technical component snapshots
+  to composite-score walk-forward trade rows.
+- `run_backtest.py` writes:
+  - `reports/winner_technical_feature_research.json`
+  - `reports/winner_technical_feature_associations.csv`
+- Added `tests/test_winner_feature_research.py` and
+  `docs/WINNER_FEATURE_RESEARCH.md`.
+- Feature families covered are the existing normalized scorer components:
+  trend/moving averages, Ichimoku, Supertrend/SAR consensus, anchored VWAP,
+  pullback quality, MACD, RSI, ROC, MFI, oscillators, squeeze context, volume
+  expansion/relative volume, CMF, OBV, AD accumulation/distribution, and ADX/DI.
+
+### Interpretation and constraints
+- This is a research instrument, not evidence that any listed feature already
+  predicts successful Tehran stocks. No new empirical winner cohort has yet
+  been produced from a fresh full-universe backtest.
+- No production technical-score weights, signal-quality formula, live ranking,
+  entry review, or buy eligibility are changed by PR #133.
+- The analysis is restricted to the existing scanner shortlist and therefore
+  remains exposed to shortlist/survivorship bias, overlapping forward windows,
+  incomplete historical corporate-action adjustment, and incomplete
+  canceled/block-trade volume reconciliation.
+- Feature associations are descriptive, not causal and not win probabilities.
+  Multiple comparisons across many features/horizons require independent
+  replication before any score-weight change.
+- The full scanner's latest live TSETMC access problem remains unresolved.
+  No current live quote, fresh scan output, or fresh historical winner result
+  is claimed by this checkpoint.
+- Do not merge PR #133 without a separate explicit user authorization. First
+  inspect its CI after the final documentation commit and then run the
+  independent backtest workflow against a fresh scanner artifact when a
+  successful full scan is available.
+
+
+### Winner/loser feature-profile refinement — 2026-12-24
+- Extended PR #133 to compare feature values directly between the forward-return
+  top quintile ("winners") and bottom quintile ("losers") on each signal date
+  and horizon, in addition to feature-ranked return spreads.
+- New direct-profile fields include mean feature value in forward winners and
+  losers, winner-minus-loser feature difference, and the fraction of dates on
+  which the difference is positive.
+- Latest code/test commit: `9aaca2aaa5662657196a1d33153d8256f96ce316`.
+- Latest complete deterministic CI run: `51506660222`, success; compileall
+  passed and **367 tests passed**.
+- This remains a draft PR and is not merged. The main branch remains at
+  `033d8acaa40de5120ba1b45950db8fda98826c49`.
+- A fresh full-universe scanner artifact and the independent backtest workflow
+  have not yet produced empirical results for this research. Therefore no
+  Tehran-market feature has yet been confirmed as a repeatable winner predictor.
+
+
+### Follow-up audit — 2026-12-24 (current continuation)
+- Reviewed the two latest scheduled scanner failures:
+  - run `51303718766` (2026-12-23 09:58 UTC)
+  - run `51286882082` (2026-12-23 08:29 UTC)
+- Both failed only at the MarketWatch source acquisition step. The logs show
+  repeated TCP connect timeouts to `cdn.tsetmc.com:443` and DNS resolution
+  failure for `cdn10.tsetmc.com`. Dependency installation succeeded; no
+  market data was acquired, so downstream validation was correctly skipped.
+  These failures are network reachability problems from the hosted runner,
+  not evidence of a scanner scoring or universe-classification defect.
+- Both failure artifacts are only about 9.6 KB and represent diagnostics; they
+  are not valid price/history or scanner-output datasets.
+- PR #133 research threshold was tightened: default minimum cross-section is
+  now 10 distinct symbols per signal date/horizon, matching the stricter
+  cross-sectional standard already used in score validation. Added a test
+  proving 5-symbol dates do not count as evidence.
+- Latest PR #133 branch head: `abdbd3d761c778261df4e916b9959a2244c6ef5e`.
+  Earlier tested code head `85dac37501a73d430675034d6be845f0e8e7cd91`
+  passed CI run `51506842386`; the newer threshold/test/doc commits have not
+  yet received a verified CI run. Do not describe the current branch head as
+  fully tested.
+- PR #133 remains draft and unmerged. Main remains
+  `033d8acaa40de5120ba1b45950db8fda98826c49`.
+- No fresh scan, winner feature results, or live quotes are available. No
+  production score weights or buy rules have been changed.
