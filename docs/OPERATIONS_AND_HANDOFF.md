@@ -59,6 +59,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   1. `run_backtest.py` creates `winner_technical_feature_research.json` and `winner_technical_feature_associations.csv` from the shortlist backtest.
   2. `run_universe_validation.py` evaluates all regular common stocks in the latest MarketWatch snapshot and creates `technical_universe_winner_feature_research.json` and `.csv`, restricted to score-ready observations in the chronological holdout.
 - Both are descriptive-only: one averaged observation per symbol/date/horizon, minimum 10 distinct symbols per date, top/bottom quintile comparisons, Spearman associations and sample audits. They do not change production score weights or buy rules.
+- The full-universe validation now evaluates 5, 10, 20, 60 and 120 sessions (approximately 1 week, 1–2 weeks, 1 month, 3 months and 6 months). Governance requires all five holdout horizons and fails closed if any are missing or fail.
 - The full-current-universe analysis is not a historical point-in-time universe. Survivorship bias remains; corporate-action and canceled/block-volume completeness remain limitations.
 - No fresh empirical winner-feature report has been generated because the latest full scanner run failed before producing the artifact required by the independent validation job.
 
