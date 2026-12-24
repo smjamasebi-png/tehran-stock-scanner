@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `b8ccfbce348b8a6547d034f27f70ce178191e470` (backtest default lookback raised to 500 sessions).
+- Latest main commit at this checkpoint: `c71a279a5e0345b3873e154d50518d1198122d35` (report freshness repository-context fix).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -16,7 +16,10 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #154 — additional provider rejections documented; merge `7d8860b7175c386d8ba6382ee1ce46fcbceecd8f`.
   - PR #155 — shortlist backtest expanded to the same five horizons; merge `34264c6848805aa421e43335dc9cdde1b1f75dd2`.
   - PR #157 — optional backtest default lookback raised to 500 sessions; merge `b8ccfbce348b8a6547d034f27f70ce178191e470`.
-- Latest deterministic suite on the current code branch: run `51547882235`, **383 passed**. Main regression after PR #155 run `51547613519` passed 382 tests; PR #156 docs regression run `51547761917` passed 382 tests.
+  - PR #159 — latest investor PDF stale-report guards and source-run freshness checks; merge `909e772ddfd2f3b2818bd254dbd750806a480954`.
+  - PR #160 — integration test proves backtest stops after repeated TSETMC transport failures; merge `9e9680eaf775408e56bbbcdfc7e326265f6fd97d`.
+  - PR #161 — fixes GH_REPO context for the freshness workflow; merge `c71a279a5e0345b3873e154d50518d1198122d35`.
+- Latest deterministic suite on current main: run `51550224986`, **387 passed**. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
@@ -82,6 +85,12 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Full-universe validation outputs include `technical_universe_validation.json`, summary/buckets/instrument audit, market-filter audit, and full-universe winner-feature JSON/CSV. It is not expected to run when the core scan fails.
 - The independent walk-forward backtest and investor-report workflows can also be manually dispatched with a completed source run ID.
 - Never run repeated full scans while the source remains unreachable; they will waste runner quota without improving evidence.
+
+## Report freshness automation
+
+- PR #159/#161 add release-note freshness controls: a failed core scan marks `latest-report` as stale; a push-to-main metadata-only workflow rechecks the latest scanner run; investor-report publication verifies the source run succeeded and is still the newest main scan; successful publication writes source/run timestamps; a failed report publication marks the release stale.
+- The first post-merge freshness execution exposed missing GitHub repository context and did not update the release. PR #161 added `GH_REPO`. The corrected run `51550224867` completed successfully and the GitHub release API now confirms the `latest-report` body begins `STALE / NOT CURRENT`, referencing failed scanner run `51515121132`.
+- The PDF binary remains the 16 Dec artifact; the release note now explicitly warns users not to use it as current market guidance. It will only be replaced after a newer successful scan and successful report generation.
 
 ## Last successful report — explicitly historical, not current
 
