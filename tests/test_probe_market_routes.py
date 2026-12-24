@@ -144,7 +144,8 @@ def test_legacy_historical_routes_are_diagnostic_only():
 def test_legacy_csv_probe_shape_counts_nonempty_records():
     from scripts.probe_market_routes import inspect_shape
 
-    result = inspect_shape(b"20261221,100,200\\n20261220,90,110\\n", "delimited")
+    payload = b"20261221,100,200" + bytes([10]) + b"20261220,90,110" + bytes([10])
+    result = inspect_shape(payload, "delimited")
     assert result["shape"] == "legacy_delimited_text"
     assert result["record_count_hint"] == 2
     assert result["has_delimiter"] is True
@@ -157,7 +158,9 @@ def test_diagnostic_only_route_role_is_not_production_market_data(monkeypatch):
 
     completed = subprocess.CompletedProcess(
         args=["curl"], returncode=0,
-        stdout=b"ok\\n__META__200\\thttp://example.test/\\ttext/plain\\t203.0.113.1\\t0.01\\t0.02\\t0.00",
+        stdout=(b"ok" + bytes([10]) + b"__META__200" + bytes([9]) +
+                b"http://example.test/" + bytes([9]) + b"text/plain" + bytes([9]) +
+                b"203.0.113.1" + bytes([9]) + b"0.01" + bytes([9]) + b"0.02" + bytes([9]) + b"0.00"),
         stderr=b"",
     )
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: completed)
