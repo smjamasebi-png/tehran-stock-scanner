@@ -99,7 +99,7 @@ The immediate next blocker remains unchanged: a user must manually start **Actio
 - Test-only change expands prefix-causality checks to every output column from `calculate_indicators` at six historical cutoffs.
 - This specifically protects the winner/loser technical-feature research from future-data leakage when backtests precompute indicators over full history and slice historical prefixes.
 - PR regression run `51531920281` succeeded: **375 passed**.
-- Post-merge main regression run `51532070822` was queued/in progress when this addendum was written; inspect before claiming the merged main revision passed.
+- Post-merge main regression run `51532070822` completed successfully: **375 passed**.
 - No indicator formula, live score, score weight, ranking, entry gate, or market-data source was changed.
 
 ### Winner/loser technical research — current status
@@ -115,3 +115,46 @@ The immediate next blocker remains unchanged: a user must manually start **Actio
 3. Inspect main regression run `51532070822` before recording post-PR141 main test status.
 4. Continue technical winner research only with leakage guards, sufficient cross-sectional sample sizes, separate stock/fund universes, and untouched holdout review; do not fit live weights from the current shortlist-biased data.
 5. The available GitHub connector can inspect runs and manage PRs but has no workflow-dispatch action. A user must manually start Actions → Tehran Stock Scanner → Run workflow → main only after a validated data route exists.
+
+
+## Addendum — PR #142, #143 and #145 (2026-12-24)
+
+### PR #142 — merged
+- Documentation-only checkpoint merged as `56ece3716387ad2ed5df7d46d103e24134c07288`.
+- Its regression run `51532188918` passed **375 tests**.
+- Main post-PR141 run `51532070822` also passed **375 tests**.
+
+### PR #143 — merged
+- Merged as `267c0ab9192c4579285eb7f8757be83d4b15225d`.
+- Winner/loser research now collapses repeated signal rows to one averaged observation per symbol, signal date and horizon.
+- The report audits raw rows, deduplicated observations and collapsed duplicate rows.
+- Upper-quintile percentile boundary is strict (>0.80); lower quintile remains <=0.20. This prevents a 10-symbol cross-section from treating three names as the top quintile.
+- Added tests for duplicate-row invariance and for preventing repeated signals from faking the minimum 10 independent symbols.
+- Final PR regression run `51532891078`: **376 passed**.
+- Main post-merge regression run `51533224923`: **376 passed**.
+
+### PR #145 — merged
+- PR #144 was closed as superseded because it was based on the pre-PR143 main branch. PR #145 reapplied the extension on current main.
+- Merged as `3f02d122f78145164902900ae68eb318a7f0527d`.
+- Full-current-universe technical validation now retains point-in-time technical component snapshots from every score-ready signal.
+- It runs winner/loser feature analysis only on the outer chronological holdout boundary and exports:
+  - `reports/technical_universe_winner_feature_research.json`
+  - `reports/technical_universe_winner_feature_research.csv`
+- The full-universe validation artifact upload step now includes both files.
+- The report explicitly states its universe: all regular common stocks in the latest MarketWatch snapshot, score-ready observations only. It remains exposed to survivorship bias because historical point-in-time constituents are not reconstructed.
+- PR regression run `51533520519`: **377 passed**.
+- Main post-merge regression run `51533718611` was queued when this addendum was written; inspect before recording its result.
+
+### Winner research governance — updated
+- Cross-sectional unit is one symbol/date/horizon, not one signal event.
+- A minimum of 10 distinct symbols is enforced after duplicate collapse.
+- Feature comparisons remain descriptive, use the outer chronological holdout, and are not calibrated win probabilities.
+- Current-universe extension reduces shortlist-selection bias but does not remove current-constituent survivorship bias; score-unready observations are excluded.
+- No live technical score weights, candidate ranks, entry gates, or probability claims have changed. Keep entry review disabled until point-in-time universe, multiple market regimes, corporate-action handling and execution costs are independently validated.
+
+### Remaining blockers and next steps
+1. The live scanner still cannot acquire official TSETMC MarketWatch data from GitHub-hosted Ubuntu or Windows runners. Do not retry the full scanner repeatedly until a lawful, no-cost, independently validated data route exists.
+2. MajidAPI remains unusable as a free source in the tested configuration: both candidate endpoints returned HTTP 401. Do not integrate without verified legitimate free access and complete provider/coverage/freshness/identity validation.
+3. No current live scanner output, investor PDF, or actionable buy list exists from the failed acquisition runs.
+4. The full-universe winner report will be generated automatically only after a successful scan produces the MarketWatch snapshot artifact and the independent universe-validation job runs.
+5. The GitHub connector available here cannot dispatch a workflow. After a validated data route exists, manual start remains Actions → Tehran Stock Scanner → Run workflow → main.
