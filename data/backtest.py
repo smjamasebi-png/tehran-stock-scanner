@@ -22,7 +22,7 @@ from data.winner_feature_research import technical_feature_columns
 from data.composite_scoring import calculate_composite_score
 
 
-DEFAULT_HORIZONS = (5, 10, 20)
+DEFAULT_HORIZONS = (5, 10, 20, 60, 120)
 DEFAULT_MIN_HISTORY = 60
 
 

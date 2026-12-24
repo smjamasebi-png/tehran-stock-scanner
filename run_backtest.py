@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward
+from data.backtest import DEFAULT_HORIZONS, run_walk_forward_backtest, run_composite_score_walk_forward
 from data.backtest_validation import chronological_holdout_validation
 from data.score_governance import evaluate_score_governance
 from data.winner_feature_research import summarize_winner_feature_associations
@@ -580,7 +580,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
             ),
             "round_trip_cost_bps": float(round_trip_cost_bps),
             "cost_assumption_note": "Configurable research stress assumption; verify actual broker/exchange fees and slippage separately.",
-            "horizons_sessions": [5, 10, 20],
+            "horizons_sessions": list(DEFAULT_HORIZONS),
             "entry": "next session open",
             "baseline_exit": "close after N holding sessions",
             "staged_exit": "40/30/30 at 2R/3R/4R; ATR(14)*1.5 initial stop; same-bar stop-first; gap stop at open; target at limit; remaining size at horizon close",

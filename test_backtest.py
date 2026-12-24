@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 from unittest.mock import patch
 
-from data.backtest import run_walk_forward_backtest, run_composite_score_walk_forward, simulate_staged_exit
+from data.backtest import DEFAULT_HORIZONS, run_walk_forward_backtest, run_composite_score_walk_forward, simulate_staged_exit
 
 
 def synthetic_history(n=110):
@@ -38,6 +38,10 @@ class WalkForwardBacktestTests(unittest.TestCase):
                     self.assertAlmostEqual(float(left), float(right), places=8, msg=f"{column} at {end}")
                 else:
                     self.assertEqual(left, right, f"{column} at {end}")
+
+
+    def test_default_backtest_horizons_cover_short_and_medium_term(self):
+        self.assertEqual(DEFAULT_HORIZONS, (5, 10, 20, 60, 120))
 
     def test_requires_valid_history_and_columns(self):
         result = run_walk_forward_backtest(pd.DataFrame())
