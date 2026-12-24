@@ -158,3 +158,12 @@ The immediate next blocker remains unchanged: a user must manually start **Actio
 3. No current live scanner output, investor PDF, or actionable buy list exists from the failed acquisition runs.
 4. The full-universe winner report will be generated automatically only after a successful scan produces the MarketWatch snapshot artifact and the independent universe-validation job runs.
 5. The GitHub connector available here cannot dispatch a workflow. After a validated data route exists, manual start remains Actions → Tehran Stock Scanner → Run workflow → main.
+
+
+### Stale pull-request cleanup (2026-12-24)
+- Closed PR #47 and PR #48 as superseded. Their old branches were 249 and 238 commits behind main and diverged; the maintained fund-universe, market classification/metadata, investor presentation, live-quote and multi-horizon modules plus tests already exist on main. They were not merged to avoid restoring obsolete workflow/scanner behavior.
+- Closed PR #1 as superseded. Its conservative trade-history helper and tests are already present on main as `data/trade_data.py` and `tests/test_trade_data.py`; no stale branch merge was needed.
+- PR #54 is the separate leveraged-options project. It remains untouched and open; it is not part of the Tehran stock scanner priority.
+- After cleanup, the only open PR in this repository is PR #54 for the separate options project.
+- PR #145 full-universe winner feature extension merged as `3f02d122f78145164902900ae68eb318a7f0527d`; post-merge main deterministic tests run `51533718611` passed **377 tests**.
+- PR #146 checkpoint update merged as `6452e81172a6ccd70e313f1f9ec3f00bc0c8188b`; its PR regression run `51533812074` passed **377 tests**.
