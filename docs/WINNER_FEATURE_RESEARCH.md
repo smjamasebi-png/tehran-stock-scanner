@@ -52,6 +52,21 @@ The independent score-governance gate now requires all five holdout horizons to 
 
 Reported statistics include pooled and daily Spearman association, positive-day fraction, top-minus-bottom feature-quintile forward-return spread, mean feature values in top/bottom feature groups, mean feature values in forward winners/losers, winner-minus-loser feature difference, and sample counts.
 
+## Cross-horizon replication gate (new)
+
+Both existing pipelines now also emit `replication_candidates` in their winner-feature JSON output. This is the first controlled bridge from descriptive winner research toward future scoring research; it is deliberately not a live-score overlay.
+
+A feature is listed only when, in the same direction, it satisfies all of the following in at least **3 required horizons**:
+- at least 200 symbol/date observations and 20 qualifying cross-sectional dates per horizon;
+- absolute mean daily Spearman rank association of at least 0.02;
+- positive or inverse top-minus-bottom feature-quintile forward-return spread, matching the feature direction;
+- direct mean feature difference between forward winners and losers matches that same direction;
+- at least 55% directional consistency across daily rank associations and daily quintile spreads.
+
+The output labels each result `replication_candidate_only`, records its direction and supporting horizons, and explicitly sets `live_score_affected=false` and `weight_change_approved=false`. A candidate is a priority for a new independent replication, not proof of prediction or profitability. The gate is intentionally conservative and may return an empty list when data is inadequate.
+
+The gate does not solve multiple-comparison risk, market-regime dependence, current-constituent survivorship, overlapping-window dependence, or corporate-action uncertainty. These remain mandatory checks before any weight or signal-quality formula change. No automatic weight fitting, score override, candidate rank adjustment, entry decision, or probability claim is permitted.
+
 ## Feature families
 
 The existing technical scorer components cover trend/moving averages, Ichimoku, Supertrend/SAR consensus, anchored VWAP, pullback quality, MACD, RSI, ROC, MFI and oscillators, squeeze context, volume expansion/relative volume, CMF, OBV, accumulation/distribution, and ADX/DI.
