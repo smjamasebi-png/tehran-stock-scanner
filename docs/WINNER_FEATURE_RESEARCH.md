@@ -15,3 +15,10 @@ estimate is changed by this experiment. A feature can be considered for a
 future score change only after adequate independent samples, positive
 cross-sectional association across multiple horizons, stability across market
 regimes, and a fresh untouched holdout review.
+
+For each signal date and horizon, the report also identifies the forward-return
+top and bottom quintiles and compares the technical feature values they had at
+signal close. This direct winner-versus-loser profile is reported alongside
+feature-ranked return spreads, so the report answers both directions of the
+question: whether high feature readings preceded better returns, and whether
+future winners already exhibited higher/lower readings.
