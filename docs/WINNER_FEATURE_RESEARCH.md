@@ -27,3 +27,12 @@ A cross-section is included only when at least 10 distinct symbols are present
 for that signal date and horizon. This avoids treating very small daily
 shortlists as meaningful winner/loser comparisons. The threshold is configurable
 for tests and controlled research, but the default production report uses 10.
+
+
+Before calculating cross-sectional ranks, repeated signal rows are collapsed to
+one observation per symbol, signal date, and horizon. When a symbol has multiple
+confirmed patterns on the same date for the same horizon, its net forward return
+and point-in-time feature snapshots are averaged. This prevents a symbol with
+many detected patterns from being counted as several independent names. The
+audit reports raw holdout rows, resulting symbol-date-horizon observations, and
+the number of collapsed duplicate rows.
