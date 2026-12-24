@@ -98,3 +98,14 @@ def test_tindex_is_only_a_no_credential_connectivity_control():
     assert targets["tindex_api_control"] == (
         "https://tindex.app/api/public/categories", "json"
     )
+
+
+
+def test_connectivity_class_distinguishes_market_data_transport_from_auth():
+    from scripts.probe_market_routes import classify_connectivity
+
+    assert classify_connectivity(0, 28) == "transport_unreachable"
+    assert classify_connectivity(401, 0) == "http_reachable_auth_required"
+    assert classify_connectivity(403, 0) == "http_reachable_access_denied"
+    assert classify_connectivity(200, 0) == "http_reachable_success"
+    assert classify_connectivity(503, 0) == "http_reachable_server_error"
