@@ -20,6 +20,11 @@ TARGETS = (
     ("tsetmc_cdn_marketwatch", CDN, "json"),
     ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
     ("tsetmc_legacy_marketwatch", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
+    # Historical TSEv2 and members-chart routes documented as legacy alternatives.
+    # Plain HTTP is diagnostic-only; never use it for production market data.
+    ("tsetmc_legacy_http_marketwatch_diagnostic_only", "http://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
+    ("tsetmc_legacy_http_history_diagnostic_only", "http://old.tsetmc.com/tsev2/data/InstTradeHistory.aspx?i=46348559193224090&Top=100&A=0", "delimited"),
+    ("tsetmc_members_chart_history_diagnostic_only", "https://members.tsetmc.com/tsev2/chart/data/Financial.aspx?i=46348559193224090&t=ph&a=0", "delimited"),
     ("tse_official_gateway", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa", "json"),
     # New official REST API announced by TSETMC. Documentation probes only:
     # no undocumented quote endpoint is inferred or used in production.
@@ -64,6 +69,10 @@ def inspect_shape(body: bytes, expected: str) -> dict:
             return result
         return {"shape": type(payload).__name__}
     text = body.decode("utf-8", errors="replace")
+    if expected == "delimited":
+        rows = [line for line in text.replace("\\r", "").split("\\n") if line.strip()]
+        return {"shape": "legacy_delimited_text", "record_count_hint": len(rows),
+                "has_delimiter": any(";" in line or "," in line for line in rows[:5])}
     return {"shape": "legacy_delimited", "at_sections": len(text.split("@")), "has_market_state": len(text.split("@")) >= 5}
 
 
@@ -111,7 +120,7 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
             body, meta = output, []
         item = {
             "name": name,
-            "role": "connectivity_control" if name.endswith("_control") else "market_data_route",
+            "role": ("connectivity_control" if name.endswith("_control") else ("diagnostic_only" if name.endswith("_diagnostic_only") else "market_data_route")),
             "curl_exit_code": completed.returncode,
         }
         if len(meta) >= 7:
@@ -138,7 +147,7 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
     except subprocess.TimeoutExpired:
         return {
             "name": name,
-            "role": "connectivity_control" if name.endswith("_control") else "market_data_route",
+            "role": ("connectivity_control" if name.endswith("_control") else ("diagnostic_only" if name.endswith("_diagnostic_only") else "market_data_route")),
             "error_type": "HardTimeout",
             "connectivity_class": "transport_unreachable",
             "error": "curl process killed after deadline",
