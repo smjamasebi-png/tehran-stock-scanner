@@ -122,3 +122,45 @@ def test_route_diagnostics_are_scheduled_before_during_and_after_tehran_sessions
     assert "- cron: '30 7 * * 0-3,6'" in workflow
     assert "- cron: '45 10 * * 0-3,6'" in workflow
     assert "workflow_dispatch:" in workflow
+
+
+def test_legacy_historical_routes_are_diagnostic_only():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: (url, expected) for name, url, expected in TARGETS}
+    assert targets["tsetmc_legacy_http_marketwatch_diagnostic_only"] == (
+        "http://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"
+    )
+    assert targets["tsetmc_legacy_http_history_diagnostic_only"] == (
+        "http://old.tsetmc.com/tsev2/data/InstTradeHistory.aspx?i=46348559193224090&Top=100&A=0",
+        "delimited",
+    )
+    assert targets["tsetmc_members_chart_history_diagnostic_only"] == (
+        "https://members.tsetmc.com/tsev2/chart/data/Financial.aspx?i=46348559193224090&t=ph&a=0",
+        "delimited",
+    )
+
+
+def test_legacy_csv_probe_shape_counts_nonempty_records():
+    from scripts.probe_market_routes import inspect_shape
+
+    result = inspect_shape(b"20261221,100,200\\n20261220,90,110\\n", "delimited")
+    assert result["shape"] == "legacy_delimited_text"
+    assert result["record_count_hint"] == 2
+    assert result["has_delimiter"] is True
+
+
+def test_diagnostic_only_route_role_is_not_production_market_data(monkeypatch):
+    import subprocess
+
+    from scripts.probe_market_routes import bounded_probe
+
+    completed = subprocess.CompletedProcess(
+        args=["curl"], returncode=0,
+        stdout=b"ok\\n__META__200\\thttp://example.test/\\ttext/plain\\t203.0.113.1\\t0.01\\t0.02\\t0.00",
+        stderr=b"",
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: completed)
+    result = bounded_probe("legacy_diagnostic_only", "http://example.test/", "legacy")
+    assert result["role"] == "diagnostic_only"
+    assert result["http_status"] == 200
