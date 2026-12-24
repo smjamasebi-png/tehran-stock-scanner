@@ -29,7 +29,7 @@ from data.winner_feature_research import (
 
 REPORT_DIR = Path("reports")
 REQUIRED_HISTORY_COLUMNS = ("date", "open", "high", "low", "close", "volume")
-DEFAULT_HORIZONS = (5, 10, 20)
+DEFAULT_HORIZONS = (5, 10, 20, 60, 120)
 
 
 def prepare_validation_history(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -551,7 +551,7 @@ def fetch_market_filter_audit() -> dict:
 
 def evaluate_technical_score_governance(validation: dict) -> dict:
     """Apply predeclared research thresholds; never approve entry on survivor data."""
-    required_horizons = (5, 10, 20)
+    required_horizons = DEFAULT_HORIZONS
     thresholds = {
         "minimum_observations_per_horizon": 500,
         "minimum_symbols_per_horizon": 100,
@@ -642,7 +642,7 @@ def evaluate_technical_score_governance(validation: dict) -> dict:
         "horizon_results": horizon_results,
         "failure_reasons": reasons,
         "policy_note": (
-            "All three holdout horizons must pass the predeclared cross-sectional thresholds. "
+            "All five holdout horizons (1w, 1-2w, 1m, 3m, 6m) must pass the predeclared cross-sectional thresholds. "
             "Even a directional pass cannot enable entry review while validation uses current constituents "
             "rather than a reconstructed point-in-time universe."
         ),
