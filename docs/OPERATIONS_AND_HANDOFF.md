@@ -177,3 +177,15 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Main post-merge deterministic regression run `51621778332`: **398 passed** on `4679628da50fa03240c9a765b89175d24589d2ae`.
 - Post-merge main dual-OS diagnostics run `51621778162` was running at this checkpoint; inspect for final status.
 - PR #169 historical importer is merged. For 2026-12-21 (30 Azar 1405), no target-day OHLCV data is archived: the point-in-time universe release stops at 2026-12-15 and the 21 Dec full scans failed before producing artifacts. The importer awaits a verified OHLCV CSV.
+
+
+## Technical winner feature evidence gate — 2026-12-24
+
+- PR #172 merged as `d493ab5365580d90ca735aba7ccdf930e5f1119d`.
+- Adds a shared `replication_candidates` output to `summarize_winner_feature_associations`, therefore it flows into both the shortlist backtest report and the independent full-current-universe winner report.
+- A feature can be listed only when the same direction is supported in at least 3 required horizons, with at least 200 observations and 20 qualifying cross-sectional dates per horizon; absolute mean daily Spearman >=0.02; matching feature-quintile forward-return spread and direct forward-winner/loser feature-value difference; and >=55% directional consistency across daily IC and spread.
+- Candidate records are explicitly `replication_candidate_only`; they set `live_score_affected=false` and `weight_change_approved=false`. This is a research shortlist for fresh independent replication, not an automatic scoring change or win probability.
+- Added tests cover persistent cross-horizon positive evidence and insufficient date samples. PR regression run `51623355055`: **400 passed**. Main post-merge regression `51623596515` and investor freshness check `51623596580` were queued at the time of this update; verify their final results.
+- Main commit at this checkpoint: `d493ab5365580d90ca735aba7ccdf930e5f1119d`.
+- Current full-market winner data is still unavailable because the live TSETMC MarketWatch route is inaccessible from GitHub runners. Therefore no empirical feature can yet be named as a validated winner predictor and no production score weights have been changed.
+- Remaining evidence gaps before any score impact: fresh successful full-universe data, point-in-time historical universe, verified corporate-action and block/cancel volume handling, regime-stratified replication, and a fresh untouched holdout. Do not promote candidates to score weights until those are met.
