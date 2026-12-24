@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `be184934b283ece697795264197959acfdf82de2` (scheduled pre-open/intraday/after-close route diagnostics).
+- Latest main commit at this checkpoint: `e76eb590539477adbe53a840e17093413ec34994` (final operations handoff checkpoint).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -22,6 +22,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #163 — requires complete 5/10/20/60/120-session evidence before winner research is labelled complete; merge `6db7c4f7712e5ec2de91439ecfc19c3251beff19`.
   - PR #164 — documents the five-horizon evidence gate and Tindex free-tier limits; merge `2fb142e8b084f1f0e32bab19a1d1344d8e1df085`.
   - PR #165 — schedules read-only route diagnostics before, during and after Tehran trading sessions; merge `be184934b283ece697795264197959acfdf82de2`.
+  - PR #166 — records the final scheduled-diagnostics verification, 390-test result and current market-data blocker; merge `e76eb590539477adbe53a840e17093413ec34994`.
 - Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` completed successfully: **389 passed** on commit `6db7c4f7712e5ec2de91439ecfc19c3251beff19`. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
