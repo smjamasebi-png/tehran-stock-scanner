@@ -3010,3 +3010,11 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Main post-merge deterministic regression `51623596515` and investor freshness check `51623596580` were queued when this checkpoint was written; inspect before claiming success.
 - Empirical limitation unchanged: no fresh full-universe winner feature report can be produced until TSETMC market data is reachable and full-universe history is available. The feature gate may correctly return an empty candidate list. Do not invent a winner feature or adjust weights without actual report rows.
 - Remaining research requirements before any production score change: historical point-in-time universe, regime-stratified replication, corporate-action/volume quality, fresh untouched holdout, and adequate independent samples.
+
+
+### Post-merge verification update — 2026-12-24
+
+- Main post-merge deterministic regression run `51623596515`: **400 passed** on `d493ab5365580d90ca735aba7ccdf930e5f1119d`.
+- Investor Report Freshness runs `51623596580` and `51623718418` completed successfully; these are freshness checks only, not a new scan or PDF refresh.
+- Latest verified main SHA before this final documentation update: `8a6773ef0106c55c330e7034d12d3be49473a41a`.
+- Only open PR is #54, the separate Apall/options project. No Tehran scanner PR remains open.
