@@ -2439,3 +2439,254 @@ This checkpoint supersedes earlier "latest state" statements where they conflict
   Benchmark runtime on the full universe before enabling it in scheduled jobs.
 - No production code, report, scan workflow, data source, or trading gate was
   changed by this audit. `entry_review_enabled=false` remains unchanged.
+
+
+## Continuity checkpoint — 2026-12-19 (technical-score reliability and live-run recheck)
+
+### Verified repository state
+- Default branch is `main`; repository is public.
+- Verified main HEAD: `f73e4496c283e5c3ccfe487cbeed0a0027a9e781`
+  (`feat: audit archived point-in-time universe readiness`, PR #128).
+- The latest default-branch deterministic regression run inspected here is
+  run `50322041791`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50322041791
+  It completed successfully: compile passed and **359 tests passed in 18.17s**.
+- This is a deterministic test result only; it is not a successful live scan.
+- Latest inspected full scanner run remains `50309514710`:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/actions/runs/50309514710
+  The scanner failed closed at MarketWatch retrieval after two bounded cycles:
+  primary `cdn.tsetmc.com` connection timeouts and mirror
+  `cdn10.tsetmc.com` DNS resolution failures. The artifact
+  `17230774304` contains only progress/metadata/runtime diagnostics; it has
+  no live prices, rankings, charts or investor PDF. The independent
+  `universe-validation` job was skipped because it still depends on scan
+  success.
+- Resource telemetry from the failed run showed ample memory and disk; the
+  observed blocker is network reachability from the GitHub-hosted runner, not
+  demonstrated RAM/disk exhaustion.
+- Do not use cached MarketWatch metadata or stale prices as current quotes.
+  The BrsApi integration gate remains closed pending written provider
+  permission for direct GitHub Actions use and the user's own key. No key is
+  stored or requested. No paid provider is approved.
+
+### Technical score work already integrated on main
+- PR #123 merged: corrected directional ADX/DI grading and bounded pullback
+  input.
+- PR #124 merged: prevents future corporate actions from leaking into
+  historical predictor scores; validation now uses separate as-of predictor
+  and realized-outcome paths, with source-reported adjustments still marked
+  unverified.
+- PR #125 merged: score coverage is based on actual available components;
+  insufficient core-family coverage fails closed.
+- PR #127 merged: technical evidence coverage is disclosed in investor
+  reports and PDF cards.
+- PR #128 merged: audits archived point-in-time universe snapshot provenance
+  and date sufficiency.
+- Current technical scorer uses four evidence families with weights:
+  trend 40, momentum 25, participation 15, trend strength 20. It requires
+  at least 70 weighted coverage points and at least 40% component coverage
+  in each core family (trend, momentum, participation) before producing a
+  usable score. Missing components are not treated as bearish evidence.
+- The separate `signal_quality_score` is a heuristic combining score,
+  coverage and family confluence; it is explicitly labelled
+  `uncalibrated_not_probability`. Do not describe it as a probability or
+  empirically calibrated confidence.
+- The composite six-pillar score remains provisional. Its weights must not be
+  changed based on the current small/biased sample.
+
+### Point-in-time validation limitations
+- The archive audit is a readiness check, not a point-in-time backtest.
+  The last directly inspected archive inventory contained 9 snapshots across
+  only 4 distinct dates (2026-12-12 through 2026-12-15), insufficient for
+  multi-month point-in-time universe reconstruction.
+- The latest run `50322041791` only ran deterministic tests; it did not
+  produce a new archive audit or validation artifact.
+- The current validation still needs a sufficiently dense sequence of verified
+  after-close snapshots and historical price bars. Current-universe historical
+  scoring alone remains survivorship-biased.
+- PR #101 (nested training-only validation) was closed unmerged; do not assume
+  that feature is on main. Recheck current code before reimplementing it.
+- Earlier holdout diagnostics recorded negative same-date cross-sectional
+  associations for technical and composite scores. Those results are not a
+  reliable basis for changing weights, and no new clean point-in-time holdout
+  has been established here.
+
+### Branch and pull-request safety
+- PR #1 remains open, draft and unmerged:
+  https://github.com/smjamasebi-png/tehran-stock-scanner/pull/1
+  Preserve this state.
+- The old `feature/final-audit-integration` branch is **diverged** from main
+  (106 commits ahead and 233 behind at this check). Do not merge or rebase it
+  wholesale; review individual changes against current main first.
+- PRs #4 (trade-volume shortlist audit), #44 (fixed 15-fund universe) and
+  #45 (multi-horizon rankings) are closed unmerged. Their changes are not
+  assumed to be integrated. Recheck whether later commits superseded any of
+  them before restarting those tasks.
+- Do not merge experimental PRs without explicit user approval.
+
+### Next actions — ordered
+1. Keep the scanner's manual dispatch and existing schedule; preserve the
+   30-minute scanner-step limit and no-overlap concurrency. Do not start
+   repeated live scans while the same MarketWatch route remains unreachable.
+2. Resolve the free/authorized data-transport blocker without stale data:
+   obtain explicit provider confirmation before any BrsApi use, or identify
+   another genuinely permitted no-cost route. If no permitted route is
+   available, report the live scan as blocked rather than fabricate output.
+3. Continue score-reliability work without changing weights: verify the
+   current as-of predictor implementation with tests; inspect whether nested
+   training-only validation exists on main; then design a true point-in-time
+   universe reconstruction using dated snapshots and date-correct price
+   history. Archive sufficiency must pass before any performance claim.
+4. Once a valid historical dataset exists, evaluate each score horizon using
+   chronological train/validation/test partitions, exit-date embargo,
+   same-date cross-sectional rank metrics, top-minus-bottom spreads,
+   turnover/liquidity and realistic cost sensitivity. Keep probability
+   calibration separate and require a distinct reliability/calibration study.
+5. Revisit the unmerged fund-universe, horizon-ranking and trade-volume
+   branches only after inspecting their diffs against current main. Keep
+   canceled/block trade work lightweight as the user requested.
+6. Do not enable entry review. `entry_review_enabled=false` remains the
+   governing state until clean validation supports further review; even a
+   research-ranking gate pass is not proof of profitability.
+
+This checkpoint records the verified state as of 2026-12-19. It does not claim
+that a live scan, point-in-time backtest, probability calibration, or trading
+strategy has passed.
+
+
+### Follow-up check — Ichimoku cloud fields
+- Rechecked `data/indicators.py` on main at blob
+  `5bc545711ebfb78b514de2cbfa0a9423d0601692`: both
+  `ICHIMOKU_CLOUD_A_NOW` and `ICHIMOKU_CLOUD_B_NOW` are explicitly
+  generated (lines 110–111), alongside Tenkan/Kijun and shifted Senkou spans.
+  `data/scoring.py` consumes these current-cloud fields, and
+  `test_scoring.py` includes them in its bullish fixture and missing-cloud
+  coverage test. Thus the old source-level uncertainty about whether these
+  columns exist is resolved on current main. Live report presence remains
+  unverified because the latest full scan failed before MarketWatch data
+  retrieval; do not claim a fresh production-output verification.
+
+
+## Continuation checkpoint — 2026-12-22
+
+### Live scan retry result
+- Rechecked run `50309514710`, attempt 2, job `155688251668`. It completed with failure at `Run market scanner with RAM and disk telemetry`.
+- The primary `cdn.tsetmc.com` MarketWatch endpoint timed out on both bounded cycles. The `cdn10.tsetmc.com` mirror failed DNS resolution on both cycles.
+- Dependency installation succeeded. Critical report validation, backtest dispatch and investor-report dispatch were skipped because the core scan failed. The small operations/report artifact uploaded, but it is not a ranked live report and contains no valid current-price output.
+- Do not reuse its metadata cache or any old quote as a live price. No live buy-ready symbols can be issued from this run.
+- This retry used older commit `efebe6a9ffc6260264cd147ad8d9f610221c079a`, not current main.
+
+### After-close schedule PR #130 follow-up
+- PR #130 remains draft/open/unmerged. Its initial deterministic test failed because `tests/test_universe_archive_workflow.py` still asserted the old `15 9 * * 0-3,6` schedule.
+- Updated that test to assert the new `0 10 * * 0-3,6` schedule and reject the old schedule.
+- Found a second, more important stale constant: `data/universe_snapshot.py::AFTER_CLOSE_CRON` still contained the old UTC cron. Updated it to `0 10 * * 0-3,6` and updated the UTC year-boundary provenance fixture in `tests/test_universe_snapshot.py`.
+- PR #130 now changes four files: workflow schedule/guards, snapshot provenance constant, workflow guard test, and snapshot provenance test. It is four commits ahead of main and has no main-branch changes behind it at this check.
+- Latest PR regression run `51006200223` for head `feb8e72c6d00f65ad021bda87f0d308cc1373e22` was queued at the time of this checkpoint. Do not call PR #130 validated until this run completes successfully.
+- PR #129's documentation-only regression check passed. Neither PR has been merged; do not merge without explicit user approval.
+
+### Technical-score validation recheck
+- Current main includes nested training-only validation in `data/backtest_validation.py`: outer chronological test is separated, inner fit/validation is formed only within outer training, and exit-date embargo is audited. The test `test_nested_validation_uses_only_outer_training_period_with_embargo` exists and checks the partition boundaries.
+- The current-universe validation script still explicitly documents shortlist/survivorship bias and still depends on TSETMC historical bars/corporate-action endpoints and a live market-filter audit. This is not a full point-in-time, all-market backtest.
+- Current scorer weights and fail-closed coverage thresholds remain unchanged. Signal quality remains an uncalibrated heuristic, not a probability. `entry_review_enabled=false` remains mandatory.
+
+### Open priorities
+1. Resolve a permitted no-cost live-data transport route; do not add BrsApi or another provider without written authorization and user approval.
+2. Run the current `main` workflow manually when possible; the available GitHub actions connector has no workflow-dispatch action, and the failed retry was against an older commit.
+3. Wait for PR #130 regression run `51006200223`; fix only any remaining exact failure and leave it unmerged.
+4. Keep building a sufficiently dense, verified after-close archive and then implement true date-by-date constituent reconstruction and chronological out-of-sample validation.
+5. Audit full TSE/IFB/base-market universe coverage, selected funds and investor-ready PDF/report only after live data transport is reliable.
+6. Preserve manual `workflow_dispatch`, non-overlap concurrency, 30-minute scanner-step limit, no-cost constraint, separate Apall project, and no fabricated live prices.
+
+
+### Additional no-cost source research lead — 2026-12-22 (unverified)
+- Public third-party endpoint inventories report a separate `webgw.tse.ir` gateway used by the official `tse.ir` website, with market-watch endpoints for cash shares, ETFs, futures, options and debt, plus per-ISIN live and daily-history endpoints. The same inventory reports a legacy Excel market-watch route on `old.tsetmc.com`.
+- References inspected:
+  - `https://github.com/msmahdinejad/iran-bourse-mcp/blob/main/docs/DATA_SOURCES.md` (states observations were made 2–5 November 2026; reports gateway market-watch fallback coverage around 582 shares).
+  - `https://github.com/BabakEslami/tse-market-data/blob/main/ENDPOINTS.md` (third-party endpoint inventory; reports webgw Cash/ETF endpoints and legacy Excel route, with sample counts from its own tests).
+- These are third-party observations, not an official API contract or a fresh successful request from our GitHub runner. The browser research tool could not directly fetch the endpoints. No endpoint has been integrated or accepted as a production source.
+- Safe next experiment: a bounded, non-production connectivity/schema probe against the official website gateway, if reachable from GitHub Actions, then verify server/session freshness, ISIN identity, cash-vs-fund classification, all market segments, price semantics, row counts, and reconciliation against TSETMC. Require multiple symbols and multiple sessions before any adapter can become a live fallback. Never map by ticker alone, never accept a partial/empty market feed as complete, and never mix a cached snapshot into live prices.
+- This is a promising free-source investigation only; no change to main or production data-source policy was made. BrsApi remains gated by written provider permission and user approval.
+
+
+### Continuation checkpoint — 2026-12-22 (follow-up)
+- PR #130's latest regression run `51006200223` completed successfully. Its log confirms Python compile success and `359 passed in 16.77s`. PR #130 remains draft/open/unmerged; its body now records the complete scope and validation.
+- PR #129's latest documentation-branch regression run `51006385247` also completed successfully.
+- Reviewed the full PR #130 diff: all three workflow references (cron entry, archive upload guard, validation guard) now use `0 10 * * 0-3,6`; `data.universe_snapshot.AFTER_CLOSE_CRON` and its year-boundary fixture use the same value. The 07:30 UTC (11:00 Tehran) intraday run is unchanged. The scanner step remains capped at 30 minutes; the enclosing job timeout is 40 minutes.
+- No merge was performed. Main remains at `f73e4496c283e5c3ccfe487cbeed0a0027a9e781`.
+
+### Data-source gateway research — refined assessment
+- The public endpoint inventory in `BabakEslami/tse-market-data` describes `webgw.tse.ir` as the official TSE website gateway and documents market-watch, per-ISIN live quote/order-book, and daily history endpoints. However, the same inventory explicitly says this gateway is accessible only from Iranian IPs, while GitHub Actions access was observed for `cdn.tsetmc.com` (and BrsApi, which remains prohibited absent written authorization/user approval). Therefore webgw is not a promising direct GitHub-hosted-runner fallback unless this restriction is disproved by a safe connectivity probe.
+- The independent `iran-bourse-mcp` source inventory likewise reports webgw as a fallback/enrichment source covering about 582 shares, while the TSETMC feed covers about 3,700 mixed instruments. This does not establish that webgw alone covers the user's required full stock universe.
+- The endpoint inventory documents a legacy `old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0` feed with about 3,133 rows including shares, funds, options and debt, but it lacks `InsCode`, ISIN, and industry identifiers. It cannot safely be adopted as the scanner's master universe without robust one-to-one identity reconciliation and market/type classification; ticker-only matching is not acceptable.
+- Sources reviewed on 2026-12-22:
+  - `https://github.com/BabakEslami/tse-market-data/blob/main/ENDPOINTS.md`, especially its webgw and legacy-market-watch sections.
+  - `https://github.com/msmahdinejad/iran-bourse-mcp/blob/main/docs/DATA_SOURCES.md`.
+- These are independent third-party technical observations, not an official API contract and not a successful request from our runner. No adapter or production source was changed.
+- Next sensible test, only if needed: one bounded read-only request per candidate endpoint from a GitHub-hosted runner, logging only HTTP status, content type, byte count, parse/schema summary, server timestamp and row count; never dump full market payloads to logs. Treat webgw's reported Iranian-IP restriction as a likely blocker. For the legacy Excel feed, require exact reconciliation to current TSETMC instrument IDs and full universe coverage before considering use.
+
+### New low-priority maintenance note
+- PR #130 regression logs warn that `actions/checkout@v4` and `actions/setup-python@v5` are being forced to Node.js 24 because Node.js 20 is deprecated. This did not fail the test. Track migration to newer supported action major versions separately after verifying compatibility; do not combine it with the schedule fix.
+
+
+### TSETMC request-header hardening — 2026-12-22
+- Created draft PR #131: `fix/tsetmc-browser-headers-20261222`.
+- Updated the shared TSETMC session headers from a minimal `Mozilla/5.0` to a browser-like User-Agent plus Accept, Accept-Language, Referer and Origin. Existing `Accept-Encoding: identity` remains unchanged.
+- Added `tests/test_market_data_headers.py` to guard this request-header contract.
+- PR regression run `51007269886` passed: compile success and `360 passed in 13.61s`.
+- PR #131 remains draft/open/unmerged. This change may help if a source rejects requests at the HTTP/WAF layer, but it cannot solve DNS resolution or TCP connect timeouts and cannot bypass an Iranian-IP restriction. No live-feed recovery is claimed.
+- The main MarketWatch fetcher still fails closed if both current hosts are unavailable; no stale quote substitution was introduced.
+
+
+## 2026-12-22 continuation — MarketWatch coverage and classification audit
+
+- PR #129 documentation regression run `51007493675`: SUCCESS; compile passed and complete deterministic suite passed (359 tests).
+- PR #132 opened as draft: https://github.com/smjamasebi-png/tehran-stock-scanner/pull/132. It adds a diagnostic-only raw MarketWatch cross-tab by `flow` and `yVal`, exact `ins_code` duplicate/missing identity counts, JSON/CSV artifacts, and required-report validation. Regression run `51008193189`: SUCCESS; compile passed and **362 tests passed in 12.39s**.
+- PR #132 does not change source parameters, stock inclusion, classification, scoring, or trade decisions. It labels the result as observed coverage, not proof of complete exchange universe.
+- Classification review: `flow=4` (base market) is distinct from `cgrValCot` (board/group code). Preserve both independently. Do not treat all suffix-3 rows as regular shares. Keep unresolved suffix-3 rows visible and excluded from regular scoring until exact instrument metadata establishes their subtype. F3 examples support compensation-market handling for specific suffix-3 rows; do not infer that every F3 or suffix-3 record is an ordinary stock.
+- Current main still has no new live scan result. Last verified live attempt failed on TSETMC CDN timeout and mirror DNS resolution; no current ranking/PDF exists. Connector does not expose workflow_dispatch; do not claim a dispatch occurred.
+- Open PRs #129, #130, #131, #132 remain draft/unmerged. No PR was merged. Main remains unchanged.
+- Next: inspect PR #132 validation status after any changes; when a live scan can be triggered on main, read its flow/yVal cross-tab and reconcile with exchange universe by exact insCode. Do not widen inclusion or alter scoring weights based only on a target count.
+
+
+## Superseding repository checkpoint — 2026-12-24
+
+This section supersedes earlier statements in this file that PRs #130, #131 and
+#132 were still draft/unmerged or that main had not changed. Those statements
+were historically accurate when written, but are no longer current.
+
+### Changes merged to main with explicit user authorization
+- PR #130 merged by squash as commit
+  `03e7f315a466646b02b334370c7eb81e783757f2`.
+  The after-close snapshot schedule is now 10:00 UTC (13:30 Tehran);
+  the 11:00 Tehran intraday scan remains unchanged.
+- PR #131 merged by squash as commit
+  `754b6b4713afa2d2467a852cfd73e93152eb03d6`.
+  Browser-compatible TSETMC request headers are now on main. This is
+  HTTP/WAF compatibility hardening only; it does not resolve DNS/TCP or
+  geographic network restrictions.
+- PR #132 merged by squash as commit
+  `f0e329ba444418044afd2fa6874a2a77fc7ee440`.
+  The scanner now records raw MarketWatch coverage by flow and yVal,
+  including exact ins_code missing/duplicate diagnostics. The report
+  explicitly does not certify complete exchange coverage.
+- All three PR regression workflows passed before merge:
+  #130 run 51006200223 (359 tests),
+  #131 run 51007269886 (360 tests),
+  #132 run 51008193189 (362 tests).
+  These are deterministic regression checks, not live market scans.
+
+### Live execution and remaining work
+- No new live scan has been dispatched from this connector. Do not claim
+  current quotes, rankings or PDF output from these merges.
+- Main's latest confirmed state after these merges includes all three commits
+  above. A fresh live workflow run is still required to obtain
+  `marketwatch_universe_coverage.json` and compare the raw yVal=300
+  population with the regular/special instrument outputs by exact ins_code.
+- PR #129 remains a documentation-only draft and unmerged. Its earlier
+  statements are retained as historical checkpoints; this section is the
+  current correction. Before merging PR #129, recheck branch freshness and
+  regression status.
+- Continue to preserve fail-closed classification, no stale quote fallback,
+  no paid data source, no BrsApi without written authorization and user
+  approval, 30-minute scanner-step timeout, manual workflow_dispatch, and
+  separate Apall project.
