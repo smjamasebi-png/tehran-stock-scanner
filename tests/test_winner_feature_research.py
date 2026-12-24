@@ -84,18 +84,22 @@ class WinnerFeatureResearchTests(unittest.TestCase):
         rows = []
         for day in range(1, 13):
             for rank in range(5):
-                rows.append({
+                row = {
                     "signal_date": 20260000 + day,
                     "horizon_sessions": 5,
                     "net_return_pct": float(rank),
                     "symbol": f"S{rank:02d}",
                     "feature_trend": float(rank),
-                })
+                }
+                rows.extend([dict(row), dict(row), dict(row)])
         result = summarize_winner_feature_associations(
             pd.DataFrame(rows), test_start_signal_date=20260001,
             min_observations=30, min_cross_sectional_dates=10,
         )
         self.assertEqual(result["status"], "insufficient_sample")
+        self.assertEqual(result["audit"]["input_test_rows"], 180)
+        self.assertEqual(result["audit"]["symbol_date_horizon_observations"], 60)
+        self.assertEqual(result["audit"]["duplicate_signal_rows_collapsed"], 120)
         self.assertEqual(result["rows"][0]["cross_sectional_dates"], 0)
 
     def test_missing_test_boundary_fails_closed(self):
