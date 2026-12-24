@@ -42,6 +42,13 @@ TARGETS = (
     ("tindex_api_control", "https://tindex.app/api/public/categories", "json"),
     # Connectivity controls only: these are not market-data fallbacks.
     ("github_api_control", "https://api.github.com/", "json"),
+    # Official Tehran Stock Exchange historical-data portal, announced as free
+    # with a 100-variable panel limit; landing-page probe only, no account actions.
+    ("tse_tehran_database_portal", "https://www.tse.ir/tsedb/main-page", "legacy"),
+    # Third-party FZTA advertises free CSV OHLCV history after account login;
+    # diagnostic-only reachability, no credentials or automated downloads.
+    ("fzta_market_data_landing", "https://fzta.trade/market-data", "legacy"),
+    ("fzta_data_download_portal", "https://fzta.trade/data", "legacy"),
     ("tsetmc_web_control", "https://www.tsetmc.com/", "legacy"),
 )
 
