@@ -108,7 +108,7 @@ def summarize_winner_feature_associations(
                 if day[feature].nunique() < 2:
                     continue
                 rank = day[feature].rank(method="average", pct=True)
-                top = day[rank >= 0.80]
+                top = day[rank > 0.80]
                 bottom = day[rank <= 0.20]
                 if top.empty or bottom.empty:
                     continue
@@ -116,7 +116,7 @@ def summarize_winner_feature_associations(
                 # returns within the same date/horizon, then compare feature
                 # values known at signal time.
                 return_rank = day["net_return_pct"].rank(method="average", pct=True)
-                winners = day[return_rank >= 0.80]
+                winners = day[return_rank > 0.80]
                 losers = day[return_rank <= 0.20]
                 if not winners.empty and not losers.empty:
                     winner_mean = float(winners[feature].mean())
