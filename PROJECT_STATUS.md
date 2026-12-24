@@ -2900,3 +2900,14 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Current main at checkpoint: `b8ccfbce348b8a6547d034f27f70ce178191e470`.
 - Latest open PR observed remains #54, the separate Apall/options workstream. No scanner PR remains open from the recent work.
 - The latest full scanner run still fails at TSETMC MarketWatch transport acquisition; no fresh empirical winner research or investor PDF exists. The five-horizon research code and 500-session backtest default are tested, but they must not be presented as empirical results until a successful source artifact is processed.
+
+
+## Superseding report-freshness checkpoint — 2026-12-24
+
+- Last successful full scanner: run `49753192453` (2026-12-16 08:26 UTC, source commit `01369d78b12e5076673396f3abef49cfd307acb3`).
+- Last successful investor PDF job: run `49755157717`, source scan `49753192453`. It generated 20 candidate cards, recovered 20/20 histories, validated 20/20 charts, used PersianSans + RTL shaping, and produced a 9,842,812-byte PDF.
+- The `latest-report` release asset was last updated 2026-12-16 08:38 UTC. It is the latest available PDF but is eight days old as of 24 Dec. It is historical context only, not current market guidance.
+- The PDF correctly marks `entry_review_enabled=false` and explicitly warns that trade levels came from the 15 Dec completed daily candle while the quote was timestamped 16 Dec. No entry should be executed from it without fresh recalculation.
+- Full-universe validation was skipped on run `49753192453` because that run was not the after-close schedule; no empirical full-universe winner feature output exists yet.
+- The backtest job `49755154264` for the same source run failed at its 65-minute step timeout after repeated daily-history ConnectTimeouts. The current circuit-breaker code was introduced later; deterministic tests cover it, but a live outage test remains outstanding.
+- The latest 24 Dec scanner attempts `51509314245` and `51515121132` failed at MarketWatch acquisition and produced no current report.
