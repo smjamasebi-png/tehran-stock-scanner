@@ -48,6 +48,38 @@ class WinnerFeatureResearchTests(unittest.TestCase):
         self.assertFalse(result["audit"]["weight_fitting_performed"])
 
 
+    def test_duplicate_signals_do_not_overweight_a_symbol_in_cross_sections(self):
+        rows = []
+        for day in range(1, 13):
+            for rank in range(10):
+                row = {
+                    "signal_date": 20260000 + day,
+                    "horizon_sessions": 5,
+                    "net_return_pct": float(rank),
+                    "symbol": f"S{rank:02d}",
+                    "feature_trend": float(rank),
+                }
+                rows.append(row)
+                if rank == 0:
+                    # An identical second signal for the same symbol/date/horizon
+                    # must not count as another independent cross-sectional name.
+                    rows.append(dict(row))
+
+        result = summarize_winner_feature_associations(
+            pd.DataFrame(rows), test_start_signal_date=20260001,
+            min_observations=30, min_cross_sectional_dates=10,
+        )
+        trend = result["rows"][0]
+        self.assertEqual(result["status"], "completed_descriptive_only")
+        self.assertEqual(result["audit"]["input_test_rows"], 132)
+        self.assertEqual(result["audit"]["symbol_date_horizon_observations"], 120)
+        self.assertEqual(result["audit"]["duplicate_signal_rows_collapsed"], 12)
+        self.assertEqual(trend["observations"], 120)
+        self.assertEqual(trend["cross_sectional_dates"], 12)
+        self.assertAlmostEqual(
+            trend["mean_top_minus_bottom_feature_quintile_return_pct"], 8.0
+        )
+
     def test_cross_sections_smaller_than_ten_symbols_are_excluded(self):
         rows = []
         for day in range(1, 13):
