@@ -208,3 +208,17 @@ The immediate next blocker remains unchanged: a user must manually start **Actio
 
 ### Remaining external dependency
 A free data provider must be identified and independently validated, or a legitimate TSETMC-accessible execution environment must become available. The only possible user-side next step worth evaluating is a free Tindex developer token, but even with a token the published free quota and 100-day indicator-history cap may not meet the scanner's full-universe needs. Never paste the token into chat or source code; if endpoint/quotas are proven adequate, store it as a GitHub Actions repository secret and test it only in a diagnostic workflow first.
+
+
+## Market closure versus transport diagnostics addendum (2026-12-24)
+
+- PR #150 merged as `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
+- PR regression run `51539880093` completed successfully: **379 passed in 21.34s**.
+- Route diagnostics run `51539880393` completed successfully on both Windows and Ubuntu. The diagnostics workflow's success means probes completed and artifacts uploaded; it does not mean market-data hosts were reachable.
+- Both OSes recorded HTTP 200 from `api.github.com`, HTTP 401 from unauthenticated MajidAPI and Tindex controls, and HTTP 0 / transport-unreachable for TSETMC CDN, CDN mirror (DNS failure), legacy host, official WebGW and REST docs. All three official WebGW probes timed out on both OSes.
+- This diagnostic confirms that a closed exchange is not the cause of the DNS/TCP failures. A closed market can explain no current-session trades, but a healthy endpoint should still return a timestamped previous-session snapshot. The route failure is independent.
+- Historical run `46725914984` (2026-12-01) successfully received a 3,930-instrument MarketWatch snapshot, but subsequent daily-history requests to TSETMC timed out. This proves TSETMC connectivity problems predate 24 December and were endpoint-specific at that time.
+- Runs `51509314245` and `51515121132` on 24 December failed earlier at MarketWatch acquisition, before producing a usable investor report.
+- New connectivity classification is now merged: `transport_unreachable`, `http_reachable_auth_required`, `http_reachable_access_denied`, success, redirect, client error and server error. It explicitly prevents HTTP 401 from being described as a network outage.
+- No production source, score, entry rule, workflow schedule, secret, paid API, proxy or BrsApi change was made.
+- Next live-market validation should run on the next scheduled Tehran session: one pre-open route/data-date check, one intraday MarketWatch attempt, and one post-close historical data attempt. Record source timestamps and row/unique-ID coverage. Do not publish a live ranking or PDF if any required acquisition gate fails.
