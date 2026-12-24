@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `e76eb590539477adbe53a840e17093413ec34994` (final operations handoff checkpoint).
+- Latest main commit at this checkpoint: `1aade4515b358d93574dffd6fa72a732b97c0ba3` (final open-items audit).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -23,6 +23,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #164 — documents the five-horizon evidence gate and Tindex free-tier limits; merge `2fb142e8b084f1f0e32bab19a1d1344d8e1df085`.
   - PR #165 — schedules read-only route diagnostics before, during and after Tehran trading sessions; merge `be184934b283ece697795264197959acfdf82de2`.
   - PR #166 — records the final scheduled-diagnostics verification, 390-test result and current market-data blocker; merge `e76eb590539477adbe53a840e17093413ec34994`.
+  - PR #167 — refreshes the final operations handoff with the verified main SHA and report freshness status; merge `1aade4515b358d93574dffd6fa72a732b97c0ba3`.
 - Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` completed successfully: **389 passed** on commit `6db7c4f7712e5ec2de91439ecfc19c3251beff19`. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
@@ -140,3 +141,15 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Never report a test, scan, artifact, PDF, or market-data result without inspecting its actual run/output.
 - No unapproved paid source, proxy, BrsApi, or secrets in chat/source.
 - At each milestone, update the dated checkpoint with exact SHA, run IDs, outcomes and remaining blockers.
+
+
+## Open-items audit — 2026-12-24 (latest)
+
+- Main branch: `1aade4515b358d93574dffd6fa72a732b97c0ba3`.
+- Repository audit: no open scanner pull requests and no open GitHub issues. The only open PR is #54 (`feature/options-strategy-scanner`), belonging to the separate Apall/options project; do not merge or modify it as part of the Tehran scanner.
+- Latest deterministic main regression suite: 390 passed (`51554704030`); the documentation-only handoff PR regression also passed 390 tests (`51555662190`).
+- Investor-report freshness workflow `51555858592` completed successfully and continues to mark the existing PDF `STALE / NOT CURRENT`. The binary remains dated 16 Dec 2026.
+- No current full scanner result exists. The last full scan `51515121132` failed at MarketWatch acquisition. Do not retry repeatedly until a permitted market-data route is reachable.
+- Next Tehran market session after Thu 24 Dec 2026 is Sat 26 Dec 2026 (5 Dey 1405). The scheduled diagnostics should be reviewed at 08:45, 11:00 and 14:15 Tehran time; the core scan remains scheduled at 11:00 and 13:30. This calendar statement is based on the weekly Saturday–Wednesday schedule; verify any exchange-specific holiday notice before interpreting a missing run as a failure.
+- Remaining blocking work is external-data dependent: validate a free/permitted source or legitimate TSETMC access; then perform at least three-session freshness/coverage/identity checks; only then run full-universe five-horizon winner research, certify market coverage and generate a new investor PDF.
+- No score weights, entry rules, provider credentials, paid service, proxy or BrsApi were changed.

@@ -2964,3 +2964,15 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Latest main route diagnostics run `51554704095` completed successfully on both OSes; TSETMC routes and official WebGW remained unreachable, MajidAPI/Tindex required authorization, and GitHub API remained reachable.
 - Freshness workflow after PR #166, run `51555468736`, completed successfully. Release `latest-report` remains explicitly `STALE / NOT CURRENT`; the PDF asset remains dated 16 Dec 2026.
 - Main at final handoff: `e76eb590539477adbe53a840e17093413ec34994`. Only open PR is #54 for the separate Apall/options project; it remains untouched.
+
+
+## Superseding open-items audit — 2026-12-24
+
+- Main at audit: `1aade4515b358d93574dffd6fa72a732b97c0ba3`.
+- GitHub audit found no open scanner PRs and no open repository issues. The only open PR is #54, a separate Apall/options project; it is intentionally untouched.
+- Main regression: 390 tests passed (`51554704030`). Latest documentation-only PR regression: 390 tests passed (`51555662190`).
+- Freshness workflow `51555858592` succeeded and the latest PDF release remains correctly marked `STALE / NOT CURRENT`; the attached PDF is dated 16 Dec 2026.
+- No current full scanner output exists: latest full scan `51515121132` failed at MarketWatch acquisition. No current ranking, full-universe winner research result or investor PDF can be produced until a permitted data source becomes reachable.
+- Next scheduled Tehran market day after Thu 24 Dec 2026 is Sat 26 Dec 2026 (5 Dey 1405), subject to exchange holiday notices. Review diagnostics at 08:45, 11:00 and 14:15 Tehran time; do not treat an exchange holiday or closed session as a quote freshness failure.
+- Outstanding execution blockers remain: (1) permitted free market-data route/access, (2) at least three-session validation of identity/coverage/freshness/history/price semantics, (3) empirical five-horizon winner research, (4) exact-ins_code full-market coverage reconciliation, (5) new investor PDF from a successful current scan, and (6) corporate-action and block/canceled-volume data limitations.
+- No paid service, credentials, proxy, BrsApi, production fallback, score weight or entry rule was changed.
