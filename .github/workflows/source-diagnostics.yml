@@ -1,5 +1,8 @@
 name: Market Data Route Diagnostics
 
+# Re-run diagnostics after repository-secret updates by pushing a workflow-path change;
+# workflow_dispatch is also available for manual verification.
+
 on:
   pull_request:
     paths:
