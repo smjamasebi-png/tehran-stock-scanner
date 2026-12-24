@@ -14,6 +14,7 @@ on:
       - '.github/workflows/source-diagnostics.yml'
       - 'scripts/probe_webgw_connectivity.py'
       - 'scripts/probe_market_routes.py'
+      - 'scripts/probe_tindex_provider.py'
   # Observe transport independently of exchange session state: pre-open,
   # intraday and after-close. Tehran market days are Saturday–Wednesday.
   # 05:15 UTC = 08:45 Tehran; 07:30 UTC = 11:00; 10:45 UTC = 14:15.
