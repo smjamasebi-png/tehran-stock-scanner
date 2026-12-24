@@ -2998,3 +2998,15 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Post-merge main regression `51621778332`: **398 passed** on `4679628da50fa03240c9a765b89175d24589d2ae`. Post-merge route diagnostics `51621778162` were still running when this note was prepared.
 - The 2026-12-21 (30 Azar 1405) historical report remains blocked by missing target-date OHLCV. Universe snapshot assets exist only through 2026-12-15; the two 21 Dec scanner attempts failed before producing usable artifacts. No genuine historical ranking can be calculated until a licensed/verified OHLCV CSV covering at least 120 sessions through the target date is supplied.
 - Current scope boundary unchanged: no paid provider, credentials, proxy, BrsApi, production fallback, scoring-weight changes or Apall/options changes.
+
+
+## Technical winner research — cross-horizon replication gate (2026-12-24)
+
+- PR #172 merged: `d493ab5365580d90ca735aba7ccdf930e5f1119d`.
+- Shared winner-feature research now emits `replication_candidates` in both the shortlist backtest JSON and the full-current-universe validation JSON.
+- Qualification is deliberately conservative: same feature direction in at least 3 required horizons; >=200 symbol/date observations and >=20 qualifying cross-sectional dates per horizon; absolute mean daily Spearman >=0.02; agreement among feature-quintile forward-return spread, direct feature difference between forward winners and losers, and >=55% directional consistency across daily observations.
+- Candidate status is only `replication_candidate_only`; each record explicitly states `live_score_affected=false` and `weight_change_approved=false`. No live scoring formula, weights, candidate ranks or entry gates changed.
+- Added deterministic tests for positive cross-horizon persistence and fail-closed behavior with too few dates. PR regression run `51623355055`: **400 passed**.
+- Main post-merge deterministic regression `51623596515` and investor freshness check `51623596580` were queued when this checkpoint was written; inspect before claiming success.
+- Empirical limitation unchanged: no fresh full-universe winner feature report can be produced until TSETMC market data is reachable and full-universe history is available. The feature gate may correctly return an empty candidate list. Do not invent a winner feature or adjust weights without actual report rows.
+- Remaining research requirements before any production score change: historical point-in-time universe, regime-stratified replication, corporate-action/volume quality, fresh untouched holdout, and adequate independent samples.
