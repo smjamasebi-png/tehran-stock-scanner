@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-import signal
+import multiprocessing
 import socket
 import time
 import urllib.error
@@ -32,14 +32,6 @@ HEADERS = {
     "Origin": "https://www.tse.ir",
     "Accept-Encoding": "identity",
 }
-class ProbeDeadlineExceeded(TimeoutError):
-    pass
-
-
-def _deadline_handler(signum, frame):
-    raise ProbeDeadlineExceeded("hard endpoint deadline exceeded")
-
-
 TARGETS = (
     ("market_date", "/api/v1/PublicData/MarketDate/fa", "list"),
     ("marketwatch_cash", "/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa", "Items"),
@@ -77,7 +69,7 @@ def summarize_payload(payload: object, expected: str) -> dict:
     return result
 
 
-def probe(name: str, path: str, expected: str) -> dict:
+def _probe_once(name: str, path: str, expected: str) -> dict:
     url = BASE + path
     started = time.monotonic()
     record = {
@@ -86,8 +78,6 @@ def probe(name: str, path: str, expected: str) -> dict:
         "started_at_utc": datetime.now(timezone.utc).isoformat(),
         "status": "unknown",
     }
-    previous_handler = signal.signal(signal.SIGALRM, _deadline_handler)
-    signal.alarm(TIMEOUT_SECONDS)
     try:
         request = urllib.request.Request(url, headers=HEADERS, method="GET")
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
@@ -112,8 +102,6 @@ def probe(name: str, path: str, expected: str) -> dict:
                 )
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 record.update({"status": "non_json_response", "parse_error": type(exc).__name__})
-    except ProbeDeadlineExceeded as exc:
-        record.update({"status": "timeout", "network_error_type": type(exc).__name__, "network_error": str(exc)})
     except urllib.error.HTTPError as exc:
         record.update({
             "status": "http_error",
@@ -131,11 +119,67 @@ def probe(name: str, path: str, expected: str) -> dict:
         record.update({"status": "timeout", "network_error_type": type(exc).__name__})
     except Exception as exc:  # diagnostics must preserve later probes
         record.update({"status": "probe_error", "error_type": type(exc).__name__, "error": str(exc)[:300]})
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous_handler)
     record["elapsed_seconds"] = round(time.monotonic() - started, 3)
     return record
+
+
+
+def _probe_child(send_conn, name: str, path: str, expected: str) -> None:
+    try:
+        send_conn.send(_probe_once(name, path, expected))
+    except BaseException as exc:
+        send_conn.send({
+            "name": name,
+            "url": BASE + path,
+            "status": "probe_error",
+            "error_type": type(exc).__name__,
+            "error": str(exc)[:300],
+        })
+    finally:
+        send_conn.close()
+
+
+def probe(name: str, path: str, expected: str) -> dict:
+    """Run each request in a killable child process to bound DNS/TCP stalls."""
+    context = multiprocessing.get_context("fork")
+    receive_conn, send_conn = context.Pipe(duplex=False)
+    process = context.Process(
+        target=_probe_child,
+        args=(send_conn, name, path, expected),
+        daemon=True,
+    )
+    started = time.monotonic()
+    process.start()
+    send_conn.close()
+    process.join(TIMEOUT_SECONDS + 1)
+    if process.is_alive():
+        process.terminate()
+        process.join(1)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        receive_conn.close()
+        return {
+            "name": name,
+            "url": BASE + path,
+            "status": "timeout",
+            "timeout_seconds": TIMEOUT_SECONDS,
+            "elapsed_seconds": round(time.monotonic() - started, 3),
+            "termination": "worker_process_killed",
+        }
+    if receive_conn.poll():
+        result = receive_conn.recv()
+        receive_conn.close()
+        result.setdefault("elapsed_seconds", round(time.monotonic() - started, 3))
+        return result
+    receive_conn.close()
+    return {
+        "name": name,
+        "url": BASE + path,
+        "status": "worker_exit_without_result",
+        "worker_exit_code": process.exitcode,
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+    }
 
 
 def main() -> int:
@@ -149,6 +193,7 @@ def main() -> int:
         "completed_at_utc": datetime.now(timezone.utc).isoformat(),
         "runner_region_not_assumed": True,
         "timeout_seconds_per_endpoint": TIMEOUT_SECONDS,
+        "timeout_enforcement": "killable_child_process",
         "results": results,
     }
     Path("reports").mkdir(exist_ok=True)
