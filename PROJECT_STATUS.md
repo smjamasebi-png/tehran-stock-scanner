@@ -2953,3 +2953,5 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - No data provider, credential, paid service, proxy, BrsApi, production fallback, score weight or entry gate was changed.
 
 - Main post-merge deterministic regression run `51554704030` completed successfully: **390 passed** on `be184934b283ece697795264197959acfdf82de2`. Post-merge route diagnostics run `51554704095` is still in progress at this checkpoint.
+
+- Post-merge main dual-OS route diagnostics run `51554704095` completed successfully on Ubuntu and Windows. Both reproduced the same destination-specific pattern: 8 market-data routes were transport-unreachable; 4 routes were HTTP-reachable (MajidAPI/Tindex returned 401, GitHub API returned 200); all 3 official WebGW probes timed out.
