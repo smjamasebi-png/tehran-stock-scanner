@@ -17,6 +17,12 @@ CDN = (
     + "&showTraded=false&withBestLimits=false&hEven=0&RefID=0"
 )
 TARGETS = (
+    # Compare the exact historical no-query request shape with the current
+    # parameterized request; transport diagnostics only.
+    ("tsetmc_cdn_marketwatch_no_query", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch", "json"),
+    ("tsetmc_cdn_marketwatch_ipv4", CDN, "json"),
+    ("tsetmc_cdn_marketwatch_http1", CDN, "json"),
+    ("tsetmc_legacy_marketwatch_ipv4", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     ("tsetmc_cdn_marketwatch", CDN, "json"),
     ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
     ("tsetmc_legacy_marketwatch", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
@@ -115,6 +121,10 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
         "\n__META__%{http_code}\t%{url_effective}\t%{content_type}\t%{remote_ip}\t%{time_namelookup}\t%{time_connect}\t%{time_appconnect}",
         url,
     ]
+    if name.endswith("_ipv4"):
+        command.insert(1, "-4")
+    elif name.endswith("_http1"):
+        command.insert(1, "--http1.1")
     try:
         completed = subprocess.run(command, capture_output=True, timeout=TIMEOUT + 2, check=False)
         output = completed.stdout
