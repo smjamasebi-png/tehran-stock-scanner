@@ -64,11 +64,11 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
     try:
         completed = subprocess.run(command, capture_output=True, timeout=TIMEOUT + 2, check=False)
         output = completed.stdout
-        marker = b"\\n__META__"
+        marker = b"\n__META__"
         split_at = output.rfind(marker)
         if split_at >= 0:
             body = output[:split_at]
-            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\\t")
+            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\t")
         else:
             body, meta = output, []
         item = {"name": name, "curl_exit_code": completed.returncode}
@@ -101,13 +101,13 @@ def main() -> int:
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
         with open(path, "a", encoding="utf-8") as handle:
-            handle.write("## Market-data route diagnostics\\n\\n")
-            handle.write("| Route | HTTP | Time (s) | Result |\\n|---|---:|---:|---|\\n")
+            handle.write("## Market-data route diagnostics\n\n")
+            handle.write("| Route | HTTP | Time (s) | Result |\n|---|---:|---:|---|\n")
             for item in results:
                 status = item.get("http_status", item.get("error_type", "failed"))
                 detail = item.get("rows", item.get("shape", item.get("error", "")))
-                handle.write(f"| {item['name']} | {status} | {item.get('elapsed_seconds', '-')} | {detail} |\\n")
-            handle.write("\\nNo credentials were used. A reachable endpoint is not a valid quote source until freshness and payload semantics are verified.\\n")
+                handle.write(f"| {item['name']} | {status} | {item.get('elapsed_seconds', '-')} | {detail} |\n")
+            handle.write("\nNo credentials were used. A reachable endpoint is not a valid quote source until freshness and payload semantics are verified.\n")
     return 0
 
 
