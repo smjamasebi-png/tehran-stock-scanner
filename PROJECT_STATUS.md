@@ -3086,3 +3086,19 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Technical winner research docs reviewed. Both shortlist and full-current-universe pipelines cover 5/10/20/60/120 session horizons. A cross-horizon replication gate is implemented: a feature is only a replication candidate if it meets predeclared observation/date, rank association, quintile spread, direct winner-vs-loser difference and consistency criteria in at least 3 required horizons. It explicitly does not change live scores/weights or authorize entries. The full-current-universe stream remains current-constituent rather than point-in-time historical universe, so survivorship bias remains.
 - No new empirical winner report is available because the latest full scan failed during MarketWatch acquisition. Do not infer winners or adjust score weights from the current empty/incomplete data.
 - Next actions: poll macOS job; contact Tindex for supported stock-universe/history endpoint and terms; continue only with sources that meet coverage/freshness/history/licensing requirements; keep full scan disabled until data route passes validation.
+
+
+## Community implementation review — network boundary clarified (2026-12-24)
+
+- Reviewed current community projects:
+  - `Fazel94/yfinance-ir` explicitly documents that TSETMC CDN drops foreign IPs and requires an Iranian IP. This is community-maintained evidence, not an official TSETMC statement, but it matches the repeated GitHub-hosted runner failures and the user's successful direct phone test without VPN.
+  - `m-abdi/tse-client` also documents that its client must run on a server inside Iran because TSE data servers are not accessible from outside Iran.
+  - `mahs4d/tsetmc-api` wraps the same TSETMC upstream sources; changing Python libraries does not alter source-IP routing.
+  - `BabakEslami/tse-market-data` documents the legacy Excel MarketWatch endpoint at `old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0` as a possible fallback when the CDN MarketWatch JSON is empty. This remains an unverified community endpoint for this repository and still belongs to the TSETMC network boundary; diagnostic-only, not production-approved.
+- Consequence: stop adding OS/browser-header permutations as a presumed fix. GitHub-hosted Ubuntu/Windows/macOS are not a credible route to TSETMC if egress is filtered by source geography/network. The current macOS job `159663694561` remained queued; even a success would need content/coverage verification.
+- No free, licensed, full-coverage third-party OHLCV source has yet been verified. A community library is not a data provider and cannot bypass upstream reachability.
+- Practical options consistent with the no-budget constraint:
+  1. obtain a provider-supported feed/API with documented free quota and full instrument/history coverage; or
+  2. use a user-controlled, already available in-country device/connection only if the user explicitly wants to configure an authorized data-export workflow. This is not yet automated and must not expose credentials or run an unattended relay.
+- Do not use proxies, unauthorized relays, residential-IP workarounds, or ask the user to paste runner registration tokens. Do not configure a self-hosted runner without a trusted, continuously available machine.
+- Next: stop expanding route diagnostics; get written Tindex replacement-route confirmation or test another genuinely independent documented provider; otherwise propose a limited manual snapshot import only as a temporary bridge. Preserve technical winner/loser research; it remains unvalidated on current complete data and must not alter live weights.
