@@ -31,6 +31,7 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import signal
           import time
           from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
@@ -88,10 +89,15 @@ jobs:
                   "first_bytes": text[:100].replace("\n", " ")[:100],
               }
 
+          def hard_timeout(signum, frame):
+              raise TimeoutError("route probe exceeded hard 15-second deadline")
+
           results = []
           for name, url, expected in probes:
               started = time.monotonic()
               item = {"name": name}
+              signal.signal(signal.SIGALRM, hard_timeout)
+              signal.alarm(15)
               try:
                   request = Request(url, headers={
                       "User-Agent": "Mozilla/5.0 (compatible; TehranScannerDiagnostics/1.0)",
@@ -123,6 +129,7 @@ jobs:
                       "error": str(exc)[:500],
                       "elapsed_seconds": round(time.monotonic() - started, 3),
                   })
+              signal.alarm(0)
               results.append(item)
               print("ROUTE_PROBE " + json.dumps(item, ensure_ascii=False), flush=True)
 
