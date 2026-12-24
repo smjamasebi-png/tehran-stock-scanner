@@ -64,3 +64,20 @@ Checkpoint is based on observed GitHub Actions results; do not infer live market
 ## Change-control
 
 The user authorized necessary merges in the 2026-12-24 continuation. Continue to merge only after inspecting changes and passing required checks. Keep BRSAPI prohibited absent written authorization and explicit approval. Never present unverified diagnostics as proof of production readiness.
+
+
+## Addendum — post-merge verification (2026-12-24)
+
+After this checkpoint was first committed:
+
+- PR #137 Windows matrix job completed successfully in run `51514194747`. The GitHub API connectivity control succeeded; TSETMC CDN, old TSETMC, official web gateway, and TSETMC website control did not establish TCP. The CDN mirror still failed DNS.
+- Post-merge main diagnostics run `51514496485` completed successfully on both Ubuntu and Windows. Both operating systems reproduced the same destination-specific pattern:
+  - GitHub API HTTPS control connected successfully.
+  - Main TSETMC CDN and official web gateway DNS lookups completed, but `remote_ip` remained null, TCP connect time remained zero, and TLS did not start before timeout.
+  - `www.tsetmc.com` likewise failed to establish TCP.
+  - `cdn10.tsetmc.com` did not resolve.
+- Post-merge main regression run `51514496583` completed successfully: **372 passed** on main commit `20f0ba120b24719d2fcdea503c1bbf5499fd4b34`.
+- PR #138 (this checkpoint document) merged as `d3686c1cf2efc7663a762793505bc42e632e16cd`; its PR regression run also completed successfully with **372 passed**.
+- The latest full scanner has still not been manually dispatched after these merges. No valid live quotes, shortlist, investor PDF, or buy signals have been produced from the failed connectivity attempts.
+
+The immediate next blocker remains unchanged: a user must manually start **Actions → Tehran Stock Scanner → Run workflow → main** because the connected GitHub action interface available to this session can inspect and manage PRs/runs but cannot issue a workflow-dispatch request. Inspect the new run and its artifact before reporting any scan result.
