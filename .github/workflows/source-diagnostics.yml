@@ -54,9 +54,6 @@ jobs:
               ("tse_official_gateway",
                "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa",
                "json"),
-              ("brsapi_without_key",
-               "https://api.brsapi.ir/Tsetmc/AllSymbols.php?type=1",
-               "json"),
           ]
 
           def inspect_shape(body, expected):
