@@ -41,6 +41,8 @@ class WinnerFeatureResearchTests(unittest.TestCase):
         momentum = next(row for row in result["rows"] if row["feature"] == "momentum")
         self.assertGreater(trend["mean_top_minus_bottom_feature_quintile_return_pct"], 0)
         self.assertLess(momentum["mean_top_minus_bottom_feature_quintile_return_pct"], 0)
+        self.assertGreater(trend["mean_winner_minus_loser_feature_value"], 0)
+        self.assertLess(momentum["mean_winner_minus_loser_feature_value"], 0)
         self.assertEqual(result["audit"]["input_test_rows"], 120)
         self.assertFalse(result["audit"]["live_score_affected"])
         self.assertFalse(result["audit"]["weight_fitting_performed"])
