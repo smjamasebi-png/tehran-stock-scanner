@@ -2951,3 +2951,5 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Latest main at this checkpoint: `be184934b283ece697795264197959acfdf82de2`. Post-merge main regression/diagnostics runs `51554704030` and `51554704095` were queued; inspect before marking final main verification complete.
 - The last full scanner run remains `51515121132`, failed at MarketWatch acquisition. The latest PDF asset remains 16 Dec 2026 and the `latest-report` release is marked `STALE / NOT CURRENT`.
 - No data provider, credential, paid service, proxy, BrsApi, production fallback, score weight or entry gate was changed.
+
+- Main post-merge deterministic regression run `51554704030` completed successfully: **390 passed** on `be184934b283ece697795264197959acfdf82de2`. Post-merge route diagnostics run `51554704095` is still in progress at this checkpoint.
