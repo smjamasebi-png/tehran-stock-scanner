@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Read-only official market-route probes with hard curl/process deadlines."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+
+TIMEOUT = 10
+MAX_BYTES = 4 * 1024 * 1024
+PARAMS = "&".join(f"paperTypes%5B{i}%5D={i + 1}" for i in range(9))
+CDN = (
+    "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch"
+    "?market=0&industrialGroup=&" + PARAMS
+    + "&showTraded=false&withBestLimits=false&hEven=0&RefID=0"
+)
+TARGETS = (
+    ("tsetmc_cdn_marketwatch", CDN, "json"),
+    ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
+    ("tsetmc_legacy_marketwatch", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
+    ("tse_official_gateway", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa", "json"),
+)
+
+
+def inspect_shape(body: bytes, expected: str) -> dict:
+    if expected == "json":
+        try:
+            payload = json.loads(body.decode("utf-8-sig"))
+        except Exception as exc:
+            return {"shape": "not_json", "parse_error": type(exc).__name__}
+        if isinstance(payload, dict):
+            result = {"shape": "json_object", "top_keys": list(payload)[:12]}
+            for key in ("marketwatch", "data", "symbols", "result"):
+                value = payload.get(key)
+                if isinstance(value, list):
+                    result.update({"rows_key": key, "rows": len(value)})
+                    if value and isinstance(value[0], dict):
+                        result["first_row_keys"] = list(value[0])[:20]
+                    break
+            return result
+        if isinstance(payload, list):
+            result = {"shape": "json_array", "rows": len(payload)}
+            if payload and isinstance(payload[0], dict):
+                result["first_row_keys"] = list(payload[0])[:20]
+            return result
+        return {"shape": type(payload).__name__}
+    text = body.decode("utf-8", errors="replace")
+    return {"shape": "legacy_delimited", "at_sections": len(text.split("@")), "has_market_state": len(text.split("@")) >= 5}
+
+
+def bounded_probe(name: str, url: str, expected: str) -> dict:
+    started = time.monotonic()
+    command = [
+        "curl", "--silent", "--show-error", "--location",
+        "--connect-timeout", str(TIMEOUT), "--max-time", str(TIMEOUT),
+        "--max-filesize", str(MAX_BYTES),
+        "-H", "User-Agent: Mozilla/5.0 (compatible; TehranScannerDiagnostics/1.0)",
+        "-H", "Accept: application/json,text/plain,*/*",
+        "-H", "Accept-Encoding: identity",
+        "--write-out", "\\n__META__%{http_code}\\t%{url_effective}\\t%{content_type}",
+        url,
+    ]
+    try:
+        completed = subprocess.run(command, capture_output=True, timeout=TIMEOUT + 2, check=False)
+        output = completed.stdout
+        marker = b"\n__META__"
+        split_at = output.rfind(marker)
+        if split_at >= 0:
+            body = output[:split_at]
+            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\t")
+        else:
+            body, meta = output, []
+        item = {"name": name, "curl_exit_code": completed.returncode}
+        if len(meta) >= 3:
+            item.update({"http_status": int(meta[0] or 0), "final_url": meta[1], "content_type": meta[2]})
+        if completed.returncode == 0:
+            item.update(inspect_shape(body, expected))
+        else:
+            item["error"] = completed.stderr.decode("utf-8", "replace")[:400]
+            item["error_type"] = "CurlError"
+        item["bytes_read"] = len(body)
+        item["elapsed_seconds"] = round(time.monotonic() - started, 3)
+        return item
+    except subprocess.TimeoutExpired:
+        return {"name": name, "error_type": "HardTimeout", "error": "curl process killed after deadline", "elapsed_seconds": round(time.monotonic() - started, 3)}
+
+
+def main() -> int:
+    results = [bounded_probe(*target) for target in TARGETS]
+    summary = {
+        "runner": "GitHub-hosted Linux",
+        "credentials_used": False,
+        "timeout_seconds_per_route": TIMEOUT,
+        "timeout_enforcement": "curl_max_time_plus_subprocess_kill",
+        "probes": results,
+        "http_reachable": sum(item.get("http_status", 0) > 0 for item in results),
+        "valid_marketwatch_shape": any(item.get("rows", 0) > 0 for item in results),
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("## Market-data route diagnostics\n\n")
+            handle.write("| Route | HTTP | Time (s) | Result |\n|---|---:|---:|---|\n")
+            for item in results:
+                status = item.get("http_status", item.get("error_type", "failed"))
+                detail = item.get("rows", item.get("shape", item.get("error", "")))
+                handle.write(f"| {item['name']} | {status} | {item.get('elapsed_seconds', '-')} | {detail} |\n")
+            handle.write("\nNo credentials were used. A reachable endpoint is not a valid quote source until freshness and payload semantics are verified.\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
