@@ -2646,3 +2646,47 @@ strategy has passed.
 - Current main still has no new live scan result. Last verified live attempt failed on TSETMC CDN timeout and mirror DNS resolution; no current ranking/PDF exists. Connector does not expose workflow_dispatch; do not claim a dispatch occurred.
 - Open PRs #129, #130, #131, #132 remain draft/unmerged. No PR was merged. Main remains unchanged.
 - Next: inspect PR #132 validation status after any changes; when a live scan can be triggered on main, read its flow/yVal cross-tab and reconcile with exchange universe by exact insCode. Do not widen inclusion or alter scoring weights based only on a target count.
+
+
+## Superseding repository checkpoint — 2026-12-24
+
+This section supersedes earlier statements in this file that PRs #130, #131 and
+#132 were still draft/unmerged or that main had not changed. Those statements
+were historically accurate when written, but are no longer current.
+
+### Changes merged to main with explicit user authorization
+- PR #130 merged by squash as commit
+  `03e7f315a466646b02b334370c7eb81e783757f2`.
+  The after-close snapshot schedule is now 10:00 UTC (13:30 Tehran);
+  the 11:00 Tehran intraday scan remains unchanged.
+- PR #131 merged by squash as commit
+  `754b6b4713afa2d2467a852cfd73e93152eb03d6`.
+  Browser-compatible TSETMC request headers are now on main. This is
+  HTTP/WAF compatibility hardening only; it does not resolve DNS/TCP or
+  geographic network restrictions.
+- PR #132 merged by squash as commit
+  `f0e329ba444418044afd2fa6874a2a77fc7ee440`.
+  The scanner now records raw MarketWatch coverage by flow and yVal,
+  including exact ins_code missing/duplicate diagnostics. The report
+  explicitly does not certify complete exchange coverage.
+- All three PR regression workflows passed before merge:
+  #130 run 51006200223 (359 tests),
+  #131 run 51007269886 (360 tests),
+  #132 run 51008193189 (362 tests).
+  These are deterministic regression checks, not live market scans.
+
+### Live execution and remaining work
+- No new live scan has been dispatched from this connector. Do not claim
+  current quotes, rankings or PDF output from these merges.
+- Main's latest confirmed state after these merges includes all three commits
+  above. A fresh live workflow run is still required to obtain
+  `marketwatch_universe_coverage.json` and compare the raw yVal=300
+  population with the regular/special instrument outputs by exact ins_code.
+- PR #129 remains a documentation-only draft and unmerged. Its earlier
+  statements are retained as historical checkpoints; this section is the
+  current correction. Before merging PR #129, recheck branch freshness and
+  regression status.
+- Continue to preserve fail-closed classification, no stale quote fallback,
+  no paid data source, no BrsApi without written authorization and user
+  approval, 30-minute scanner-step timeout, manual workflow_dispatch, and
+  separate Apall project.
