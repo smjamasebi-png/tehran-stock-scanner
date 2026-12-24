@@ -81,5 +81,17 @@ class HistoricalSnapshotImportTests(unittest.TestCase):
             self.assertEqual(audit["rejected"][0]["status"], "not_common_stock_yval_300")
 
 
+    def test_missing_yval_classification_is_rejected_when_column_exists(self):
+        frame, dates = self._frame()
+        as_of = dates[134].strftime("%Y%m%d")
+        frame.loc[10, "yVal"] = None
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "input.csv"
+            out = Path(temp) / "out"
+            frame.to_csv(source, index=False)
+            audit = reconstruct_snapshot(source, as_of, out)
+            self.assertEqual(audit["rejected"][0]["status"], "not_common_stock_yval_300")
+
+
 if __name__ == "__main__":
     unittest.main()
