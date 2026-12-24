@@ -6,12 +6,16 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `2620de97ee56a19c855901ce2cbc2785b769af4e` (documentation checkpoint for market-closure vs transport diagnostics).
+- Latest main commit at this checkpoint: `34264c6848805aa421e43335dc9cdde1b1f75dd2` (shortlist backtest horizons extended to 3–6 months).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
-  - PR #151 — documentation checkpoint; merge `2620de97ee56a19c855901ce2cbc2785b769af4e`.
-- Latest deterministic suite on the code-equivalent main revision `0a711c3e...`: run `51545056994`, **379 passed**. PR #151 is documentation-only and its own regression run `51545121062` also succeeded.
+  - PR #151 — market-closure/transport checkpoint; merge `2620de97ee56a19c855901ce2cbc2785b769af4e`.
+  - PR #152 — refresh operational handoff and clarify winner research; merge `aa673372700ad7a3c7535ac0df0b3ba2076a8398`.
+  - PR #153 — full-universe validation expanded to 5/10/20/60/120 sessions; merge `3407de33e333fb66e0c47c7936e9ba7a55d0624c`.
+  - PR #154 — additional provider rejections documented; merge `7d8860b7175c386d8ba6382ee1ce46fcbceecd8f`.
+  - PR #155 — shortlist backtest expanded to the same five horizons; merge `34264c6848805aa421e43335dc9cdde1b1f75dd2`.
+- Latest deterministic suite on the current code branch: run `51547408558`, **382 passed**. Full-universe horizon PR #153 run `51546683922` passed 381 tests; main regression after PR #153 run `51547040446` passed. PR #152 docs regression run `51546433152` succeeded.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
@@ -58,8 +62,9 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Two winner-research outputs are distinct:
   1. `run_backtest.py` creates `winner_technical_feature_research.json` and `winner_technical_feature_associations.csv` from the shortlist backtest.
   2. `run_universe_validation.py` evaluates all regular common stocks in the latest MarketWatch snapshot and creates `technical_universe_winner_feature_research.json` and `.csv`, restricted to score-ready observations in the chronological holdout.
+- Both pipelines now evaluate 5, 10, 20, 60 and 120 sessions (approximately 1 week, 1–2 weeks, 1 month, 3 months and 6 months). The shared backtest horizon constant also drives the shortlist report metadata.
 - Both are descriptive-only: one averaged observation per symbol/date/horizon, minimum 10 distinct symbols per date, top/bottom quintile comparisons, Spearman associations and sample audits. They do not change production score weights or buy rules.
-- The full-universe validation now evaluates 5, 10, 20, 60 and 120 sessions (approximately 1 week, 1–2 weeks, 1 month, 3 months and 6 months). Governance requires all five holdout horizons and fails closed if any are missing or fail.
+- Full-universe governance requires all five holdout horizons and fails closed if any are missing or fail.
 - The full-current-universe analysis is not a historical point-in-time universe. Survivorship bias remains; corporate-action and canceled/block-volume completeness remain limitations.
 - No fresh empirical winner-feature report has been generated because the latest full scanner run failed before producing the artifact required by the independent validation job.
 
