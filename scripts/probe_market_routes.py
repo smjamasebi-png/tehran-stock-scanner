@@ -31,6 +31,10 @@ TARGETS = (
     # must be independently reviewed before any production consideration.
     ("majidapi_stocks_candidate", "https://api.majidapi.ir/bourse?action=stocks", "json"),
     ("majidapi_last_trading_day_candidate", "https://api.majidapi.ir/bourse?action=lastTradingDay", "json"),
+    # Tindex offers a free developer API token, but the token is user-owned.
+    # Probe only host/API reachability without credentials; HTTP 401 is expected
+    # until the owner supplies a token. This is not a production data source.
+    ("tindex_api_control", "https://tindex.app/api/public/categories", "json"),
     # Connectivity controls only: these are not market-data fallbacks.
     ("github_api_control", "https://api.github.com/", "json"),
     ("tsetmc_web_control", "https://www.tsetmc.com/", "legacy"),

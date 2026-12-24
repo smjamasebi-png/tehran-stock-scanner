@@ -89,3 +89,12 @@ def test_probe_targets_include_third_party_candidate_as_diagnostic_only():
     assert targets["majidapi_last_trading_day_candidate"] == (
         "https://api.majidapi.ir/bourse?action=lastTradingDay", "json"
     )
+
+
+def test_tindex_is_only_a_no_credential_connectivity_control():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: (url, expected) for name, url, expected in TARGETS}
+    assert targets["tindex_api_control"] == (
+        "https://tindex.app/api/public/categories", "json"
+    )
