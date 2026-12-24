@@ -167,3 +167,19 @@ def test_diagnostic_only_route_role_is_not_production_market_data(monkeypatch):
     result = bounded_probe("legacy_diagnostic_only", "http://example.test/", "legacy")
     assert result["role"] == "diagnostic_only"
     assert result["http_status"] == 200
+
+
+
+def test_probe_targets_include_free_historical_data_portals_as_diagnostic_only():
+    from scripts.probe_market_routes import TARGETS
+
+    targets = {name: (url, expected) for name, url, expected in TARGETS}
+    assert targets["tse_tehran_database_portal"] == (
+        "https://www.tse.ir/tsedb/main-page", "legacy"
+    )
+    assert targets["fzta_market_data_landing"] == (
+        "https://fzta.trade/market-data", "legacy"
+    )
+    assert targets["fzta_data_download_portal"] == (
+        "https://fzta.trade/data", "legacy"
+    )
