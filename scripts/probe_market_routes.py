@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import subprocess
 import time
 
@@ -58,22 +59,31 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
         "-H", "User-Agent: Mozilla/5.0 (compatible; TehranScannerDiagnostics/1.0)",
         "-H", "Accept: application/json,text/plain,*/*",
         "-H", "Accept-Encoding: identity",
-        "--write-out", "\\n__META__%{http_code}\\t%{url_effective}\\t%{content_type}",
+        "--write-out",
+        "\\n__META__%{http_code}\\t%{url_effective}\\t%{content_type}\\t%{remote_ip}\\t%{time_namelookup}\\t%{time_connect}\\t%{time_appconnect}",
         url,
     ]
     try:
         completed = subprocess.run(command, capture_output=True, timeout=TIMEOUT + 2, check=False)
         output = completed.stdout
-        marker = b"\n__META__"
+        marker = b"\\n__META__"
         split_at = output.rfind(marker)
         if split_at >= 0:
             body = output[:split_at]
-            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\t")
+            meta = output[split_at + len(marker):].decode("utf-8", "replace").strip().split("\\t")
         else:
             body, meta = output, []
         item = {"name": name, "curl_exit_code": completed.returncode}
-        if len(meta) >= 3:
-            item.update({"http_status": int(meta[0] or 0), "final_url": meta[1], "content_type": meta[2]})
+        if len(meta) >= 7:
+            item.update({
+                "http_status": int(meta[0] or 0),
+                "final_url": meta[1],
+                "content_type": meta[2],
+                "remote_ip": meta[3] or None,
+                "dns_seconds": float(meta[4] or 0),
+                "tcp_connect_seconds": float(meta[5] or 0),
+                "tls_handshake_seconds": float(meta[6] or 0),
+            })
         if completed.returncode == 0:
             item.update(inspect_shape(body, expected))
         else:
@@ -89,7 +99,7 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
 def main() -> int:
     results = [bounded_probe(*target) for target in TARGETS]
     summary = {
-        "runner": "GitHub-hosted Linux",
+        "runner": platform.system().lower(),
         "credentials_used": False,
         "timeout_seconds_per_route": TIMEOUT,
         "timeout_enforcement": "curl_max_time_plus_subprocess_kill",
@@ -101,13 +111,17 @@ def main() -> int:
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
         with open(path, "a", encoding="utf-8") as handle:
-            handle.write("## Market-data route diagnostics\n\n")
-            handle.write("| Route | HTTP | Time (s) | Result |\n|---|---:|---:|---|\n")
+            handle.write("## Market-data route diagnostics\\n\\n")
+            handle.write("| Route | HTTP | Time (s) | DNS (s) | TCP (s) | TLS (s) | Result |\\n|---|---:|---:|---:|---:|---:|---|\\n")
             for item in results:
                 status = item.get("http_status", item.get("error_type", "failed"))
                 detail = item.get("rows", item.get("shape", item.get("error", "")))
-                handle.write(f"| {item['name']} | {status} | {item.get('elapsed_seconds', '-')} | {detail} |\n")
-            handle.write("\nNo credentials were used. A reachable endpoint is not a valid quote source until freshness and payload semantics are verified.\n")
+                handle.write(
+                    f"| {item['name']} | {status} | {item.get('elapsed_seconds', '-')} | "
+                    f"{item.get('dns_seconds', '-')} | {item.get('tcp_connect_seconds', '-')} | "
+                    f"{item.get('tls_handshake_seconds', '-')} | {detail} |\\n"
+                )
+            handle.write("\\nNo credentials were used. A reachable endpoint is not a valid quote source until freshness and payload semantics are verified.\\n")
     return 0
 
 
