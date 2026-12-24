@@ -2911,3 +2911,16 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Full-universe validation was skipped on run `49753192453` because that run was not the after-close schedule; no empirical full-universe winner feature output exists yet.
 - The backtest job `49755154264` for the same source run failed at its 65-minute step timeout after repeated daily-history ConnectTimeouts. The current circuit-breaker code was introduced later; deterministic tests cover it, but a live outage test remains outstanding.
 - The latest 24 Dec scanner attempts `51509314245` and `51515121132` failed at MarketWatch acquisition and produced no current report.
+
+
+## Superseding checkpoint — 2026-12-24 (report freshness and backtest circuit breaker)
+
+- PR #159 merged as `909e772ddfd2f3b2818bd254dbd750806a480954`: core scanner failures mark the latest PDF release stale; investor-report publishing validates the source scan and writes source timestamps.
+- PR #160 merged as `9e9680eaf775408e56bbbcdfc7e326265f6fd97d`: integration test simulates repeated TSETMC ConnectTimeouts across 10 candidates and verifies the backtest stops at the configured threshold, marks partial results invalid for governance, and skips the remaining 7 instruments. Regression run `51549816391` passed 387 tests.
+- PR #161 merged as `c71a279a5e0345b3873e154d50518d1198122d35`: added `GH_REPO` to the push freshness workflow; its first run before this fix could not locate the release.
+- Corrected freshness workflow run `51550224867` completed successfully. GitHub release `latest-report` now explicitly states `STALE / NOT CURRENT` and points to failed core scanner run `51515121132`. The PDF asset itself remains from 16 Dec 2026 and is not current.
+- Latest main regression run `51550224986`: **387 passed**.
+- Last successful core scan remains `49753192453` (16 Dec 2026); last investor report job `49755157717` succeeded for that source, but the latest full scanner attempts on 24 Dec failed at MarketWatch.
+- Last backtest timeout `49755154264` occurred before the current transport circuit breaker was added. The new integration test verifies current stop behavior; a live outage test is still outstanding because the provider is unreachable.
+- Current main at checkpoint: `c71a279a5e0345b3873e154d50518d1198122d35`.
+- Open PR #54 remains the separate Apall/options workstream; do not modify it in the Tehran scanner project.
