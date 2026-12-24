@@ -296,7 +296,7 @@ class UniverseValidationTests(unittest.TestCase):
                 "cross_sectional_technical_positive_day_fraction": 0.61,
                 "cross_sectional_top_bottom_return_spread_pct": 0.75,
             }
-            for horizon in (5, 10, 20)
+            for horizon in validation.DEFAULT_HORIZONS
         ]
         result = validation.evaluate_technical_score_governance({
             "summary": summary,
@@ -318,7 +318,7 @@ class UniverseValidationTests(unittest.TestCase):
                 "cross_sectional_technical_positive_day_fraction": 0.61,
                 "cross_sectional_top_bottom_return_spread_pct": -0.1 if horizon == 20 else 0.75,
             }
-            for horizon in (5, 10, 20)
+            for horizon in validation.DEFAULT_HORIZONS
         ]
         result = validation.evaluate_technical_score_governance({
             "summary": summary,
@@ -337,6 +337,33 @@ class UniverseValidationTests(unittest.TestCase):
             with patch.object(validation, "REPORT_DIR", root):
                 with self.assertRaises(FileNotFoundError):
                     validation.run_universe_validation(max_symbols=1)
+
+
+    def test_default_full_universe_winner_research_covers_short_and_medium_horizons(self):
+        self.assertEqual(validation.DEFAULT_HORIZONS, (5, 10, 20, 60, 120))
+
+    def test_governance_fails_closed_when_long_horizon_is_missing(self):
+        summary = [
+            {
+                "partition": "test",
+                "horizon_sessions": horizon,
+                "observations": 1500,
+                "symbols": 150,
+                "cross_sectional_dates": 90,
+                "cross_sectional_technical_spearman_mean": 0.04,
+                "cross_sectional_technical_positive_day_fraction": 0.61,
+                "cross_sectional_top_bottom_return_spread_pct": 0.75,
+            }
+            for horizon in (5, 10, 20, 60)
+        ]
+        result = validation.evaluate_technical_score_governance({
+            "summary": summary,
+            "audit": {"embargo_verified": True},
+        })
+        self.assertEqual(result["directional_validation_status"], "failed_closed")
+        self.assertFalse(result["entry_review_eligible"])
+        self.assertIn(120, result["required_horizons_sessions"])
+        self.assertIn("h120:missing_test_horizon", result["failure_reasons"])
 
 
 if __name__ == "__main__":
