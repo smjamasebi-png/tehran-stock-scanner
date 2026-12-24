@@ -27,6 +27,9 @@ TARGETS = (
     ("tsetmc_cdn_marketwatch_http1", CDN, "json"),
     ("tsetmc_legacy_marketwatch_ipv4", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     ("tsetmc_cdn_marketwatch", CDN, "json"),
+    # Repeat the production request with browser-like headers (including Referer/Origin)
+    # to distinguish runner egress policy from an edge/WAF header requirement.
+    ("tsetmc_cdn_marketwatch_browser_headers", CDN, "json"),
     ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
     # Legacy full-market Excel export; diagnostic only, never parsed as
     # production data until schema, identity and freshness are independently validated.
@@ -127,6 +130,13 @@ def bounded_probe(name: str, url: str, expected: str) -> dict:
         "\n__META__%{http_code}\t%{url_effective}\t%{content_type}\t%{remote_ip}\t%{time_namelookup}\t%{time_connect}\t%{time_appconnect}",
         url,
     ]
+    if name.endswith("_browser_headers"):
+        command.extend([
+            "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "-H", "Accept-Language: fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
+            "-H", "Referer: https://www.tsetmc.com/",
+            "-H", "Origin: https://www.tsetmc.com",
+        ])
     if name.endswith("_ipv4"):
         command.insert(1, "-4")
     elif name.endswith("_http1"):
