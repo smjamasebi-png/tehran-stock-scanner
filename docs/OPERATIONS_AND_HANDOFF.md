@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `34264c6848805aa421e43335dc9cdde1b1f75dd2` (shortlist backtest horizons extended to 3–6 months).
+- Latest main commit at this checkpoint: `b8ccfbce348b8a6547d034f27f70ce178191e470` (backtest default lookback raised to 500 sessions).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -15,7 +15,8 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #153 — full-universe validation expanded to 5/10/20/60/120 sessions; merge `3407de33e333fb66e0c47c7936e9ba7a55d0624c`.
   - PR #154 — additional provider rejections documented; merge `7d8860b7175c386d8ba6382ee1ce46fcbceecd8f`.
   - PR #155 — shortlist backtest expanded to the same five horizons; merge `34264c6848805aa421e43335dc9cdde1b1f75dd2`.
-- Latest deterministic suite on the current code branch: run `51547408558`, **382 passed**. Full-universe horizon PR #153 run `51546683922` passed 381 tests; main regression after PR #153 run `51547040446` passed. PR #152 docs regression run `51546433152` succeeded.
+  - PR #157 — optional backtest default lookback raised to 500 sessions; merge `b8ccfbce348b8a6547d034f27f70ce178191e470`.
+- Latest deterministic suite on the current code branch: run `51547882235`, **383 passed**. Main regression after PR #155 run `51547613519` passed 382 tests; PR #156 docs regression run `51547761917` passed 382 tests.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
@@ -81,6 +82,17 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Full-universe validation outputs include `technical_universe_validation.json`, summary/buckets/instrument audit, market-filter audit, and full-universe winner-feature JSON/CSV. It is not expected to run when the core scan fails.
 - The independent walk-forward backtest and investor-report workflows can also be manually dispatched with a completed source run ID.
 - Never run repeated full scans while the source remains unreachable; they will waste runner quota without improving evidence.
+
+## Last successful report — explicitly historical, not current
+
+- Last successful core scanner run: `49753192453` on 2026-12-16 08:26 UTC, source commit `01369d78b12e5076673396f3abef49cfd307acb3`.
+- Its independent Persian investor-report job: `49755157717`, completed successfully using source run `49753192453`.
+- The PDF was generated with 20 candidate cards, 20/20 histories recovered, 20/20 charts validated, PersianSans font and RTL shaping. PDF size: 9,842,812 bytes.
+- Verified release asset: [latest available investor PDF](https://github.com/smjamasebi-png/tehran-stock-scanner/releases/download/latest-report/investor_mobile_report.pdf). The asset was last updated 2026-12-16 08:38 UTC. As of this checkpoint (2026-12-24), it is eight days old and must **not** be presented as a current market recommendation or used to place an order.
+- The report itself correctly states `entry_review_enabled=false`; its heuristic score/quality labels are not calibrated probabilities and no buy-now permission is granted. It also warns that entry levels were calculated from the prior full daily candle and that the live quote was timestamped 2026-12-16.
+- Full-universe validation was skipped on core run `49753192453` because it was not the after-close schedule. Therefore the five-horizon full-universe winner research still has no empirical output.
+- Latest backtest attempt on that source artifact: run `49755154264` failed at the 65-minute step timeout after repeated daily-history connection timeouts. Earlier run `49525710265` on 15 Dec succeeded. The current bounded circuit-breaker code was added later and has passed deterministic tests, but has not yet been live-validated against the present outage.
+- Subsequent core scans on 16–24 Dec failed at MarketWatch acquisition. The 16 Dec PDF remains the last available report, not a current report.
 
 ## Verified runs
 
