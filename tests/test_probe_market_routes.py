@@ -26,8 +26,8 @@ def test_probe_captures_dns_tcp_and_tls_timings_on_curl_timeout(monkeypatch):
         args=["curl"],
         returncode=28,
         stdout=(
-            b"\\n__META__000\\thttps://example.test/\\t\\t203.0.113.10"
-            b"\\t0.012\\t10.000\\t0.000"
+            b"\n__META__000\thttps://example.test/\t\t203.0.113.10"
+            b"\t0.012\t10.000\t0.000"
         ),
         stderr=b"curl: (28) Connection timed out",
     )
