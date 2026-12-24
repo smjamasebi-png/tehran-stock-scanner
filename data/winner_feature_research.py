@@ -82,6 +82,9 @@ def summarize_winner_feature_associations(
             daily_spreads = []
             top_feature_values = []
             bottom_feature_values = []
+            winner_feature_values = []
+            loser_feature_values = []
+            winner_loser_feature_differences = []
             for _, day in valid.groupby("signal_date", sort=True):
                 if day["symbol"].nunique() < min_symbols_per_date:
                     continue
@@ -92,6 +95,18 @@ def summarize_winner_feature_associations(
                 bottom = day[rank <= 0.20]
                 if top.empty or bottom.empty:
                     continue
+                # Directly describe winners vs losers: rank realized forward
+                # returns within the same date/horizon, then compare feature
+                # values known at signal time.
+                return_rank = day["net_return_pct"].rank(method="average", pct=True)
+                winners = day[return_rank >= 0.80]
+                losers = day[return_rank <= 0.20]
+                if not winners.empty and not losers.empty:
+                    winner_mean = float(winners[feature].mean())
+                    loser_mean = float(losers[feature].mean())
+                    winner_feature_values.extend(winners[feature].astype(float).tolist())
+                    loser_feature_values.extend(losers[feature].astype(float).tolist())
+                    winner_loser_feature_differences.append(winner_mean - loser_mean)
                 top_return = float(top["net_return_pct"].mean())
                 bottom_return = float(bottom["net_return_pct"].mean())
                 daily_spreads.append(top_return - bottom_return)
@@ -116,6 +131,10 @@ def summarize_winner_feature_associations(
                 "positive_spread_day_fraction": round(sum(value > 0 for value in daily_spreads) / len(daily_spreads), 4) if daily_spreads else None,
                 "mean_feature_top_quintile": round(sum(top_feature_values) / len(top_feature_values), 4) if top_feature_values else None,
                 "mean_feature_bottom_quintile": round(sum(bottom_feature_values) / len(bottom_feature_values), 4) if bottom_feature_values else None,
+                "mean_feature_in_forward_winners": round(sum(winner_feature_values) / len(winner_feature_values), 4) if winner_feature_values else None,
+                "mean_feature_in_forward_losers": round(sum(loser_feature_values) / len(loser_feature_values), 4) if loser_feature_values else None,
+                "mean_winner_minus_loser_feature_value": round(sum(winner_loser_feature_differences) / len(winner_loser_feature_differences), 4) if winner_loser_feature_differences else None,
+                "positive_winner_feature_difference_day_fraction": round(sum(value > 0 for value in winner_loser_feature_differences) / len(winner_loser_feature_differences), 4) if winner_loser_feature_differences else None,
             })
     sufficient = [row for row in rows if row["status"] == "descriptive_sample_sufficient"]
     return {
