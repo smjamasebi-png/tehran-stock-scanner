@@ -3018,3 +3018,15 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Investor Report Freshness runs `51623596580` and `51623718418` completed successfully; these are freshness checks only, not a new scan or PDF refresh.
 - Latest verified main SHA before this final documentation update: `8a6773ef0106c55c330e7034d12d3be49473a41a`.
 - Only open PR is #54, the separate Apall/options project. No Tehran scanner PR remains open.
+
+
+## Alternative data-source investigation — 2026-12-24
+
+- PR #173 merged as `a1745a644310599077d8c9aee524dd00f567d465`. It adds a token-safe, optional Tindex provider qualification probe; it does not switch production data sourcing.
+- PR #173 regression suite: **403 passed** (`51626172725`); main post-merge regression: **403 passed** (`51626702866`).
+- Dual-OS no-credential probes confirm both `https://tindex.app/api/public/categories` and `https://api.majidapi.ir/bourse?action=stocks` are reachable from GitHub-hosted Ubuntu and Windows; both return HTTP 401 without credentials, which is an authentication response rather than a transport failure.
+- Tindex public docs advertise a free developer API, 300 requests/day and 3/minute, and reference 1,644 active Tehran tickers. The stock-universe and OHLC candle schema still require authenticated verification. Documented history is capped at 100 days, so it does not by itself satisfy the scanner's 120-session winner-research horizon. Tindex docs describe a no-cost manual quota increase request for open-source/research use with source attribution.
+- MajidAPI documents stock-list and last-trading-day endpoints and requires a token; exact price, quota, OHLCV history, market coverage, licensing and freshness remain unverified.
+- Added `scripts/probe_tindex_provider.py`, gated by repository secret `TINDEX_API_TOKEN`. It checks the stock-universe endpoint, captures only sanitized row/identity metadata, then samples one daily OHLC candle response. It never logs the token or raw payload. The workflow skips this authenticated probe if the secret is absent.
+- No production source, ranking, score weights, entry rules, or investor report was changed. Do not activate Tindex or MajidAPI until authenticated schema, instrument identity, full market coverage (including Fara Bourse/base), freshness, units, history depth, licensing and request capacity are verified.
+- Next user action: create a free Tindex developer token and store it as GitHub Actions repository secret `TINDEX_API_TOKEN`; never paste the token into chat. Then rerun Market Data Route Diagnostics and inspect the authenticated artifact.
