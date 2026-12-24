@@ -2976,3 +2976,14 @@ This section supersedes all older statements above about PR #133 being open, PRs
 - Next scheduled Tehran market day after Thu 24 Dec 2026 is Sat 26 Dec 2026 (5 Dey 1405), subject to exchange holiday notices. Review diagnostics at 08:45, 11:00 and 14:15 Tehran time; do not treat an exchange holiday or closed session as a quote freshness failure.
 - Outstanding execution blockers remain: (1) permitted free market-data route/access, (2) at least three-session validation of identity/coverage/freshness/history/price semantics, (3) empirical five-horizon winner research, (4) exact-ins_code full-market coverage reconciliation, (5) new investor PDF from a successful current scan, and (6) corporate-action and block/canceled-volume data limitations.
 - No paid service, credentials, proxy, BrsApi, production fallback, score weight or entry rule was changed.
+
+
+## Historical as-of snapshot importer — 2026-12-24
+
+- PR #169 introduces an offline, date-pinned technical-score snapshot utility for supplied normalized OHLCV CSV data.
+- Strict controls: valid Gregorian YYYYMMDD, exact target-session bar per instrument, 120-session minimum by default, unique instrument/session rows, OHLCV validation, no future rows used, optional yVal=300 validation (if yVal column exists, every row must be classified).
+- Uses the existing production indicator and technical scoring functions. Does not change live scanner, score weights, entry gates, providers, credentials, proxy, BrsApi or Apall/options.
+- Outputs a ranked technical snapshot CSV and audit JSON. The signal-quality score remains explicitly heuristic and not a profit probability. No forward returns, liquidity audit, trade plan or investor PDF are generated.
+- PR regression run `51620156384`: **395 passed**. An earlier run exposed a digit-regex bug; fixed before the successful run.
+- For target 2026-12-21 (30 Azar 1405), current repo assets are insufficient: universe snapshot release contains assets only through 2026-12-15; the two 21 Dec full scanner attempts failed before report artifacts. No genuine 30 Azar OHLCV history is currently archived in the repository.
+- Required next input: a permitted, verified OHLCV CSV with ins_code, symbol, date, open, high, low, close, volume, preferably yVal, covering at least 120 sessions through 2026-12-21 and including all desired common stocks. The new importer can then generate a historical technical ranking without future-data leakage.

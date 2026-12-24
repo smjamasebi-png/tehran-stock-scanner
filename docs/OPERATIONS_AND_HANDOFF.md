@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `1aade4515b358d93574dffd6fa72a732b97c0ba3` (final open-items audit).
+- Latest main commit at this checkpoint: `633cdbd1b22e2349e4c1cbdacbe4958aa5913736` (open-items audit checkpoint).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -24,6 +24,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #165 — schedules read-only route diagnostics before, during and after Tehran trading sessions; merge `be184934b283ece697795264197959acfdf82de2`.
   - PR #166 — records the final scheduled-diagnostics verification, 390-test result and current market-data blocker; merge `e76eb590539477adbe53a840e17093413ec34994`.
   - PR #167 — refreshes the final operations handoff with the verified main SHA and report freshness status; merge `1aade4515b358d93574dffd6fa72a732b97c0ba3`.
+  - PR #168 — records the final open-items audit and remaining data blockers; merge `633cdbd1b22e2349e4c1cbdacbe4958aa5913736`.
 - Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` completed successfully: **389 passed** on commit `6db7c4f7712e5ec2de91439ecfc19c3251beff19`. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
@@ -153,3 +154,13 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Next Tehran market session after Thu 24 Dec 2026 is Sat 26 Dec 2026 (5 Dey 1405). The scheduled diagnostics should be reviewed at 08:45, 11:00 and 14:15 Tehran time; the core scan remains scheduled at 11:00 and 13:30. This calendar statement is based on the weekly Saturday–Wednesday schedule; verify any exchange-specific holiday notice before interpreting a missing run as a failure.
 - Remaining blocking work is external-data dependent: validate a free/permitted source or legitimate TSETMC access; then perform at least three-session freshness/coverage/identity checks; only then run full-universe five-horizon winner research, certify market coverage and generate a new investor PDF.
 - No score weights, entry rules, provider credentials, paid service, proxy or BrsApi were changed.
+
+
+## Historical snapshot import — 2026-12-24
+
+- PR #169 adds `scripts/reconstruct_historical_snapshot.py`, an offline point-in-time technical snapshot importer for a supplied normalized OHLCV CSV.
+- It filters out every row after the requested date before calculating indicators; requires an exact target-session bar, at least 120 sessions by default, unique instrument/session rows, valid OHLC ranges and numeric OHLCV; when yVal is present it requires yVal=300 on every supplied row for the instrument.
+- Reuses production `calculate_indicators`, `add_volume_average` and `score_latest_signal`; does not alter live scan, score weights, entry rules, provider access or the Apall/options project.
+- Outputs `historical_technical_ranking.csv` and `historical_snapshot_audit.json`. This is a technical-score snapshot only, not a forward-return backtest, buy signal or investor PDF.
+- PR #169 regression run `51620156384`: **395 passed**. Initial test run `51619706237` exposed a regex defect; it was corrected and the final full suite passed.
+- Target date 2026-12-21 (30 Azar 1405) still cannot be reconstructed from current repository assets: the `universe-history-2026` release has point-in-time universe snapshots only through 2026-12-15, and the two 2026-12-21 scanner runs failed before artifacts. The importer is ready for a verified external OHLCV CSV.
