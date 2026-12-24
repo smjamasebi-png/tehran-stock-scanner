@@ -36,3 +36,9 @@ and point-in-time feature snapshots are averaged. This prevents a symbol with
 many detected patterns from being counted as several independent names. The
 audit reports raw holdout rows, resulting symbol-date-horizon observations, and
 the number of collapsed duplicate rows.
+
+The upper quintile uses a strict percentile-rank boundary (> 0.80), while
+the lower quintile uses <= 0.20. This avoids including the 80th-percentile
+observation in both the middle 60% and the upper group, which would otherwise
+make a 10-symbol cross-section contribute three names to the nominal top
+quintile.
