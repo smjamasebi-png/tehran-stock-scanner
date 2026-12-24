@@ -8,6 +8,8 @@ when constructing the feature snapshot.
 from __future__ import annotations
 
 import math
+from statistics import median
+
 import pandas as pd
 
 DEFAULT_RESEARCH_HORIZONS = (5, 10, 20, 60, 120)
@@ -95,10 +97,10 @@ def _build_replication_candidates(
                 "supporting_horizons": horizons,
                 "supporting_horizon_count": len(horizons),
                 "median_mean_daily_spearman": round(
-                    sorted(float(row["mean_daily_spearman_feature_return"]) for row in matched)[len(matched) // 2], 4
+                    median(float(row["mean_daily_spearman_feature_return"]) for row in matched), 4
                 ),
                 "median_top_minus_bottom_feature_quintile_return_pct": round(
-                    sorted(float(row["mean_top_minus_bottom_feature_quintile_return_pct"]) for row in matched)[len(matched) // 2], 4
+                    median(float(row["mean_top_minus_bottom_feature_quintile_return_pct"]) for row in matched), 4
                 ),
                 "minimum_directional_ic_day_fraction": round(
                     min(
