@@ -50,6 +50,17 @@ jobs:
         timeout-minutes: 10
         run: python -m pip install --no-input --disable-pip-version-check --retries 2 --timeout 20 -r requirements.txt
 
+      - name: Verify source scanner run completed successfully
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          conclusion="$(gh run view "$SOURCE_RUN_ID" --json conclusion --jq '.conclusion')"
+          if [[ "$conclusion" != "success" ]]; then
+            echo "::error::Refusing to render an investor report from a scanner run whose conclusion is '$conclusion'."
+            exit 1
+          fi
+
       - name: Download completed scanner output
         uses: actions/download-artifact@v4
         with:
@@ -85,8 +96,27 @@ jobs:
         if: success() && inputs.publish_latest
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
+          latest_scan_id="$(gh run list --workflow main.yml --branch main --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [[ "$latest_scan_id" != "$SOURCE_RUN_ID" ]]; then
+            echo "::error::Refusing to publish an investor PDF from stale scanner run $SOURCE_RUN_ID; latest main scanner run is $latest_scan_id."
+            exit 1
+          fi
+          source_created_at="$(gh run view "$SOURCE_RUN_ID" --json createdAt --jq '.createdAt')"
+          generated_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           if ! gh release view latest-report >/dev/null 2>&1; then
-            gh release create latest-report --target "${GITHUB_SHA}" --title "Latest Tehran Stock Investor Report" --notes "Latest optional Persian investor report generated independently from the core scanner."
+            gh release create latest-report --target "$GITHUB_SHA" --title "Latest Tehran Stock Investor Report" --notes "Latest successfully generated Persian investor report. Source run metadata follows."
           fi
           gh release upload latest-report reports/investor_mobile_report.pdf --clobber
+          gh release edit latest-report --title "Latest Tehran Stock Investor Report" --notes "LATEST SUCCESSFUL REPORT — source scanner run #$SOURCE_RUN_ID (created $source_created_at); PDF generated $generated_at by investor-report run #$GITHUB_RUN_ID. This report is historical as of its source scan timestamp, not a live quote. Its signal-quality scores are heuristic, not calibrated win probabilities; verify all prices and entry conditions before any order."
+
+      - name: Mark latest PDF stale if investor report generation fails
+        if: failure() && inputs.publish_latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if gh release view latest-report >/dev/null 2>&1; then
+            gh release edit latest-report --notes "STALE / NOT CURRENT. Investor report generation or publication failed for source scanner run #$SOURCE_RUN_ID in workflow run #$GITHUB_RUN_ID. The attached PDF is from an earlier successful generation and must not be used as current market guidance or for placing orders. See https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          fi
