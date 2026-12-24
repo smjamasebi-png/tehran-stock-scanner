@@ -22,6 +22,10 @@ from data.indicators import calculate_indicators
 from data.market_data import get_corporate_action_events, get_daily_history
 from data.scoring import add_volume_average, score_latest_signal
 from data.universe_snapshot import audit_universe_history_archive
+from data.winner_feature_research import (
+    technical_feature_columns,
+    summarize_winner_feature_associations,
+)
 
 REPORT_DIR = Path("reports")
 REQUIRED_HISTORY_COLUMNS = ("date", "open", "high", "low", "close", "volume")
@@ -299,6 +303,7 @@ def score_symbol_history(
                     "predictor_as_of_date": signal_date,
                     "predictor_regime_end_date": regime_end_date,
                     **family_score_values,
+                    **technical_feature_columns(score),
                 })
 
     audit.update({
@@ -747,6 +752,16 @@ def run_universe_validation(
     else:
         validation = chronological_holdout_validation(trades)
 
+    validation_audit = validation.get("audit") or {}
+    winner_feature_research = summarize_winner_feature_associations(
+        trades,
+        test_start_signal_date=validation_audit.get("split_signal_date"),
+        universe_description=(
+            "all regular common stocks in the latest MarketWatch snapshot; "
+            "only score-ready observations; current constituents, not point-in-time constituents"
+        ),
+    )
+
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     trades_path = REPORT_DIR / "technical_universe_validation_trades.csv"
     summary_path = REPORT_DIR / "technical_universe_validation_summary.csv"
@@ -754,10 +769,19 @@ def run_universe_validation(
     audits_path = REPORT_DIR / "technical_universe_validation_instrument_audit.csv"
     report_path = REPORT_DIR / "technical_universe_validation.json"
     market_filter_path = REPORT_DIR / "market_filter_audit.json"
+    winner_features_path = REPORT_DIR / "technical_universe_winner_feature_research.json"
+    winner_features_csv_path = REPORT_DIR / "technical_universe_winner_feature_research.csv"
 
     market_filter_path.write_text(
         json.dumps(market_filter_audit, ensure_ascii=False, indent=2, allow_nan=False),
         encoding="utf-8",
+    )
+    winner_features_path.write_text(
+        json.dumps(winner_feature_research, ensure_ascii=False, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
+    pd.DataFrame(winner_feature_research.get("rows", [])).to_csv(
+        winner_features_csv_path, index=False, encoding="utf-8-sig"
     )
     trades.to_csv(trades_path, index=False, encoding="utf-8-sig")
     pd.DataFrame(validation.get("summary", [])).to_csv(
@@ -782,6 +806,7 @@ def run_universe_validation(
         "trade_observations": int(len(trades)),
         "unique_signal_dates": int(trades["signal_date"].nunique()) if not trades.empty else 0,
         "holdout_validation": validation,
+        "winner_feature_research": winner_feature_research,
         "score_governance": evaluate_technical_score_governance(validation),
         "market_filter_audit": market_filter_audit,
         "corporate_action_feed_status": corporate_snapshot.get("status", "unavailable"),
@@ -798,6 +823,8 @@ def run_universe_validation(
             "buckets": buckets_path.name,
             "instrument_audit": audits_path.name,
             "market_filter_audit": market_filter_path.name,
+            "winner_feature_research": winner_features_path.name,
+            "winner_feature_research_csv": winner_features_csv_path.name,
             "report": report_path.name,
         },
         "elapsed_seconds": round(time.perf_counter() - started, 2),
@@ -817,6 +844,10 @@ def run_universe_validation(
             "universe_count": report["universe_count"],
             "completed": report["instruments_with_completed_history"],
             "observations": report["trade_observations"],
+            "winner_feature_research_status": winner_feature_research.get("status"),
+            "winner_feature_sufficient_pairs": (
+                winner_feature_research.get("audit", {}).get("sufficient_feature_horizon_pairs", 0)
+            ),
             "holdout": validation.get("summary", []),
             "point_in_time_universe": False,
             "survivorship_bias": "present",
