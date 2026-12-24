@@ -110,10 +110,11 @@ def reconstruct_snapshot(input_path, as_of, output_dir, min_history=120):
             rejected.append({"ins_code": str(code), "symbol": symbol, "status": "invalid_ohlc_range"})
             continue
         if "yVal" in group.columns:
-            yvals = pd.to_numeric(group["yVal"], errors="coerce").dropna().unique().tolist()
-            if len(yvals) and any(int(v) != 300 for v in yvals):
+            yvals = pd.to_numeric(group["yVal"], errors="coerce")
+            if yvals.isna().any() or (yvals != 300).any():
                 rejected.append({"ins_code": str(code), "symbol": symbol,
-                                 "status": "not_common_stock_yval_300"})
+                                 "status": "not_common_stock_yval_300",
+                                 "reason": "yVal must be present and equal 300 on every supplied session"})
                 continue
         history = group.copy()
         history["date"] = pd.to_numeric(history["date"], errors="coerce")
