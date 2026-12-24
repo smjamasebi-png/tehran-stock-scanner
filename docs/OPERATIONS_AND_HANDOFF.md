@@ -6,7 +6,7 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 
 - Repository: `smjamasebi-png/tehran-stock-scanner`.
 - Default branch: `main`.
-- Latest main commit at this checkpoint: `633cdbd1b22e2349e4c1cbdacbe4958aa5913736` (open-items audit checkpoint).
+- Latest main commit at this checkpoint: `4679628da50fa03240c9a765b89175d24589d2ae` (historical snapshot importer and legacy route diagnostics).
 - Relevant merged work:
   - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
   - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
@@ -25,6 +25,8 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
   - PR #166 — records the final scheduled-diagnostics verification, 390-test result and current market-data blocker; merge `e76eb590539477adbe53a840e17093413ec34994`.
   - PR #167 — refreshes the final operations handoff with the verified main SHA and report freshness status; merge `1aade4515b358d93574dffd6fa72a732b97c0ba3`.
   - PR #168 — records the final open-items audit and remaining data blockers; merge `633cdbd1b22e2349e4c1cbdacbe4958aa5913736`.
+  - PR #169 — adds the leakage-safe offline historical technical snapshot importer; merge `350cd104dee9d72dab46e7d57981db208c682a25`.
+  - PR #170 — adds diagnostic-only legacy TSEv2 HTTP and members-chart history probes; merge `4679628da50fa03240c9a765b89175d24589d2ae`.
 - Latest PR regression suite for the five-horizon completeness guard: run `51553047494`, **389 passed**. Main post-merge verification run `51553250275` completed successfully: **389 passed** on commit `6db7c4f7712e5ec2de91439ecfc19c3251beff19`. The report-freshness safeguards passed in PR #159 run `51549401171`; the backtest circuit-breaker integration test passed in PR #160 run `51549816391`.
 - Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
 - Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
@@ -164,3 +166,14 @@ _Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-
 - Outputs `historical_technical_ranking.csv` and `historical_snapshot_audit.json`. This is a technical-score snapshot only, not a forward-return backtest, buy signal or investor PDF.
 - PR #169 regression run `51620156384`: **395 passed**. Initial test run `51619706237` exposed a regex defect; it was corrected and the final full suite passed.
 - Target date 2026-12-21 (30 Azar 1405) still cannot be reconstructed from current repository assets: the `universe-history-2026` release has point-in-time universe snapshots only through 2026-12-15, and the two 2026-12-21 scanner runs failed before artifacts. The importer is ready for a verified external OHLCV CSV.
+
+
+## Legacy history-route diagnostics — 2026-12-24
+
+- PR #170 regression run `51621248212`: **398 passed**.
+- PR #170 dual-OS route diagnostics run `51621248165`: both Ubuntu and Windows probe jobs completed successfully.
+- The additional legacy TSEv2 HTTP MarketWatch, legacy per-instrument HTTP history, and HTTPS members-chart history endpoints all returned HTTP 0 / curl timeout on both runner OSes. DNS resolved, but TCP connection did not establish. These routes therefore do not provide an alternative from GitHub-hosted runners.
+- Plain HTTP remains diagnostic-only and is not approved for production use even if it becomes reachable.
+- Main post-merge deterministic regression run `51621778332`: **398 passed** on `4679628da50fa03240c9a765b89175d24589d2ae`.
+- Post-merge main dual-OS diagnostics run `51621778162` was running at this checkpoint; inspect for final status.
+- PR #169 historical importer is merged. For 2026-12-21 (30 Azar 1405), no target-day OHLCV data is archived: the point-in-time universe release stops at 2026-12-15 and the 21 Dec full scans failed before producing artifacts. The importer awaits a verified OHLCV CSV.
