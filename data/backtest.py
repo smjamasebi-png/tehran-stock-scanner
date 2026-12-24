@@ -18,6 +18,7 @@ from data.price_action import analyze_price_action
 from data.price_patterns import analyze_price_patterns, _pivots
 from data.advanced_analysis import multi_timeframe_trend, volume_profile, risk_diagnostics
 from data.scoring import add_volume_average, score_latest_signal
+from data.winner_feature_research import technical_feature_columns
 from data.composite_scoring import calculate_composite_score
 
 
@@ -580,6 +581,7 @@ def run_composite_score_walk_forward(history: pd.DataFrame, *,
                 "round_trip_cost_bps":float(round_trip_cost_bps),
                 "net_return_pct":round(net,4),
                 "pillar_scores":composite["composite_components"],
+                **technical_feature_columns(technical),
             })
     summary=[]
     frame=pd.DataFrame(trades)
