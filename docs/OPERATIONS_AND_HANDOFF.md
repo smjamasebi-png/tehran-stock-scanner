@@ -1,51 +1,105 @@
-# Scanner Operations and Handoff
+# Tehran Stock Scanner — Operations and Handoff
 
-## Purpose
-This repository is the durable source of truth for the Tehran Stock Scanner. Do not rely on ChatGPT conversation memory as the only record of project state. The repository, commits, workflow runs, reports, and this document preserve the work across chats, context-window limits, model changes, and device changes.
+_Last verified: 2026-12-24. This file supersedes the older PR #51 / integration-branch handoff text._
 
-## Current integration state
-- Main scanner integration branch: `integration/rebased-final`.
-- Pull request: #51, targeting `main`; it must remain open until the owner explicitly approves merge.
-- Latest tested scanner commit before operations hardening: `26e069c23c4e7c8e28d62bbd2f82157fb606ec5e`.
-- Canceled-trade reconciliation change: canceled rows are excluded from valid volume; canceled rows alone do not block verification when valid volume reconciles with the official daily total. Unknown-status and invalid-volume rows remain blockers.
-- Latest full scan before operations hardening: run #141, ID `47380820725`, result success. Artifact ID `15864897381`.
-- Unit test run #278 and PR regression run #119 both succeeded.
-- Operations-hardening workflow change is committed separately after run #141 and will be validated by the next push-triggered workflow. Do not describe the new telemetry, report gate, 90-day retention, or immutable archive as verified until that workflow itself succeeds.
+## Source of truth and current repository state
 
-## Runtime model and resource limits
-- The scanner runs on GitHub-hosted Actions runners, not on the user's Android phone and not inside ChatGPT's memory.
-- ChatGPT context/memory limits do not erase repository files, Git commits, Actions logs, artifacts, or Releases. For continuity, use this document and GitHub URLs as the handoff record.
-- GitHub-hosted runner RAM/CPU/disk capacity and free Actions usage are platform-controlled and can change. A successful prior run is evidence, not a guarantee of unlimited future capacity.
-- Scanner is intentionally serial (`SCAN_WORKERS=1`) and native numerical-library threads are limited to one to reduce memory/segfault risk.
-- Scanner job has a 30-minute cap. The workflow job timeout is 35 minutes.
-- The hardened workflow samples `/proc/meminfo`, disk usage, and top RSS processes every 20 seconds to `reports/operations/runtime_telemetry.log`. Review peak RSS and MemAvailable after each full scan.
-- If the runner reports out-of-memory, inspect telemetry and reduce bounded data/cache/report workload before increasing concurrency. Never increase workers without measured headroom and regression testing.
+- Repository: `smjamasebi-png/tehran-stock-scanner`.
+- Default branch: `main`.
+- Latest main commit at this checkpoint: `2620de97ee56a19c855901ce2cbc2785b769af4e` (documentation checkpoint for market-closure vs transport diagnostics).
+- Relevant merged work:
+  - PR #148 — Tindex no-credential connectivity probe and source acceptance gates; merge `7c56725e181726d4c4fab8d5625534204286176d`.
+  - PR #150 — distinguish transport failure from HTTP/auth responses; merge `0a711c3e7a5d7bc2fda020ed96503e840d414862`.
+  - PR #151 — documentation checkpoint; merge `2620de97ee56a19c855901ce2cbc2785b769af4e`.
+- Latest deterministic suite on the code-equivalent main revision `0a711c3e...`: run `51545056994`, **379 passed**. PR #151 is documentation-only and its own regression run `51545121062` also succeeded.
+- Latest open PR observed: #54, leveraged ETF options foundation. It belongs to the separate Apall/options workstream. Do not mix it with or change it as part of the Tehran stock scanner.
+- Never claim a current live ranking, PDF, or full scan unless the corresponding workflow run and artifact have been inspected.
 
-## Output safety and retention
-- Critical output validation must pass before the quick summary, release publication, or archive release can run.
-- Artifact retention is configured to 90 days on the hardened integration workflow; this is still finite.
-- Each successful hardened full scan creates a uniquely tagged immutable GitHub Release containing the PDF and full reports ZIP. The `latest-report` release remains the convenient latest-PDF pointer.
-- Never treat an artifact upload warning, a missing PDF, an invalid JSON summary, or a failed scan as a successful investor report.
-- Keep the 90-day artifact as short-term operational recovery and Releases as the longer-term archive. Periodically verify release assets and repository quota.
+## Project priorities
 
-## Scheduling and promotion
-- GitHub scheduled workflows are triggered from the default branch. A schedule added only to `integration/rebased-final` will not schedule production runs.
-- The default-branch workflow currently has its own schedule. Before promoting this integration, compare its source ref and exact scanner code to the tested integration branch; do not assume that a scheduled workflow on `main` automatically runs the newest scanner.
-- PR #51 must not be merged without explicit user approval. Before merge, verify all checks and the full scan on the exact PR head SHA, then ensure the default-branch schedule points at the promoted code.
-- Preserve `workflow_dispatch` for immediate manual execution.
-- Concurrency must not cancel an active full-market scan; use `cancel-in-progress: false`.
+1. Reliable, no-cost, permitted market data.
+2. Technical score validation and winner/loser research, without unvalidated score-weight changes.
+3. Auditable coverage of ordinary shares in بورس، فرابورس and بازار پایه, plus only the requested fund groups.
+4. Complete Persian investor report, only from a successful scan artifact.
+5. Repeatable operations, regression tests, archives, and honest status reporting.
 
-## Recovery checklist for a new ChatGPT conversation
-1. Open this file first.
-2. Check PR #51 and its exact head SHA.
-3. Check the newest Full Market Regression Scan, Indicator Tests, and PR Regression Tests.
-4. For a successful scan, download and inspect the artifact; check `scan_summary.json`, `live_quote_summary.json`, `decision_summary.md`, `top_20_stocks.csv`, chart manifests, PDF/HTML, volume audit, and `operations/runtime_telemetry.log`.
-5. Check whether the newest successful run has a matching immutable Release and whether `latest-report` points to the same report.
-6. Never claim background monitoring; only report checks actually performed in the current session.
-7. Do not merge PR #51 without the user's explicit approval.
+## Current live-data diagnosis
 
-## Important analytical limitations
-- Signal scores and signal-quality labels are heuristic ranks, not probabilities of profit.
-- `buy_now` must remain false unless all live quote, volume audit, and entry confirmation gates pass.
-- Canceled trade rows must not automatically block a symbol when valid volume reconciles, but unknown statuses, invalid volume, and unreconciled daily totals remain blockers.
-- Corporate-action adjusted-price completeness, block-trade reconciliation, point-in-time historical universe membership, and Codal fundamental coverage remain limitations unless a report explicitly proves otherwise.
+- Run `51515121132` (24 Dec) failed at MarketWatch acquisition; no valid scanner report/PDF was produced.
+- Earlier run `51509314245` failed similarly.
+- Historical run `46725914984` (1 Dec) received a MarketWatch payload of 3,930 instruments, but subsequent daily-history requests timed out. The failure predates the 24 Dec market closure and was endpoint-specific at that time.
+- Latest dual-OS route diagnostics: run `51545057030`, both Ubuntu and Windows jobs completed. GitHub API returned HTTP 200; unauthenticated Tindex and MajidAPI probes returned HTTP 401 (hosts reachable, credentials required); TSETMC CDN, CDN mirror, WebGW and REST docs routes returned HTTP 0 / transport-unreachable, including CDN mirror DNS failure. Official WebGW market-date/cash/ETF requests timed out.
+- A green route-diagnostics workflow means the probes completed and artifacts uploaded; it does not mean market-data sources were reachable.
+- Market closure explains absence of a current-session quote, not DNS/TCP failure. If a data endpoint is reachable on a closed day, use only a timestamped previous-session snapshot and label it accordingly.
+- No production fallback has been approved. Do not add a paid API, proxy, BrsApi, unauthorised source, or stale cached quote presented as live.
+
+## Provider evaluation
+
+- TSETMC official routes are currently unreachable from both hosted runner operating systems in the latest diagnostics.
+- MajidAPI advertised endpoints returned HTTP 401 without authorization; free access, terms, complete coverage, and historical OHLCV have not been verified.
+- Tindex is reachable at the host level but returns HTTP 401 without a user-owned token. Published free-tier limits previously reviewed: 3 requests/minute and 300 requests/day; accessible documentation does not establish a complete 700+ instrument OHLCV feed within quota. A token alone is not approval for production integration.
+- Do not ask the user to paste secrets into chat. If a provider passes documentation and quota review, use a GitHub Actions secret and a diagnostic-only adapter first.
+- Production acceptance gates: clear no-cost terms and permission; exact stable instrument identity; all required market groups; adequate daily OHLCV history; documented price units/corporate-action semantics; source timestamps and freshness across at least three sessions; request volume within free quota and 30-minute scan cap; cross-check liquid/illiquid, halted, rights, funds and market-base instruments; fail-closed tests for stale, missing, duplicated and malformed payloads.
+
+## Market universe and funds
+
+- Raw MarketWatch coverage is reported by `flow` and `yVal`, with missing/duplicate `ins_code` counts. Its status is intentionally `observed_not_completeness_certified`; a raw row count is not proof of complete exchange coverage.
+- Ordinary common stocks are separated using `yVal=300`; rights, funds and other instrument types are not silently mixed into the ordinary-stock list. Market-base classification uses verified metadata such as `flow`; suffix-3 alone is not sufficient.
+- Fixed fund identity matching requires exact `ins_code` and normalized symbol. Only the user's requested equity, leveraged and saffron fund groups are included; lookalikes and unverified IDs fail closed.
+- Do not widen the universe based on a target count alone. Reconcile exact instrument IDs and market metadata.
+
+## Technical scoring and winner research
+
+- Live technical score and signal-quality score remain heuristic diagnostics, not calibrated probabilities of profit.
+- Missing indicator components are not treated as negative evidence. Entry eligibility must remain blocked unless quote, volume audit, and entry confirmation gates pass.
+- Two winner-research outputs are distinct:
+  1. `run_backtest.py` creates `winner_technical_feature_research.json` and `winner_technical_feature_associations.csv` from the shortlist backtest.
+  2. `run_universe_validation.py` evaluates all regular common stocks in the latest MarketWatch snapshot and creates `technical_universe_winner_feature_research.json` and `.csv`, restricted to score-ready observations in the chronological holdout.
+- Both are descriptive-only: one averaged observation per symbol/date/horizon, minimum 10 distinct symbols per date, top/bottom quintile comparisons, Spearman associations and sample audits. They do not change production score weights or buy rules.
+- The full-current-universe analysis is not a historical point-in-time universe. Survivorship bias remains; corporate-action and canceled/block-volume completeness remain limitations.
+- No fresh empirical winner-feature report has been generated because the latest full scanner run failed before producing the artifact required by the independent validation job.
+
+## Reports and workflows
+
+- Main workflow: `.github/workflows/main.yml`.
+- Manual `workflow_dispatch` remains enabled.
+- Schedules on Tehran trading days (Saturday–Wednesday):
+  - 07:30 UTC = 11:00 Tehran intraday scan.
+  - 10:00 UTC = 13:30 Tehran after-close scan.
+- From 8 Dey 1405 (29 Dec 2026), continuous trading in specified Tehran Exchange markets changes to 09:00–13:00; closing auction in first/second stock markets is 13:15–13:30. The 13:30 Tehran scan is intended to run after this close; this timing must be checked against any later exchange notice and must not be generalized to every Farabourse instrument.
+- Scanner step cap: 30 minutes. Main scan job cap: 40 minutes. Independent full-universe validation job cap: 45 minutes and runs only after a successful core scan (for scheduled runs, after-close schedule only).
+- A successful core scan uploads `tehran-stock-screener-reports`, publishes core archive, and queues independent backtest and investor-report workflows. Investor PDF generation is separate and must use the exact source run artifact.
+- Full-universe validation outputs include `technical_universe_validation.json`, summary/buckets/instrument audit, market-filter audit, and full-universe winner-feature JSON/CSV. It is not expected to run when the core scan fails.
+- The independent walk-forward backtest and investor-report workflows can also be manually dispatched with a completed source run ID.
+- Never run repeated full scans while the source remains unreachable; they will waste runner quota without improving evidence.
+
+## Verified runs
+
+| Run | Purpose | Result |
+|---|---|---|
+| `51545056994` | Main regression tests on code-equivalent revision | 379 passed |
+| `51545057030` | Route diagnostics, Ubuntu + Windows | probes completed; TSETMC unreachable |
+| `51545121062` | PR #151 documentation regression | success |
+| `51515121132` | Full scanner | failed at MarketWatch; no usable reports |
+| `51509314245` | Full scanner | failed at MarketWatch |
+| `46725914984` | Historical full scanner attempt | MarketWatch 3,930 rows; daily-history timeout |
+
+## Remaining work — ordered, with blockers
+
+1. **Data source (blocking):** find a permitted free source or legitimate accessible TSETMC environment. Validate terms, identity, coverage, history, freshness and quota before production.
+2. **Next market-session verification:** run the scheduled pre/intraday and after-close diagnostics; inspect source timestamp, row count, unique IDs, market flow/yVal distribution, quote semantics and history. Repeat across at least three sessions.
+3. **Full-universe winner research:** after a successful core scan, inspect the independent validation artifact and both winner-feature reports. Report feature/horizon sample counts and uncertainty; do not infer probability or alter weights from descriptive associations alone.
+4. **Coverage certification:** compare raw `yVal=300` IDs with regular and special-market output by exact `ins_code`; quantify missing, duplicate and unclassified instruments by market. Keep the claim uncertified until reconciled with an authoritative exchange universe.
+5. **Investor PDF:** generate only from a successful current scanner artifact; verify RTL Persian text, all charts, cards, horizons, entry/stop/targets, risk/reward and data timestamps.
+6. **Trade/volume limitations:** continue separate review of regular vs block trades, canceled/unknown statuses, and daily volume reconciliation. Do not infer cancellations from residual differences.
+7. **Corporate actions and history:** document verification level of adjusted prices and preserve uncertainty; do not claim certified total-return history without evidence.
+8. **Operational cleanup:** retain the 30-minute scanner cap, 40-minute job cap, two schedules, manual trigger, fail-closed behavior and independent workflows. Inspect releases/artifacts after every successful scan.
+
+## Continuity rules
+
+- Read this file, `PROJECT_STATUS.md`, and the latest dated checkpoint before continuing.
+- Recheck main SHA, open PRs and relevant Actions runs directly in GitHub.
+- Preserve the Tehran scanner as priority #1 and keep the Apall/options PR separate.
+- Never report a test, scan, artifact, PDF, or market-data result without inspecting its actual run/output.
+- No unapproved paid source, proxy, BrsApi, or secrets in chat/source.
+- At each milestone, update the dated checkpoint with exact SHA, run IDs, outcomes and remaining blockers.
