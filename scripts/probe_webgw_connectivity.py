@@ -110,8 +110,9 @@ def _probe_once(name: str, path: str, expected: str) -> dict:
         })
     except urllib.error.URLError as exc:
         reason = exc.reason
+        is_timeout = isinstance(reason, (TimeoutError, socket.timeout))
         record.update({
-            "status": "network_error",
+            "status": "timeout" if is_timeout else "network_error",
             "network_error_type": type(reason).__name__,
             "network_error": str(reason)[:300],
         })
