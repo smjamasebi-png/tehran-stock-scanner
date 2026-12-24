@@ -2753,3 +2753,20 @@ were historically accurate when written, but are no longer current.
   inspect its CI after the final documentation commit and then run the
   independent backtest workflow against a fresh scanner artifact when a
   successful full scan is available.
+
+
+### Winner/loser feature-profile refinement — 2026-12-24
+- Extended PR #133 to compare feature values directly between the forward-return
+  top quintile ("winners") and bottom quintile ("losers") on each signal date
+  and horizon, in addition to feature-ranked return spreads.
+- New direct-profile fields include mean feature value in forward winners and
+  losers, winner-minus-loser feature difference, and the fraction of dates on
+  which the difference is positive.
+- Latest code/test commit: `9aaca2aaa5662657196a1d33153d8256f96ce316`.
+- Latest complete deterministic CI run: `51506660222`, success; compileall
+  passed and **367 tests passed**.
+- This remains a draft PR and is not merged. The main branch remains at
+  `033d8acaa40de5120ba1b45950db8fda98826c49`.
+- A fresh full-universe scanner artifact and the independent backtest workflow
+  have not yet produced empirical results for this research. Therefore no
+  Tehran-market feature has yet been confirmed as a repeatable winner predictor.
