@@ -167,3 +167,44 @@ The immediate next blocker remains unchanged: a user must manually start **Actio
 - After cleanup, the only open PR in this repository is PR #54 for the separate options project.
 - PR #145 full-universe winner feature extension merged as `3f02d122f78145164902900ae68eb318a7f0527d`; post-merge main deterministic tests run `51533718611` passed **377 tests**.
 - PR #146 checkpoint update merged as `6452e81172a6ccd70e313f1f9ec3f00bc0c8188b`; its PR regression run `51533812074` passed **377 tests**.
+
+
+## Five-priority execution addendum (2026-12-24)
+
+### Priority 1 — live data source: still blocked, no unsafe fallback
+- Repeated route diagnostics now also include Tindex API connectivity.
+- PR #148 merged as `7c56725e181726d4c4fab8d5625534204286176d`.
+- PR regression run `51535548898`: **378 passed**.
+- Market Data Route Diagnostics run `51535548689`: Ubuntu and Windows jobs both completed successfully.
+- Both runners can reach Tindex API host but unauthenticated `/api/public/categories` returns HTTP 401, as documented. This only proves host connectivity; it does not supply data.
+- Tindex documentation states a user-owned free developer token is required, with 3 requests/minute and 300 requests/day. Its compact indicator history is limited to 100 days. The accessible docs do not establish that its stock endpoints can supply complete 700+ stock OHLCV history under those quotas. Do not integrate without endpoint, coverage, cost-per-scan and multi-session validation.
+- MajidAPI stock and last-trading-day endpoints returned HTTP 401 on both runner OSes.
+- TSETMC CDN, mirror, legacy, official WebGW and REST docs endpoints remained HTTP 0/timeouts on both runner OSes. GitHub API remained HTTP 200.
+- No production fallback approved. No paid provider, proxy, BrsApi, cached quote masquerading as live data, or secret in repository.
+
+### Priority 2 — technical winner research
+- Deduplication is merged: one averaged observation per symbol/date/horizon; upper quintile is strict >0.80 and lower <=0.20; minimum 10 distinct symbols per daily cross-section.
+- Full-current-universe winner feature JSON/CSV are generated from the outer chronological holdout of the independent technical-universe validation.
+- Scope is all regular common stocks in the latest MarketWatch snapshot, score-ready observations only. Current constituents are not reconstructed point-in-time, so survivorship bias remains.
+- Research remains descriptive and cannot modify live score weights or entry gates. Signal quality is not a calibrated probability.
+
+### Priority 3 — market and fund universe
+- Scanner obtains all typed MarketWatch rows and writes raw coverage audit grouped by flow and yVal, with missing/duplicate IDs explicitly reported.
+- Coverage status remains `observed_not_completeness_certified`; the code does not claim that raw feed coverage equals all exchange-listed companies.
+- Regular common stocks (yVal=300) are separated from rights, facility rights, funds and other instruments; market-3 variants remain separately classified/audited.
+- Fixed fund list is 15 exact code+symbol pairs: 8 equity, 5 leveraged, 2 saffron. Arabic/Persian yeh/kaf are normalized; missing, duplicate or mismatched identities fail closed.
+
+### Priority 4 — investor report
+- Separate optional workflow downloads a completed scan artifact, generates the Persian investor PDF, charts, per-symbol narrative, horizon plans and CSV outputs.
+- Publication requires all selected histories, charts and candidate cards plus verified RTL shaping. Partial reports are retained for diagnosis but are not published as latest.
+- No actual investor PDF is available until a successful live scan provides its source artifact.
+
+### Priority 5 — operations and verification
+- Manual workflow_dispatch and two scheduled runs are preserved.
+- Main scan job timeout is 40 minutes; scanner step timeout is 30 minutes. Independent universe validation is separately bounded to 45 minutes.
+- Main scan archives and uploads artifacts, then queues independent backtest and investor-report workflows only on successful scan.
+- PR #148's full deterministic suite passed 378 tests; both Ubuntu and Windows route diagnostic jobs completed successfully.
+- The most recent full scanner run `51515121132` failed before producing usable reports because MarketWatch acquisition timed out; the universe-validation and investor-report jobs were skipped. Do not claim a current live report exists.
+
+### Remaining external dependency
+A free data provider must be identified and independently validated, or a legitimate TSETMC-accessible execution environment must become available. The only possible user-side next step worth evaluating is a free Tindex developer token, but even with a token the published free quota and 100-day indicator-history cap may not meet the scanner's full-universe needs. Never paste the token into chat or source code; if endpoint/quotas are proven adequate, store it as a GitHub Actions repository secret and test it only in a diagnostic workflow first.
