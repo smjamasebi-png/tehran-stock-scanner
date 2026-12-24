@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - '.github/workflows/source-diagnostics.yml'
+      - 'scripts/probe_webgw_connectivity.py'
   push:
     branches:
       - main
     paths:
       - '.github/workflows/source-diagnostics.yml'
+      - 'scripts/probe_webgw_connectivity.py'
   workflow_dispatch:
 
 permissions:
@@ -149,3 +151,16 @@ jobs:
                       handle.write(f"| {item['name']} | {status} | {elapsed} | {detail} |\n")
                   handle.write("\nNo credentials were used. A reachable HTTP endpoint is not considered a valid quote source unless its payload shape and freshness are verified.\n")
           PY
+
+      - name: Checkout probe script
+        uses: actions/checkout@v4
+      - name: Probe official TSE gateway market and fund feeds
+        run: python scripts/probe_webgw_connectivity.py
+      - name: Upload official gateway probe summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webgw-connectivity-probe
+          path: reports/webgw_connectivity_probe.json
+          if-no-files-found: warn
+          retention-days: 7
