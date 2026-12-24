@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 import pandas as pd
 
+DEFAULT_RESEARCH_HORIZONS = (5, 10, 20, 60, 120)
+
 
 def technical_feature_columns(technical: dict) -> dict:
     """Flatten normalized 0..1 technical component grades for event research."""
@@ -35,6 +37,7 @@ def summarize_winner_feature_associations(
     min_cross_sectional_dates: int = 10,
     min_symbols_per_date: int = 10,
     universe_description: str = "current scanner shortlist",
+    required_horizons: tuple[int, ...] | None = None,
 ) -> dict:
     """Compare feature ranks with forward returns on an untouched test period.
 
@@ -155,8 +158,24 @@ def summarize_winner_feature_associations(
                 "positive_winner_feature_difference_day_fraction": round(sum(value > 0 for value in winner_loser_feature_differences) / len(winner_loser_feature_differences), 4) if winner_loser_feature_differences else None,
             })
     sufficient = [row for row in rows if row["status"] == "descriptive_sample_sufficient"]
+    observed_horizons = sorted({int(value) for value in data["horizon_sessions"].dropna().tolist()})
+    required = sorted({int(value) for value in (
+        required_horizons if required_horizons is not None else observed_horizons
+    )})
+    sufficient_horizons = sorted({
+        int(row["horizon_sessions"]) for row in sufficient
+    })
+    missing_horizons = sorted(set(required) - set(observed_horizons))
+    insufficient_horizons = sorted(set(required) - set(sufficient_horizons) - set(missing_horizons))
+    all_required_horizons_sufficient = bool(required) and not missing_horizons and not insufficient_horizons
+    if all_required_horizons_sufficient:
+        overall_status = "completed_descriptive_only"
+    elif sufficient_horizons:
+        overall_status = "partial_horizon_evidence"
+    else:
+        overall_status = "insufficient_sample"
     return {
-        "status": "completed_descriptive_only" if sufficient else "insufficient_sample",
+        "status": overall_status,
         "rows": rows,
         "audit": {
             "test_start_signal_date": int(test_start_signal_date),
@@ -170,10 +189,15 @@ def summarize_winner_feature_associations(
             "minimum_symbols_per_date": int(min_symbols_per_date),
             "universe_description": str(universe_description),
             "horizons": audit_horizons,
+            "required_horizons": required,
+            "sufficient_horizons": sufficient_horizons,
+            "missing_horizons": missing_horizons,
+            "insufficient_horizons": insufficient_horizons,
+            "all_required_horizons_sufficient": all_required_horizons_sufficient,
             "sufficient_feature_horizon_pairs": len(sufficient),
             "weight_fitting_performed": False,
             "live_score_affected": False,
-            "winner_definition": "same_signal_date_top_feature_quintile_vs_bottom_feature_quintile; next-session-open forward net returns",
+            "winner_definition": "within each signal date and horizon, forward winners are the strict upper return quintile and losers the lower return quintile; their point-in-time feature values are compared. Separately, feature-ranked upper/lower quintiles are compared by next-session-open forward net returns.",
             "limitations": [
                 f"Research universe: {universe_description}; results may contain survivorship and selection bias.",
                 "Historical corporate-action adjustment and canceled/block-trade volume are not fully certified.",

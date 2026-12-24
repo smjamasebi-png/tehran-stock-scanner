@@ -514,6 +514,7 @@ def run_market_backtest(max_per_universe: int = DEFAULT_MAX_PER_UNIVERSE,
     winner_feature_research = summarize_winner_feature_associations(
         bucket_frame,
         test_start_signal_date=(temporal_validation.get("audit") or {}).get("split_signal_date"),
+        required_horizons=DEFAULT_HORIZONS,
     )
     winner_feature_json_path = REPORT_DIR / "winner_technical_feature_research.json"
     winner_feature_csv_path = REPORT_DIR / "winner_technical_feature_associations.csv"
