@@ -130,6 +130,53 @@ class WinnerFeatureResearchTests(unittest.TestCase):
             for item in result["audit"]["limitations"]
         ))
 
+    def test_five_horizon_research_reports_missing_horizon_as_partial(self):
+        rows = []
+        for horizon in (5, 10, 20, 60):
+            for day in range(1, 13):
+                for rank in range(10):
+                    rows.append({
+                        "signal_date": 20260000 + day,
+                        "horizon_sessions": horizon,
+                        "net_return_pct": float(rank),
+                        "symbol": f"S{rank:02d}",
+                        "feature_trend": float(rank),
+                    })
+        result = summarize_winner_feature_associations(
+            pd.DataFrame(rows),
+            test_start_signal_date=20260001,
+            min_observations=30,
+            min_cross_sectional_dates=10,
+            required_horizons=(5, 10, 20, 60, 120),
+        )
+        self.assertEqual(result["status"], "partial_horizon_evidence")
+        self.assertEqual(result["audit"]["sufficient_horizons"], [5, 10, 20, 60])
+        self.assertEqual(result["audit"]["missing_horizons"], [120])
+        self.assertFalse(result["audit"]["all_required_horizons_sufficient"])
+
+    def test_horizon_without_minimum_cross_sectional_evidence_is_not_sufficient(self):
+        rows = []
+        for horizon in (5, 10, 20, 60, 120):
+            for day in range(1, 4):
+                for rank in range(10):
+                    rows.append({
+                        "signal_date": 20260000 + day,
+                        "horizon_sessions": horizon,
+                        "net_return_pct": float(rank),
+                        "symbol": f"S{rank:02d}",
+                        "feature_trend": float(rank),
+                    })
+        result = summarize_winner_feature_associations(
+            pd.DataFrame(rows),
+            test_start_signal_date=20260001,
+            min_observations=30,
+            min_cross_sectional_dates=10,
+            required_horizons=(5, 10, 20, 60, 120),
+        )
+        self.assertEqual(result["status"], "insufficient_sample")
+        self.assertEqual(result["audit"]["insufficient_horizons"], [5, 10, 20, 60, 120])
+        self.assertEqual(result["audit"]["missing_horizons"], [])
+
     def test_missing_test_boundary_fails_closed(self):
         result = summarize_winner_feature_associations(
             pd.DataFrame([{"signal_date": 1, "horizon_sessions": 5,
