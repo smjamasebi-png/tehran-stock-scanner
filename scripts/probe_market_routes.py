@@ -21,6 +21,11 @@ TARGETS = (
     ("tsetmc_mirror_marketwatch", CDN.replace("cdn.tsetmc.com", "cdn10.tsetmc.com"), "json"),
     ("tsetmc_legacy_marketwatch", "https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0", "legacy"),
     ("tse_official_gateway", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa", "json"),
+    # New official REST API announced by TSETMC. Documentation probes only:
+    # no undocumented quote endpoint is inferred or used in production.
+    ("tsetmc_rest_api_docs", "https://api.tsetmc.com/docs/", "legacy"),
+    ("tsetmc_rest_api_openapi", "https://api.tsetmc.com/swagger/v1/swagger.json", "json"),
+    ("tsetmc_rest_api_openapi_root", "https://api.tsetmc.com/openapi.json", "json"),
     # Connectivity controls only: these are not market-data fallbacks.
     ("github_api_control", "https://api.github.com/", "json"),
     ("tsetmc_web_control", "https://www.tsetmc.com/", "legacy"),
