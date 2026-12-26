@@ -75,16 +75,23 @@ jobs:
           python -m pip install --no-input --disable-pip-version-check pytest==8.4.2
           python -m pytest -q --import-mode=importlib --ignore=test_data.py
       - name: Probe TSETMC with scanner HTTP client
+        id: tsetmc_probe
         timeout-minutes: 5
+        shell: bash
         run: |
-          python - <<'PY'
-          from data.market_data import get_market_watch
-          frame = get_market_watch(instrument_types=None)
-          if frame.empty:
-              raise SystemExit("TSETMC MarketWatch probe returned no instrument rows.")
-          print("TSETMC_MARKETWATCH_ROWS:", len(frame))
-          print("TSETMC_COMMON_STOCKS:", int((frame["yVal"] == 300).sum()))
-          PY
+          set -Eeuo pipefail
+          mkdir -p reports/diagnostics
+          {
+            echo "PROBE_START_UTC: $(date -u --iso-8601=seconds)"
+            python - <<'PY'
+            from data.market_data import get_market_watch
+            frame = get_market_watch(instrument_types=None)
+            if frame.empty:
+                raise SystemExit("TSETMC MarketWatch probe returned no instrument rows.")
+            print("TSETMC_MARKETWATCH_ROWS:", len(frame))
+            print("TSETMC_COMMON_STOCKS:", int((frame["yVal"] == 300).sum()))
+            PY
+          } 2>&1 | tee reports/diagnostics/tsetmc-probe.log
       - name: Run full market scanner with RAM telemetry (30-minute cap)
         timeout-minutes: 30
         shell: bash
