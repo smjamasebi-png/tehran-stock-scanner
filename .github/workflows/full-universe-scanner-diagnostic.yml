@@ -90,7 +90,7 @@ jobs:
                 raise SystemExit("TSETMC MarketWatch probe returned no instrument rows.")
             print("TSETMC_MARKETWATCH_ROWS:", len(frame))
             print("TSETMC_COMMON_STOCKS:", int((frame["yVal"] == 300).sum()))
-            PY
+          PY
           } 2>&1 | tee reports/diagnostics/tsetmc-probe.log
       - name: Run full market scanner with RAM telemetry (30-minute cap)
         timeout-minutes: 30
