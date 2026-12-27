@@ -83,14 +83,7 @@ jobs:
           mkdir -p reports/diagnostics
           {
             echo "PROBE_START_UTC: $(date -u --iso-8601=seconds)"
-            python - <<'PY'
-          from data.market_data import get_market_watch
-          frame = get_market_watch(instrument_types=None)
-          if frame.empty:
-              raise SystemExit("TSETMC MarketWatch probe returned no instrument rows.")
-          print("TSETMC_MARKETWATCH_ROWS:", len(frame))
-          print("TSETMC_COMMON_STOCKS:", int((frame["yVal"] == 300).sum()))
-          PY
+            python -c 'from data.market_data import get_market_watch; frame = get_market_watch(instrument_types=None); assert not frame.empty, "TSETMC MarketWatch probe returned no instrument rows."; print("TSETMC_MARKETWATCH_ROWS:", len(frame)); print("TSETMC_COMMON_STOCKS:", int((frame["yVal"] == 300).sum()))'
           } 2>&1 | tee reports/diagnostics/tsetmc-probe.log
       - name: Run full market scanner with RAM telemetry (30-minute cap)
         timeout-minutes: 30
